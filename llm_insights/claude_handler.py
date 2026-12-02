@@ -30,10 +30,10 @@ class ClaudeHandler(BaseLLMHandler):
 
     def __init__(self, model="claude-sonnet-5-5", api_key: str | None = None):
         self.model = model
+        if not api_key:
+            raise RuntimeError("Claude API key is not configured.")
         self.api_key = api_key
-        self.client = (
-            AsyncAnthropic(api_key=api_key) if api_key else AsyncAnthropic()
-        )  # falls back to ANTHROPIC_API_KEY env
+        self.client = AsyncAnthropic(api_key=api_key)
         self.username = None
         self.session_data = None
         self.conversation_history = []

@@ -186,11 +186,9 @@ class OpenAIHandler(BaseLLMHandler):
 
     def _api_client(self):
         if self.api_client is None:
-            self.api_client = (
-                AsyncOpenAI(api_key=self.api_key)
-                if self.api_key
-                else AsyncOpenAI()
-            )
+            if not self.api_key:
+                raise RuntimeError("OpenAI API key is not configured.")
+            self.api_client = AsyncOpenAI(api_key=self.api_key)
         return self.api_client
 
     async def _create_openai_response_with_fallback(self, client, kwargs):

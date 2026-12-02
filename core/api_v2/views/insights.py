@@ -199,7 +199,7 @@ class InsightOptionsSerializer(serializers.Serializer):
     default_start_date = serializers.DateField()
     default_end_date = serializers.DateField()
     openai_source = serializers.ChoiceField(
-        choices=("server", "codex", "profile", "codex_with_api_fallback"),
+        choices=("codex", "profile", "codex_with_api_fallback"),
         allow_null=True,
     )
 

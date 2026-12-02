@@ -16,8 +16,6 @@ import { deleteApiKey, disconnectChatGPT, meKeys, putApiKey, startChatGPTLogin, 
 import {
   KEY_PROVIDERS,
   LUNA_EFFORTS,
-  openaiKeyBadge,
-  openaiKeyNote,
   type KeyProvider,
   type LunaEffort,
   type Prefs,
@@ -102,8 +100,6 @@ export function AiSection({
   const status = login.data?.status;
   const connected = status === "connected" || (status === undefined && configured.openai_chatgpt);
   const pending = status === "pending" ? login.data : null;
-  const openaiBadge = openaiKeyBadge(configured, prefs.openai_source);
-  const openaiNote = openaiKeyNote(configured, prefs.openai_source, connected);
 
   return (
     <section className="slab slab-pad">
@@ -119,7 +115,7 @@ export function AiSection({
       <div className="profile-provider-list" aria-label="Provider connections">{KEY_PROVIDERS.map(provider => <details className="profile-provider" key={provider}>
         <summary><strong>{KEY_LABELS[provider]}</strong><span>{configured[provider] ? "Connected" : provider === "openai" && connected ? "Via Codex" : "Not connected"}</span><span className="profile-provider-action">{configured[provider] ? "Manage" : "Connect"}</span></summary>
         <div className="field"><label htmlFor={`${provider}_api_key`}>API key</label><input type="password" id={`${provider}_api_key`} autoComplete="new-password" value={keyDrafts[provider]} onChange={event => setKeyDrafts(current => ({ ...current, [provider]: event.target.value }))} placeholder={`Paste ${KEY_LABELS[provider]} key`} />
-          {provider === "openai" ? <small className="muted">{openaiNote === "after-codex" ? "Used after Codex if its quota is unavailable." : openaiNote === "server-needs-profile" ? "The server key is available, but Insights needs a profile key or Codex login." : openaiNote === "server-available" ? "Insights can use the server key; your own key overrides it." : "A profile key can be used for Insights and related search."} {openaiBadge.label}</small> : null}
+          {provider === "openai" ? <small className="muted">{connected ? "Used after Codex if its quota is unavailable." : "A profile key can be used for Insights and related search."} {configured.openai ? "Fallback stored" : "None"}</small> : null}
           {keyErrors[provider] ? <p role="alert" className="text-red">{keyErrors[provider]}</p> : null}
           <div className="form-actions"><button type="button" className="btn btn--secondary" disabled={!keyDrafts[provider].trim() || keyChange.isPending} onClick={() => keyChange.mutate({ provider, clear: false })}>Save key</button>{configured[provider] ? <button type="button" className="btn btn--quiet" disabled={keyChange.isPending} onClick={() => keyChange.mutate({ provider, clear: true })}>Remove key</button> : null}</div>
         </div></details>)}</div>

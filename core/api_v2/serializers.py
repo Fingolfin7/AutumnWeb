@@ -1272,7 +1272,7 @@ class PreferencesResponseSerializer(PreferencesRequestSerializer):
     background = BackgroundSerializer()
     configured_api_keys = ConfiguredApiKeysSerializer()
     openai_source = serializers.ChoiceField(
-        choices=("server", "codex", "profile", "codex_with_api_fallback"),
+        choices=("codex", "profile", "codex_with_api_fallback"),
         allow_null=True,
     )
     contexts = PreferenceContextSerializer(many=True)

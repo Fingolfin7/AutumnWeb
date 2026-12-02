@@ -405,12 +405,6 @@ export interface ConnectionNote {
    (insights.html's openai_connection_source branches). */
 export function openaiConnectionNote(source: InsightOptions["openai_source"], hasOpenaiProvider: boolean): ConnectionNote | null {
   switch (source) {
-    case "server":
-      return {
-        text: "OpenAI via server key — add your own in",
-        title: "OpenAI models are available through the server OPENAI_API_KEY. Add a personal key in Profile to use your own API account.",
-        profileLink: true,
-      };
     case "codex_with_api_fallback":
       return {
         text: "OpenAI via Codex login, API key fallback.",
