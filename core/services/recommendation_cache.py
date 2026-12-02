@@ -18,6 +18,15 @@ class RecommendationPending(Exception):
     pass
 
 
+class StaleRecommendation(Exception):
+    """A new result couldn't be made; carries the last good one and its time."""
+
+    def __init__(self, result, generated_at):
+        super().__init__("stale recommendation")
+        self.result = result
+        self.generated_at = generated_at
+
+
 def generation_in_progress(user, provider, scope):
     """Check an existing generation lease before rebuilding its rich context.
 
@@ -46,12 +55,19 @@ def get_or_generate(user, provider, scope, key, generate):
     if row.fingerprint == fingerprint and row.result is not None and row.expires_at > now:
         RecommendationUsage.objects.create(user=user, provider=provider, event="cache_hit", success=True)
         return row.result
+    # Kept through a failed regeneration, so an unavailable provider (such as
+    # an exhausted plan) leaves the last good advice on screen, not nothing.
+    previous, previous_at = row.result, row.generated_at
     token = str(uuid.uuid4())
     acquired = RecommendationCache.objects.filter(pk=row.pk, lease_until__lte=now).filter(
         ~Q(fingerprint=fingerprint) | Q(expires_at__lte=now) | Q(result__isnull=True)
     ).update(lease_token=token, lease_until=now + LEASE_TTL,
              fingerprint=fingerprint, result=None, expires_at=now)
     if not acquired:
+        # A leased row keeps a result only in a failure's cooldown (or when
+        # another request began regenerating a moment ago): show it meanwhile.
+        if previous is not None:
+            raise StaleRecommendation(previous, previous_at)
         raise RecommendationPending()
     owned = RecommendationCache.objects.filter(pk=row.pk, lease_token=token)
     with collect_attempts() as attempts:
@@ -61,9 +77,12 @@ def get_or_generate(user, provider, scope, key, generate):
             owned.update(result=result, generated_at=finished, expires_at=finished + CACHE_TTL,
                          lease_until=finished, lease_token="")
             return result
-        except Exception:
+        except Exception as exc:
             # A brief cooldown avoids hammering an unavailable provider.
-            owned.update(lease_until=timezone.now() + timedelta(seconds=15), lease_token="")
+            owned.update(lease_until=timezone.now() + timedelta(seconds=15), lease_token="",
+                         result=previous, generated_at=previous_at)
+            if previous is not None:
+                raise StaleRecommendation(previous, previous_at) from exc
             raise
         finally:
             RecommendationUsage.objects.bulk_create([

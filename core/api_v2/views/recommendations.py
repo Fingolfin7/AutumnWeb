@@ -94,6 +94,7 @@ class LunaRecommendationsView(V2APIView):
                 _suggestion_payload(item) for item in result.suggestions
             ],
             "advice_status": result.advice_status,
+            "stale_since": result.stale_since,
         }
         if result.pending:
             response = Response(payload, status=status.HTTP_202_ACCEPTED)

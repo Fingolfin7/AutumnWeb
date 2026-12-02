@@ -1300,6 +1300,10 @@ class TimerSuggestionGroupsSerializer(serializers.Serializer):
 class LunaRecommendationsSerializer(serializers.Serializer):
     suggestions = TimerSuggestionSerializer(many=True)
     advice_status = serializers.CharField()
+    stale_since = serializers.DateTimeField(
+        allow_null=True,
+        help_text="Set when Luna is unavailable and these are its last good picks, made at this time.",
+    )
 
 
 class LunaRefreshRequestSerializer(serializers.Serializer):

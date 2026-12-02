@@ -1,6 +1,6 @@
 from collections import Counter
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 import logging
 
 from django.utils import timezone
@@ -28,6 +28,8 @@ class LunaSuggestionResult:
     suggestions: list[dict]
     pending: bool = False
     advice_status: str = "No options met Luna's recommendation threshold right now."
+    # Set when Luna failed and these are its last good picks, made at this time.
+    stale_since: datetime | None = None
 
 
 def timer_combo_key(project, subprojects):
@@ -286,7 +288,8 @@ def recommendation_candidate_id(project, subprojects):
 def build_luna_suggestions(user, request):
     from core.services.luna_recommendations import LUNA_MODEL, rank_luna_candidates
     from core.services.recommendation_cache import (
-        RecommendationPending, generation_in_progress, get_or_generate,
+        RecommendationPending, StaleRecommendation, generation_in_progress,
+        get_or_generate,
     )
     from users.codex_auth import get_profile_access_token
 
@@ -328,6 +331,7 @@ def build_luna_suggestions(user, request):
         )
 
     candidate_map = {candidate["id"]: candidate for candidate in candidates}
+    stale_since = None
     version = f"luna:{LUNA_MODEL}:{effort}:v4"
     cache_key = recommendation_cache_key(user, request, candidates, context) + version
     try:
@@ -339,6 +343,9 @@ def build_luna_suggestions(user, request):
         )
     except RecommendationPending:
         return LunaSuggestionResult(suggestions=[], pending=True)
+    except StaleRecommendation as stale:
+        logger.warning("%s recommendation stale; showing the last good result", provider)
+        result, stale_since = stale.result, stale.generated_at
     except Exception as exc:
         logger.warning(
             "%s recommendation unavailable category=%s", provider, type(exc).__name__
@@ -417,4 +424,9 @@ def build_luna_suggestions(user, request):
         suggestion["detail"] = explanations.get(
             candidate_id, suggestion.get("detail", "")
         )
-    return LunaSuggestionResult(suggestions=suggestions)
+    if stale_since and not suggestions:
+        return LunaSuggestionResult(
+            suggestions=[],
+            advice_status="Luna is unavailable right now. Try again on your next visit.",
+        )
+    return LunaSuggestionResult(suggestions=suggestions, stale_since=stale_since)

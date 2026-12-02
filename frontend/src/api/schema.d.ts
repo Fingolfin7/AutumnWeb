@@ -2015,6 +2015,11 @@ export interface components {
         LunaRecommendations: {
             suggestions: components["schemas"]["TimerSuggestion"][];
             advice_status: string;
+            /**
+             * Format: date-time
+             * @description Set when Luna is unavailable and these are its last good picks, made at this time.
+             */
+            stale_since: string | null;
         };
         LunaRefreshRequest: {
             luna_effort?: components["schemas"]["LunaEffortEnum"];

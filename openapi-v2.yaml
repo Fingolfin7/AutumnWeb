@@ -5616,8 +5616,15 @@ components:
             $ref: '#/components/schemas/TimerSuggestion'
         advice_status:
           type: string
+        stale_since:
+          type: string
+          format: date-time
+          nullable: true
+          description: Set when Luna is unavailable and these are its last good picks,
+            made at this time.
       required:
       - advice_status
+      - stale_since
       - suggestions
     LunaRefreshRequest:
       type: object

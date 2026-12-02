@@ -9,7 +9,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import RecommendationCache, RecommendationUsage
-from core.services.recommendation_cache import get_or_generate, RecommendationPending
+from core.services.recommendation_cache import (
+    get_or_generate, RecommendationPending, StaleRecommendation,
+)
 from core.services.recommendation_usage import collect_attempts, provider_attempt, capture_usage
 
 
@@ -64,6 +66,19 @@ class PersistentAdviceTests(TestCase):
         self.assertEqual(row.error_category, "TimeoutError")
         self.assertIsNone(row.input_tokens)
         self.assertIsNone(row.estimated_cost_usd)
+
+    def test_failure_keeps_last_good_result_for_next_attempts(self):
+        good = {"recommendations": [{"candidate_id": "a"}]}
+        self.get(generate=lambda: good)
+        made_at = RecommendationCache.objects.get().generated_at
+        failing = mock.Mock(side_effect=TimeoutError("usage limit"))
+        for _ in range(2):  # the failure, then its cooldown
+            with self.assertRaises(StaleRecommendation) as raised:
+                self.get(key="state-changed", generate=failing)
+            self.assertEqual((raised.exception.result, raised.exception.generated_at), (good, made_at))
+        failing.assert_called_once()
+        RecommendationCache.objects.update(lease_until=timezone.now())
+        self.assertEqual(self.get(key="state-changed"), {"recommendations": []})
 
 
     def test_review_and_export_are_private(self):

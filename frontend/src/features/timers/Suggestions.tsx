@@ -50,6 +50,15 @@ async function fetchLuna(context: string | undefined, signal: AbortSignal): Prom
   }
 }
 
+/* "3 hours ago" for Luna's last good picks. */
+function since(iso: string): string {
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  const format = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  if (minutes < 60) return format.format(-minutes, "minute");
+  if (minutes < 48 * 60) return format.format(-Math.round(minutes / 60), "hour");
+  return format.format(-Math.round(minutes / 1440), "day");
+}
+
 /* The Timers page side panel (timers.html "Suggestions"). */
 export function Suggestions() {
   const { contextIdsParam } = useActiveContext();
@@ -106,6 +115,11 @@ export function Suggestions() {
             <p className="suggest-head suggest-head--luna">
               <Icon icon={faLightbulb} className="text-orange" /> Luna Recommends
             </p>
+            {luna.data.stale_since && luna.data.suggestions.length ? (
+              <p className="suggest suggest-stale">
+                Luna is unavailable right now. These are its picks from {since(luna.data.stale_since)}.
+              </p>
+            ) : null}
             <div className="band-list">
               {luna.data.suggestions.length ? (
                 luna.data.suggestions.map((s, index) => <SuggestionCard key={`${s.label}-${index}`} suggestion={s} />)

@@ -548,3 +548,6 @@
 .last-note .session-note p + p { margin-top: .8em; }
 .last-note .session-note.is-compact:not(.is-open) .session-note-body { -webkit-line-clamp: 6; }
 .last-note-empty { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+
+/* Luna's last good picks, shown while it can't answer. */
+.suggest.suggest-stale { font-size: var(--fs-xs); color: var(--muted); padding-bottom: 0; }
