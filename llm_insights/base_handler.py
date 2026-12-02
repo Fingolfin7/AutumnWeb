@@ -84,3 +84,8 @@ class BaseLLMHandler(ABC):
     async def generate_chat_title(self, prompt: str) -> str:
         """Generate a short title without mutating the conversation history."""
         return ""
+
+    async def aclose(self):
+        """Close the SDK's connections on the event loop that opened them.
+        Left to the garbage collector, they are closed on a later request's
+        loop and fail with "Event loop is closed"."""
