@@ -1,4 +1,6 @@
 import asyncio
+import ctypes
+import gc
 import json
 import queue
 import threading
@@ -161,8 +163,23 @@ def _new_attachments(user, ids):
     return [found[i] for i in ids if i in found]
 
 
+def release_stream_memory():
+    """httpx keeps each finished request in a Response<->stream reference
+    cycle, and the Request holds its whole body: the session payload plus every
+    resent attachment as base64, often tens of MB per turn. Only a full
+    collection frees it, and on Django's heap those are rare, so a few Insights
+    turns stacked up past the instance's 512 MB and Render restarted it. Collect
+    after each stream, then let glibc hand the freed pages back to the OS."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass  # Not glibc (Windows, macOS, musl).
+
+
 async def _run_stream_worker(stream_context, event_queue, stream_done):
     handler = None
+    title_handler = None
     streamed_chunks = []
     messages_persisted = False
     try:
@@ -236,9 +253,10 @@ async def _run_stream_worker(stream_context, event_queue, stream_done):
             chat.save()
 
         await database_sync_to_async(finalize_stream_session)()
+        title_handler = get_chat_title_handler(handler, stream_context["api_keys"])
         chat_title = await generate_and_save_chat_title(
             stream_context["chat_id"],
-            get_chat_title_handler(handler, stream_context["api_keys"]),
+            title_handler,
             conversation_history,
             fallback_title=stream_context["fallback_title"],
         )
@@ -305,6 +323,13 @@ async def _run_stream_worker(stream_context, event_queue, stream_done):
     finally:
         close_old_connections()
         event_queue.put(stream_done)
+        # The title handler may be the same one; closing twice is harmless.
+        for open_handler in (handler, title_handler):
+            try:
+                if open_handler:
+                    await open_handler.aclose()
+            except Exception:
+                pass
 
 
 def stream_insights_response(request, chat_id, access_check):
@@ -334,6 +359,8 @@ def stream_insights_response(request, chat_id, access_check):
         except Exception as exc:
             event_queue.put(stream_event("error", {"message": str(exc)}))
             event_queue.put(stream_done)
+        finally:
+            release_stream_memory()
 
     def event_stream():
         worker = threading.Thread(target=run_stream_worker, daemon=True)

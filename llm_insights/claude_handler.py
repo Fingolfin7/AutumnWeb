@@ -276,3 +276,6 @@ class ClaudeHandler(BaseLLMHandler):
 
     def get_conversation_history(self) -> list:
         return self.conversation_history
+
+    async def aclose(self):
+        await self.client.close()

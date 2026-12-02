@@ -352,3 +352,9 @@ class GeminiHandler(BaseLLMHandler):
     def get_conversation_history(self) -> list:
         """Return standardized conversation history"""
         return self.conversation_history
+
+    async def aclose(self):
+        # google-genai 1.11 has no public close for its async HTTP client.
+        client = getattr(self.client._api_client, "_async_httpx_client", None)
+        if client is not None:
+            await client.aclose()

@@ -557,3 +557,8 @@ class OpenAIHandler(BaseLLMHandler):
 
     def get_conversation_history(self) -> list:
         return self.conversation_history
+
+    async def aclose(self):
+        for client in (self.api_client, self.codex_client):
+            if client is not None:
+                await client.close()
