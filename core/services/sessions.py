@@ -148,6 +148,7 @@ class SessionMutationService:
         if user is not None:
             queryset = queryset.filter(user=user)
         session = queryset.get(pk=session_id)
+        original_project_id = session.project_id
         if expected_version is not None and (session.version or 1) != expected_version:
             raise StaleVersionError(session)
         was_active = session.end_time is None
@@ -192,6 +193,8 @@ class SessionMutationService:
             session.save(update_fields=["note", "version"])
         else:
             session.save()
+        if session.project_id != original_project_id:
+            session.readings.exclude(project_id=session.project_id).update(session=None)
         if allocations is not UNSET:
             _set_allocations(session, allocations)
         elif subprojects is not UNSET:

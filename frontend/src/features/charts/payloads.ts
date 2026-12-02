@@ -73,6 +73,7 @@ export type ChartKind =
   | "calendar"
   | "heatmap"
   | "stacked_area"
+  | "lanes"
   | "cumulative"
   | "treemap"
   | "status"

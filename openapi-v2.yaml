@@ -1816,6 +1816,138 @@ paths:
         '204':
           description: Project deleted.
       x-autumn-mcp: include
+  /api/v2/projects/{project_id}/readings/:
+    get:
+      operationId: projects_readings_list
+      parameters:
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          maximum: 1000
+          minimum: 1
+          default: 100
+      - in: query
+        name: offset
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      - in: path
+        name: project_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - projects
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectReadingList'
+          description: ''
+      x-autumn-mcp: include
+    post:
+      operationId: projects_readings_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectReadingRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ProjectReadingRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProjectReadingRequest'
+        required: true
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectReading'
+          description: ''
+      x-autumn-mcp: include
+  /api/v2/projects/{project_id}/readings/{reading_id}/:
+    patch:
+      operationId: projects_readings_partial_update
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: reading_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedProjectReadingRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedProjectReadingRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedProjectReadingRequest'
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectReading'
+          description: ''
+      x-autumn-mcp: include
+    delete:
+      operationId: projects_readings_destroy
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: reading_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - projects
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '204':
+          description: Reading deleted.
+      x-autumn-mcp: include
   /api/v2/projects/{project_id}/subprojects/:
     get:
       operationId: project_subprojects_list
@@ -4555,6 +4687,11 @@ components:
         accrued:
           type: number
           format: double
+        target:
+          type: number
+          format: double
+        met:
+          type: boolean
         session_count:
           type: integer
         carryover_in:
@@ -4576,10 +4713,12 @@ components:
       - carryover_in
       - closed_at
       - generation
+      - met
       - period_end
       - period_start
       - revision_id
       - session_count
+      - target
     CommitmentPeriodListResponse:
       type: object
       properties:
@@ -5935,6 +6074,18 @@ components:
     PatchedProjectPatchRequest:
       type: object
       properties:
+        due_date:
+          type: string
+          format: date
+          nullable: true
+        estimate_minutes:
+          type: integer
+          minimum: 1
+          nullable: true
+        metric:
+          allOf:
+          - $ref: '#/components/schemas/ProjectMetric'
+          nullable: true
         name:
           type: string
           maxLength: 255
@@ -5954,6 +6105,21 @@ components:
         start_date:
           type: string
           format: date
+    PatchedProjectReadingRequest:
+      type: object
+      properties:
+        value:
+          type: number
+          format: double
+        recorded_at:
+          type: string
+          format: date-time
+        note:
+          type: string
+        session_id:
+          type: integer
+          minimum: 1
+          nullable: true
     PatchedSchedulePatch:
       type: object
       properties:
@@ -6016,6 +6182,10 @@ components:
     PatchedSubprojectPatchRequest:
       type: object
       properties:
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
         name:
           type: string
           maxLength: 255
@@ -6160,6 +6330,18 @@ components:
     ProjectCreateRequest:
       type: object
       properties:
+        due_date:
+          type: string
+          format: date
+          nullable: true
+        estimate_minutes:
+          type: integer
+          minimum: 1
+          nullable: true
+        metric:
+          allOf:
+          - $ref: '#/components/schemas/ProjectMetric'
+          nullable: true
         name:
           type: string
           maxLength: 255
@@ -6189,6 +6371,23 @@ components:
           type: integer
         name:
           type: string
+        due_date:
+          type: string
+          format: date
+          nullable: true
+        estimate_minutes:
+          type: integer
+          nullable: true
+        metric:
+          allOf:
+          - $ref: '#/components/schemas/ProjectMetric'
+          nullable: true
+          readOnly: true
+        metric_summary:
+          allOf:
+          - $ref: '#/components/schemas/ProjectMetricSummary'
+          nullable: true
+          readOnly: true
         status:
           $ref: '#/components/schemas/ProjectStatusEnum'
         description:
@@ -6231,8 +6430,12 @@ components:
       required:
       - context
       - description
+      - due_date
+      - estimate_minutes
       - id
       - last_activity
+      - metric
+      - metric_summary
       - name
       - session_count
       - start_date
@@ -6249,6 +6452,23 @@ components:
           type: integer
         name:
           type: string
+        due_date:
+          type: string
+          format: date
+          nullable: true
+        estimate_minutes:
+          type: integer
+          nullable: true
+        metric:
+          allOf:
+          - $ref: '#/components/schemas/ProjectMetric'
+          nullable: true
+          readOnly: true
+        metric_summary:
+          allOf:
+          - $ref: '#/components/schemas/ProjectMetricSummary'
+          nullable: true
+          readOnly: true
         status:
           $ref: '#/components/schemas/ProjectStatusEnum'
         description:
@@ -6291,8 +6511,12 @@ components:
       - celebration
       - context
       - description
+      - due_date
+      - estimate_minutes
       - id
       - last_activity
+      - metric
+      - metric_summary
       - name
       - session_count
       - start_date
@@ -6330,6 +6554,110 @@ components:
       required:
       - new_name
       - source_ids
+    ProjectMetric:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 64
+        unit:
+          type: string
+          maxLength: 32
+        kind:
+          $ref: '#/components/schemas/ProjectMetricKindEnum'
+        start_value:
+          type: number
+          format: double
+          nullable: true
+        target_value:
+          type: number
+          format: double
+          nullable: true
+      required:
+      - kind
+      - name
+      - start_value
+      - target_value
+      - unit
+    ProjectMetricKindEnum:
+      enum:
+      - total
+      - latest
+      type: string
+      description: |-
+        * `total` - total
+        * `latest` - latest
+    ProjectMetricSummary:
+      type: object
+      properties:
+        current:
+          type: number
+          format: double
+          nullable: true
+        reading_count:
+          type: integer
+        last_recorded_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - current
+      - last_recorded_at
+      - reading_count
+    ProjectReading:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        recorded_at:
+          type: string
+          format: date-time
+        value:
+          type: number
+          format: double
+        note:
+          type: string
+        session_id:
+          type: integer
+          readOnly: true
+          nullable: true
+      required:
+      - id
+      - session_id
+      - value
+    ProjectReadingList:
+      type: object
+      properties:
+        count:
+          type: integer
+        total:
+          type: integer
+        readings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectReading'
+      required:
+      - count
+      - readings
+      - total
+    ProjectReadingRequest:
+      type: object
+      properties:
+        value:
+          type: number
+          format: double
+        recorded_at:
+          type: string
+          format: date-time
+        note:
+          type: string
+        session_id:
+          type: integer
+          minimum: 1
+          nullable: true
+      required:
+      - value
     ProjectResource:
       type: object
       properties:
@@ -6339,6 +6667,23 @@ components:
           type: integer
         name:
           type: string
+        due_date:
+          type: string
+          format: date
+          nullable: true
+        estimate_minutes:
+          type: integer
+          nullable: true
+        metric:
+          allOf:
+          - $ref: '#/components/schemas/ProjectMetric'
+          nullable: true
+          readOnly: true
+        metric_summary:
+          allOf:
+          - $ref: '#/components/schemas/ProjectMetricSummary'
+          nullable: true
+          readOnly: true
         status:
           $ref: '#/components/schemas/ProjectStatusEnum'
         description:
@@ -6376,8 +6721,12 @@ components:
       required:
       - context
       - description
+      - due_date
+      - estimate_minutes
       - id
       - last_activity
+      - metric
+      - metric_summary
       - name
       - session_count
       - start_date
@@ -6903,6 +7252,7 @@ components:
       - projects
       - subprojects
       - sessions
+      - project_readings
       - commitments
       - commitment_revisions
       - commitment_periods
@@ -6920,6 +7270,7 @@ components:
         * `projects` - projects
         * `subprojects` - subprojects
         * `sessions` - sessions
+        * `project_readings` - project_readings
         * `commitments` - commitments
         * `commitment_revisions` - commitment_revisions
         * `commitment_periods` - commitment_periods
@@ -7293,6 +7644,10 @@ components:
           type: integer
         name:
           type: string
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
         description:
           type: string
           readOnly: true
@@ -7314,6 +7669,7 @@ components:
         session_count:
           type: integer
       required:
+      - completed_at
       - description
       - id
       - last_activity

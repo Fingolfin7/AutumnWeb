@@ -15,6 +15,7 @@ import { addDays, formatDateKey, formatInstant, todayKey } from "@/features/noti
 import { fetchAllSessionPages, mergeSessionPages, type SessionRow } from "@/features/sessions/api";
 import { formatJournalDuration } from "@/lib/format";
 import { sessionsByProject, weeklyReviewMarkdown } from "@/lib/journalMarkdown";
+import { QuietProjects } from "./QuietProjects";
 import { canGoNext, defaultStart, nextStart, selectedStart, sessionsLink, shiftWeek, weekParamFor } from "./weeks";
 import "./review.css";
 
@@ -154,6 +155,7 @@ export default function WeeklyReviewPage() {
               </div>
             </section>
           </div>
+          {start === latest ? <QuietProjects /> : null}
         </div>
       ) : null}
     </>

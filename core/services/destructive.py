@@ -75,7 +75,14 @@ class DestructiveMutationService:
             last_updated=max(project1.last_updated, project2.last_updated),
             status="active",
             description=merged_description,
+            due_date=project1.due_date or project2.due_date,
+            estimate_minutes=project1.estimate_minutes or project2.estimate_minutes,
+            **{field: getattr(project1 if project1.metric_name else project2, field) for field in
+               ('metric_name', 'metric_unit', 'metric_kind', 'metric_start', 'metric_target')},
         )
+
+        project1.readings.update(project=merged_project)
+        project2.readings.update(project=merged_project)
 
         for session in project1.sessions.all():
             session.project = merged_project
@@ -212,6 +219,7 @@ class DestructiveMutationService:
                 subproject1.last_updated, subproject2.last_updated
             ),
             description=merged_description,
+            completed_at=max(subproject1.completed_at, subproject2.completed_at) if subproject1.completed_at and subproject2.completed_at else None,
         )
 
         for session in affected_sessions:

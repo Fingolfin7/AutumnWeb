@@ -360,7 +360,7 @@ export default function ChartsPage() {
             ))}
           </div>
         ) : !chart.isError && !empty ? (
-          <div id="canvas_container" className={CIRCULAR_KINDS.includes(kind) ? "chart-circular" : kind === "calendar" ? "chart-calendar" : undefined}>
+          <div id="canvas_container" className={CIRCULAR_KINDS.includes(kind) ? "chart-circular" : kind === "calendar" ? "chart-calendar" : kind === "lanes" ? "chart-lanes" : undefined}>
             {built ? <ChartCanvas key={built.type} built={built} /> : null}
           </div>
         ) : null}

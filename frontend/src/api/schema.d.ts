@@ -659,6 +659,38 @@ export interface paths {
         patch: operations["projects_partial_update"];
         trace?: never;
     };
+    "/api/v2/projects/{project_id}/readings/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_readings_list"];
+        put?: never;
+        post: operations["projects_readings_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/projects/{project_id}/readings/{reading_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["projects_readings_destroy"];
+        options?: never;
+        head?: never;
+        patch: operations["projects_readings_partial_update"];
+        trace?: never;
+    };
     "/api/v2/projects/{project_id}/subprojects/": {
         parameters: {
             query?: never;
@@ -1553,6 +1585,9 @@ export interface components {
             period_end: string;
             /** Format: double */
             accrued: number;
+            /** Format: double */
+            target: number;
+            met: boolean;
             session_count: number;
             /** Format: double */
             carryover_in: number;
@@ -2150,6 +2185,10 @@ export interface components {
             active_context_id?: number | null;
         };
         PatchedProjectPatchRequest: {
+            /** Format: date */
+            due_date?: string | null;
+            estimate_minutes?: number | null;
+            metric?: components["schemas"]["ProjectMetric"] | null;
             name?: string;
             description?: string;
             status?: components["schemas"]["ProjectStatusEnum"];
@@ -2157,6 +2196,14 @@ export interface components {
             tag_ids?: number[];
             /** Format: date */
             start_date?: string;
+        };
+        PatchedProjectReadingRequest: {
+            /** Format: double */
+            value?: number;
+            /** Format: date-time */
+            recorded_at?: string;
+            note?: string;
+            session_id?: number | null;
         };
         PatchedSchedulePatch: {
             target?: components["schemas"]["TargetEnum"];
@@ -2189,6 +2236,8 @@ export interface components {
             subproject_allocations?: components["schemas"]["SubprojectAllocationWrite"][];
         };
         PatchedSubprojectPatchRequest: {
+            /** Format: date-time */
+            completed_at?: string | null;
             name?: string;
             description?: string;
             /** Format: date */
@@ -2247,6 +2296,10 @@ export interface components {
             contexts: components["schemas"]["PreferenceContext"][];
         };
         ProjectCreateRequest: {
+            /** Format: date */
+            due_date?: string | null;
+            estimate_minutes?: number | null;
+            metric?: components["schemas"]["ProjectMetric"] | null;
             name: string;
             description?: string;
             /** @default active */
@@ -2258,6 +2311,11 @@ export interface components {
             id: number;
             version?: number;
             name: string;
+            /** Format: date */
+            due_date: string | null;
+            estimate_minutes: number | null;
+            readonly metric: components["schemas"]["ProjectMetric"] | null;
+            readonly metric_summary: components["schemas"]["ProjectMetricSummary"] | null;
             status: components["schemas"]["ProjectStatusEnum"];
             readonly description: string;
             context: components["schemas"]["NamedResource"] | null;
@@ -2276,6 +2334,11 @@ export interface components {
             id: number;
             version?: number;
             name: string;
+            /** Format: date */
+            due_date: string | null;
+            estimate_minutes: number | null;
+            readonly metric: components["schemas"]["ProjectMetric"] | null;
+            readonly metric_summary: components["schemas"]["ProjectMetricSummary"] | null;
             status: components["schemas"]["ProjectStatusEnum"];
             readonly description: string;
             context: components["schemas"]["NamedResource"] | null;
@@ -2299,10 +2362,59 @@ export interface components {
             source_ids: number[];
             new_name: string;
         };
+        ProjectMetric: {
+            name: string;
+            unit: string;
+            kind: components["schemas"]["ProjectMetricKindEnum"];
+            /** Format: double */
+            start_value: number | null;
+            /** Format: double */
+            target_value: number | null;
+        };
+        /**
+         * @description * `total` - total
+         *     * `latest` - latest
+         * @enum {string}
+         */
+        ProjectMetricKindEnum: "total" | "latest";
+        ProjectMetricSummary: {
+            /** Format: double */
+            current: number | null;
+            reading_count: number;
+            /** Format: date-time */
+            last_recorded_at: string | null;
+        };
+        ProjectReading: {
+            readonly id: number;
+            /** Format: date-time */
+            recorded_at?: string;
+            /** Format: double */
+            value: number;
+            note?: string;
+            readonly session_id: number | null;
+        };
+        ProjectReadingList: {
+            count: number;
+            total: number;
+            readings: components["schemas"]["ProjectReading"][];
+        };
+        ProjectReadingRequest: {
+            /** Format: double */
+            value: number;
+            /** Format: date-time */
+            recorded_at?: string;
+            note?: string;
+            session_id?: number | null;
+        };
         ProjectResource: {
             id: number;
             version?: number;
             name: string;
+            /** Format: date */
+            due_date: string | null;
+            estimate_minutes: number | null;
+            readonly metric: components["schemas"]["ProjectMetric"] | null;
+            readonly metric_summary: components["schemas"]["ProjectMetricSummary"] | null;
             status: components["schemas"]["ProjectStatusEnum"];
             readonly description: string;
             context: components["schemas"]["NamedResource"] | null;
@@ -2530,6 +2642,7 @@ export interface components {
          *     * `projects` - projects
          *     * `subprojects` - subprojects
          *     * `sessions` - sessions
+         *     * `project_readings` - project_readings
          *     * `commitments` - commitments
          *     * `commitment_revisions` - commitment_revisions
          *     * `commitment_periods` - commitment_periods
@@ -2542,7 +2655,7 @@ export interface components {
          *     * `insight_attachments` - insight_attachments
          * @enum {string}
          */
-        SectionEnum: "contexts" | "tags" | "projects" | "subprojects" | "sessions" | "commitments" | "commitment_revisions" | "commitment_periods" | "commitment_adjustments" | "profile" | "notification_preferences" | "reminder_schedules" | "insight_chats" | "insight_messages" | "insight_attachments";
+        SectionEnum: "contexts" | "tags" | "projects" | "subprojects" | "sessions" | "project_readings" | "commitments" | "commitment_revisions" | "commitment_periods" | "commitment_adjustments" | "profile" | "notification_preferences" | "reminder_schedules" | "insight_chats" | "insight_messages" | "insight_attachments";
         SessionBestMatchOrderResponse: {
             reranked: boolean;
             added: number;
@@ -2692,6 +2805,8 @@ export interface components {
             id: number;
             version?: number;
             name: string;
+            /** Format: date-time */
+            completed_at: string | null;
             readonly description: string;
             project_id: number;
             /** Format: date */
@@ -4445,6 +4560,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectResource"];
+                };
+            };
+        };
+    };
+    projects_readings_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectReadingList"];
+                };
+            };
+        };
+    };
+    projects_readings_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectReadingRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ProjectReadingRequest"];
+                "multipart/form-data": components["schemas"]["ProjectReadingRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectReading"];
+                };
+            };
+        };
+    };
+    projects_readings_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                reading_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reading deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    projects_readings_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                reading_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedProjectReadingRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedProjectReadingRequest"];
+                "multipart/form-data": components["schemas"]["PatchedProjectReadingRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectReading"];
                 };
             };
         };

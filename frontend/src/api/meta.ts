@@ -93,6 +93,10 @@ function pendingProject(op: QueuedProject): Project {
     last_activity: null,
     total_minutes: 0,
     session_count: 0,
+    due_date: null,
+    estimate_minutes: null,
+    metric: null,
+    metric_summary: null,
     pending_sync: true,
   };
 }
@@ -104,6 +108,7 @@ function pendingSubproject(op: QueuedSubproject): Subproject {
     name: op.body.name,
     description: op.body.description,
     project_id: op.project_id,
+    completed_at: null,
     start_date: localDateKey(new Date(op.queuedAt)),
     last_activity: null,
     total_minutes: 0,

@@ -1,4 +1,4 @@
-import { DEFAULT_KIND, parseKind } from "./build";
+import { DEFAULT_KIND, parseKind, serverKind } from "./build";
 import type { ChartKind } from "./payloads";
 import { accountSimilarity, fixed2, parseSimilarity, similarityScale } from "@/features/search/similarity";
 
@@ -107,7 +107,7 @@ export function buildChartQuery(
   activeContextId: number | null,
 ): ChartQuery {
   const query: ChartQuery = {
-    chart_type: filters.chart_type,
+    chart_type: serverKind(filters.chart_type),
     context: filters.context || (activeContextId === null ? "all" : String(activeContextId)),
   };
   if (filters.chart_type === "heatmap") query.aggregate = true;

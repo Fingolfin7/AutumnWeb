@@ -155,6 +155,13 @@ class Projects(models.Model):
     start_date = models.DateTimeField(default=timezone.now)
     last_updated = models.DateTimeField(default=timezone.now)
     status = models.CharField(max_length=25, choices=status_choices, default='active')
+    due_date = models.DateField(null=True, blank=True)
+    estimate_minutes = models.PositiveIntegerField(null=True, blank=True)
+    metric_name = models.CharField(max_length=64, blank=True, default='', db_default='')
+    metric_unit = models.CharField(max_length=32, blank=True, default='', db_default='')
+    metric_kind = models.CharField(max_length=10, choices=(('total', 'Total'), ('latest', 'Latest')), default='latest', db_default='latest')
+    metric_start = models.FloatField(null=True, blank=True)
+    metric_target = models.FloatField(null=True, blank=True)
 
     # Dropped in S12: totals are always derived (core/totals.py). The legacy
     # creation kwarg is accepted and ignored.
@@ -206,6 +213,7 @@ class SubProjects(models.Model):
     start_date = models.DateTimeField(default=timezone.now)
     last_updated = models.DateTimeField(default=timezone.now)
     description = models.TextField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
     parent_project = models.ForeignKey(Projects, on_delete=models.CASCADE, related_name='subprojects')
 
     # Dropped in S12: totals are always derived (core/totals.py).
@@ -389,6 +397,19 @@ class Sessions(models.Model):
     @property
     def crosses_dst_transition(self):
         return self._compute_crosses_dst_transition(self.start_time, self.end_time)
+
+
+class ProjectReading(models.Model):
+    project = models.ForeignKey(Projects, on_delete=models.CASCADE, related_name='readings')
+    recorded_at = models.DateTimeField(default=timezone.now)
+    value = models.FloatField()
+    note = models.TextField(blank=True, default='', db_default='')
+    session = models.ForeignKey(Sessions, on_delete=models.SET_NULL, null=True, blank=True, related_name='readings')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-recorded_at', '-id']
+        indexes = [models.Index(fields=['project', 'recorded_at'], name='project_reading_date_idx')]
 
 
 class SessionEmbedding(models.Model):

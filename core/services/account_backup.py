@@ -173,17 +173,20 @@ def _record(section, obj, ids, *, record_id=None, archive=None, known=None):
     spec = SECTIONS[section]
     portable = record_id or ids.portable(section, obj.pk, obj)
 
-    def link(target, pk):
+    def link(target, pk, linked_obj=None):
         if pk is None:
             return None
-        ref = ids.portable(target, pk)
+        ref = ids.portable(target, pk, linked_obj)
         if known is not None and ref not in known[target]:
             raise BackupError(f"A {section} record has a reference outside this backup.")
         return ref
 
     record = {"id": portable, **{field.name: encode(getattr(obj, field.name)) for field in spec.scalar_fields}}
     for key, target in spec.refs.items():
-        record[key] = link(target, getattr(obj, f"{key}_id"))
+        pk = getattr(obj, f"{key}_id")
+        if section == 'project_readings' and key == 'session' and pk is not None and obj.session.end_time is None:
+            pk = None
+        record[key] = link(target, pk, obj.session if section == 'project_readings' and key == 'session' and pk is not None else None)
     for key, target in spec.many.items():
         record[key] = sorted(link(target, item.pk) for item in getattr(obj, key).all())
     for key in spec.assets:
@@ -322,6 +325,8 @@ def _validate_links(section, row, indexed):
     for key, target in spec.many.items():
         if any(item not in indexed[target] for item in row[key]):
             raise BackupError(f"A {section} record references a missing {target} record.")
+    if section == 'project_readings' and row['session'] is not None and indexed['sessions'][row['session']]['project'] != row['project']:
+        raise BackupError('A reading session must belong to its project.')
     if section == "sessions":
         allocations = row["allocations"]
         if not isinstance(allocations, list):
@@ -377,6 +382,8 @@ def _validate_links(section, row, indexed):
 
 def _validate_manifest(reader, manifest):
     records = manifest["records"]
+    if isinstance(records, dict):
+        records.setdefault('project_readings', [])
     require_keys(records, SECTIONS)
     indexed = defaultdict(dict)
     for section, spec in SECTIONS.items():

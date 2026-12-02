@@ -35,6 +35,12 @@ const descriptions = {
   create_reminder_schedule: 'Create a planned reminder schedule for one owned project, context, or tag at a profile-local date and time, optionally repeating daily or weekly.',
 };
 const operations = [];
+Object.assign(overrides, {
+  projects_readings_list: 'list_project_readings',
+  projects_readings_create: 'log_project_reading',
+  projects_readings_partial_update: 'update_project_reading',
+  projects_readings_destroy: 'delete_project_reading',
+});
 for (const [path, item] of Object.entries(spec.paths)) for (const [method, operation] of Object.entries(item)) {
   if (!operation.operationId) continue;
   const mcpExposure = operation['x-autumn-mcp'];

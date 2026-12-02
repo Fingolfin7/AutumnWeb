@@ -18,7 +18,9 @@ test("create a project, rename it, then delete it", async ({ page }, testInfo) =
   await page.getByRole("link", { name, exact: true }).click();
   await expect(page).toHaveURL(/\/update_project\/\d+\/$/);
   /* The URL changes before the page renders: while its code loads, React
-     Router keeps the list on screen. Wait for the form itself. */
+     Router keeps the list on screen. The page opens on the project; its
+     details are edited behind Edit. */
+  await page.getByRole("button", { name: "Edit" }).click();
   const nameField = page.getByLabel("Name", { exact: true });
   await expect(nameField).toHaveValue(name);
   await nameField.fill(renamed);
@@ -26,6 +28,7 @@ test("create a project, rename it, then delete it", async ({ page }, testInfo) =
   await expect(toasts(page).getByText("Project updated successfully")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(renamed);
 
+  await page.getByRole("button", { name: "Edit" }).click();
   await page.getByRole("link", { name: "Delete project" }).click();
   await expect(page).toHaveURL(/\/delete_project\/\d+\/$/);
   await page.getByRole("button", { name: "Delete project" }).click();

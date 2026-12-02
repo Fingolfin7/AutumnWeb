@@ -16,7 +16,7 @@ from rest_framework.test import APIClient
 
 from core.models import (
     Commitment, CommitmentAdjustment, CommitmentPeriod, CommitmentRevision,
-    Context, NotificationPreference, Projects, ScheduledReminder, SessionSubproject, Sessions, SubProjects, Tag,
+    Context, NotificationPreference, ProjectReading, Projects, ScheduledReminder, SessionSubproject, Sessions, SubProjects, Tag,
 )
 from llm_insights.attachments import create_attachment
 from llm_insights.models import LLMChat, LLMMessage
@@ -122,13 +122,14 @@ class AccountBackupTests(TransactionTestCase):
         context = Context.objects.create(user=self.source, name="Studio", description="Deep work")
         tag = Tag.objects.create(user=self.source, name="Build", color="#336699")
         Tag.objects.create(user=self.source, name="Unused", color="#558833")
-        project = Projects.objects.create(user=self.source, name="A project", context=context)
+        project = Projects.objects.create(user=self.source, name="A project", context=context, due_date=at.date(), metric_name='Pages')
         project.tags.add(tag)
         Projects.objects.create(user=self.source, name="Empty project", status="archived", context=context)
-        subproject = SubProjects.objects.create(user=self.source, parent_project=project, name="Plan")
+        subproject = SubProjects.objects.create(user=self.source, parent_project=project, name="Plan", completed_at=at)
         session = Sessions.objects.create(user=self.source, project=project, start_time=at,
                                           end_time=at + timedelta(hours=1), note="**Finished** the plan")
         SessionSubproject.objects.create(session=session, subproject=subproject, allocation_bp=7500)
+        ProjectReading.objects.create(project=project, session=session, value=42)
         Sessions.objects.create(user=self.source, project=project, start_time=at)
         commitment = Commitment.objects.create(user=self.source, project=project, target=30, start_date=at.date())
         revision = CommitmentRevision.objects.create(
@@ -186,6 +187,10 @@ class AccountBackupTests(TransactionTestCase):
         restored = Sessions.objects.get(user=self.destination)
         self.assertEqual((restored.uuid, restored.note), (session.uuid, session.note))
         self.assertEqual(restored.subproject_links.get().allocation_bp, 7500)
+        self.assertEqual(restored.project.due_date, at.date())
+        self.assertEqual(restored.subproject_links.get().subproject.completed_at, at)
+        self.assertEqual(restored.project.readings.get().session, restored)
+        self.assertEqual(restored.project.readings.get().value, 42)
         self.assertEqual(Projects.objects.get(user=self.destination, name="Empty project").status, "archived")
         self.assertEqual(Tag.objects.get(user=self.destination, name="Unused").color, "#558833")
         self.assertEqual(restored.project.context.description, "Deep work")

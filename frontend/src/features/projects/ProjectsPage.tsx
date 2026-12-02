@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import {
+  faArchive,
   faCodeBranch,
   faFolderOpen,
   faLayerGroup,
+  faMoon,
+  faPause,
   faPlus,
   faSearch,
   faSlidersH,
@@ -19,12 +22,14 @@ import { useAllProjects, useContexts, useTags } from "@/api/meta";
 import type { Commitment } from "@/api/types";
 import { useTimers } from "@/features/timers/api";
 import { ProjectBand } from "./ProjectBand";
+import { ProjectRow } from "./ProjectRow";
 import { useCommitments, useProjectLists } from "./api";
-import { describeFilters, emptyFilters, groupByStatus, readFilters, serverQuery, writeFilters, type ProjectFilters } from "./logic";
+import { QUIET_AFTER_DAYS, committedProjectIds, describeFilters, emptyFilters, readFilters, sectionProjects, serverQuery, writeFilters, type ProjectFilters } from "./logic";
 import { semanticSearchAvailable } from "@/features/charts/api";
 import { useActiveContext } from "@/app/context";
 import { RelatedSlider } from "@/features/search/RelatedSlider";
 import { useRelatedSummary } from "@/features/search/api";
+import { formatJournalDuration, pluralize } from "@/lib/format";
 
 export default function ProjectsPage() {
   const [params, setParams] = useSearchParams();
@@ -74,7 +79,14 @@ export default function ProjectsPage() {
     apply({ ...applied, search: searchText.trim() });
   };
 
-  const groups = groupByStatus(lists.data?.direct ?? []);
+  const direct = lists.data?.direct ?? [];
+  const sections = useMemo(
+    () => sectionProjects(direct, committedProjectIds(commitments.data ?? [])),
+    [direct, commitments.data],
+  );
+  /* A search or filter narrows the list to what was asked for: show it all
+     open. Unfiltered, only what's in play is open. */
+  const scope = filtered ? "projects-filtered" : "projects";
   const related = lists.data?.related ?? [];
   const band = (project: (typeof related)[number]) => (
     <ProjectBand
@@ -217,20 +229,62 @@ export default function ProjectsPage() {
         </section>
       ) : lists.isError ? (
         <ErrorState error={lists.error} onRetry={() => void lists.refetch()} />
-      ) : groups.length ? (
-        groups.map((group) => (
-          <Disclose
-            key={group.status}
-            id={`projects-${group.status}`}
-            icon={faFolderOpen}
-            iconClass="text-red"
-            title={group.label}
-            summary={group.projects.length}
-            defaultOpen={group.status === "active"}
-          >
-            <ul className="band-list band-list--grid">{group.projects.map(band)}</ul>
-          </Disclose>
-        ))
+      ) : direct.length ? (
+        <>
+          {sections.current.length ? (
+            <Disclose id={`${scope}-active`} icon={faFolderOpen} iconClass="text-red" title="Active" summary={sections.current.length}>
+              <ul className="band-list band-list--grid">{sections.current.map(band)}</ul>
+            </Disclose>
+          ) : null}
+          {sections.quiet.length ? (
+            <Disclose
+              id={`${scope}-quiet`}
+              icon={faMoon}
+              iconClass="muted"
+              title="Quiet"
+              summary={`${sections.quiet.length} · ${QUIET_AFTER_DAYS}+ days`}
+              defaultOpen={filtered}
+            >
+              <p className="section-note">
+                Active, but no session in {QUIET_AFTER_DAYS} days. Pause or close them from the{" "}
+                <AppLink href={urls.weeklyReview()}>weekly review</AppLink>.
+              </p>
+              <ul className="band-list band-list--rows">
+                {sections.quiet.map((project) => (
+                  <ProjectRow key={project.id} project={project} variant="quiet" />
+                ))}
+              </ul>
+            </Disclose>
+          ) : null}
+          {sections.paused.length ? (
+            <Disclose id={`${scope}-paused`} icon={faPause} iconClass="muted" title="Paused" summary={sections.paused.length} defaultOpen={filtered}>
+              <ul className="band-list band-list--rows">
+                {sections.paused.map((project) => (
+                  <ProjectRow key={project.id} project={project} variant="paused" />
+                ))}
+              </ul>
+            </Disclose>
+          ) : null}
+          {sections.past.length ? (
+            <Disclose id={`${scope}-past`} icon={faArchive} iconClass="muted" title="Past" summary={sections.pastCount} defaultOpen={filtered}>
+              {sections.past.map((year) => (
+                <section key={year.year} className="past-year" aria-label={String(year.year)}>
+                  <header className="past-year-head">
+                    <span className="past-year-label">{year.year}</span>
+                    <span className="past-year-meta">
+                      {pluralize(year.projects.length, "project")} · {formatJournalDuration(year.minutes)}
+                    </span>
+                  </header>
+                  <ul className="band-list band-list--rows">
+                    {year.projects.map((project) => (
+                      <ProjectRow key={project.id} project={project} variant="past" />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </Disclose>
+          ) : null}
+        </>
       ) : (
         <section className="slab">
           {filtered ? (

@@ -679,6 +679,8 @@ class CommitmentPeriodsView(V2APIView):
                     "period_start": _iso(row.period_start),
                     "period_end": _iso(row.period_end),
                     "accrued": accrued,
+                    "target": _unit_value(unit_type, row.revision.target_value),
+                    "met": accrued >= _unit_value(unit_type, row.revision.target_value),
                     "session_count": row.session_count,
                     "carryover_in": _unit_value(unit_type, row.carryover_in),
                     "balance_out": _unit_value(unit_type, row.balance_out),
