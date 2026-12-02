@@ -26,7 +26,7 @@
     "openapi-fetch": "0.17.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-router": "8.4.0",
+    "react-router": "8.5.1",
     "wordcloud": "1.2.3"
   },
   "devDependencies": {
