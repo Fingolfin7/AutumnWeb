@@ -1,5 +1,3 @@
-import os
-
 from llm_insights.llm_handlers import get_llm_handler
 from users.codex_auth import get_profile_access_token
 
@@ -10,11 +8,7 @@ OPENAI_REASONING_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 def provider_models(user):
     profile = getattr(user, "profile", None)
     models = {}
-    if (
-        (profile and profile.openai_api_key_enc)
-        or (profile and profile.openai_chatgpt_token_enc)
-        or os.environ.get("OPENAI_API_KEY")
-    ):
+    if profile and (profile.openai_api_key_enc or profile.openai_chatgpt_token_enc):
         models["openai"] = [
             ("gpt-6-luna", "GPT-6 Luna"),
             ("gpt-6.1-terra", "GPT-6.1 Terra"),
@@ -50,8 +44,6 @@ def openai_connection_source(user):
         return "codex"
     if profile and profile.openai_api_key_enc:
         return "profile"
-    if os.environ.get("OPENAI_API_KEY"):
-        return "server"
     return ""
 
 
@@ -117,11 +109,7 @@ def validate_reasoning_effort(provider, effort, model=None):
 
 def get_chat_title_handler(selected_handler, api_keys):
     """Prefer Luna for titles whenever the user has OpenAI auth configured."""
-    if not (
-        api_keys.get("openai")
-        or api_keys.get("openai_chatgpt")
-        or os.environ.get("OPENAI_API_KEY")
-    ):
+    if not (api_keys.get("openai") or api_keys.get("openai_chatgpt")):
         return selected_handler
     return get_llm_handler(
         model="gpt-6-luna",

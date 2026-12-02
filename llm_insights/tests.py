@@ -204,11 +204,31 @@ class GetLlmHandlerTests(SimpleTestCase):
         self.assertEqual(handler.auth_mode, OpenAIHandler.AUTH_CODEX)
 
 
-class GeminiHandlerUsageTests(SimpleTestCase):
-    def test_gemini_does_not_use_a_global_environment_key(self):
-        with patch.dict("os.environ", {"GEMINI_API_KEY": "global-key"}):
-            with self.assertRaisesRegex(RuntimeError, "not configured"):
-                GeminiHandler()
+class ServerKeyTests(SimpleTestCase):
+    """AI features run on each user's own credentials, never a key in the server's environment."""
+
+    SERVER_KEYS = {
+        "GEMINI_API_KEY": "server-key",
+        "OPENAI_API_KEY": "server-key",
+        "ANTHROPIC_API_KEY": "server-key",
+    }
+
+    def test_handlers_refuse_to_run_without_the_users_key(self):
+        with patch.dict("os.environ", self.SERVER_KEYS):
+            for build in (GeminiHandler, ClaudeHandler, lambda: OpenAIHandler()._api_client()):
+                with self.assertRaisesRegex(RuntimeError, "not configured"):
+                    build()
+
+    def test_a_server_key_offers_no_models(self):
+        user = SimpleNamespace(
+            profile=SimpleNamespace(
+                openai_api_key_enc=None, openai_chatgpt_token_enc=None,
+                gemini_api_key_enc=None, claude_api_key_enc=None,
+            )
+        )
+        with patch.dict("os.environ", self.SERVER_KEYS):
+            self.assertEqual(insight_handlers.provider_models(user), {})
+            self.assertEqual(insight_handlers.openai_connection_source(user), "")
 
 
 PAYLOAD = "SESSION-PAYLOAD-MARKER"

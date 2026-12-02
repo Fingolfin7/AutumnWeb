@@ -2074,13 +2074,12 @@ export interface components {
         /** @enum {unknown} */
         NullEnum: null;
         /**
-         * @description * `server` - server
-         *     * `codex` - codex
+         * @description * `codex` - codex
          *     * `profile` - profile
          *     * `codex_with_api_fallback` - codex_with_api_fallback
          * @enum {string}
          */
-        OpenaiSourceEnum: "server" | "codex" | "profile" | "codex_with_api_fallback";
+        OpenaiSourceEnum: "codex" | "profile" | "codex_with_api_fallback";
         PatchedAccountPatch: {
             username?: string;
             /** Format: email */

@@ -5750,13 +5750,11 @@ components:
       - null
     OpenaiSourceEnum:
       enum:
-      - server
       - codex
       - profile
       - codex_with_api_fallback
       type: string
       description: |-
-        * `server` - server
         * `codex` - codex
         * `profile` - profile
         * `codex_with_api_fallback` - codex_with_api_fallback
