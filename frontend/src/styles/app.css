@@ -551,3 +551,303 @@
 
 /* Luna's last good picks, shown while it can't answer. */
 .suggest.suggest-stale { font-size: var(--fs-xs); color: var(--muted); padding-bottom: 0; }
+
+/* ------------------------------------------------- Projects: folded rows
+   Only what's in play gets a full card. Quiet, paused and past projects are
+   one compact line each: a ledger, not a wall of cards. */
+.section-note { margin: 0; padding: var(--s3) var(--s4) 0; color: var(--muted); font-size: var(--fs-xs); }
+.section-note a { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
+.band-list--rows { margin: 0; padding: 0; list-style: none; }
+.project-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center;
+  gap: var(--s3); padding: var(--s3) var(--s4);
+}
+.project-row-main { min-width: 0; display: grid; gap: .1rem; }
+.project-row-name {
+  color: var(--project); font-size: var(--fs-md); font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.project-row-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+.project-row-sub { display: flex; flex-wrap: wrap; gap: .1rem .5rem; font-size: var(--fs-xs); color: var(--muted); }
+.project-row-context { color: color-mix(in srgb, var(--context) 72%, var(--muted)); }
+.project-row-flag {
+  font-size: var(--fs-label); font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--muted);
+}
+.project-row-figs { display: grid; justify-items: end; gap: .1rem; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.project-row-total { color: var(--duration); font-size: var(--fs-sm); font-weight: 600; }
+.project-row-when { color: var(--time); font-size: var(--fs-xs); white-space: nowrap; }
+.project-row-start {
+  width: 2.25rem; height: 2.25rem; border-radius: var(--r-pill);
+  display: grid; place-items: center; font-size: .75rem;
+  color: var(--brand); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hairline-2);
+  transition: background .16s var(--ease), color .16s var(--ease);
+}
+.project-row-start:hover, .project-row-start:focus-visible { background: var(--brand-deep); color: var(--ink-invert); }
+@media (pointer: coarse) { .project-row-start { width: 2.75rem; height: 2.75rem; } }
+
+.past-year + .past-year { border-top: 1px solid var(--hairline); }
+.past-year-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3);
+  padding: var(--s4) var(--s4) var(--s2);
+}
+.past-year-label { font-family: var(--font-mono); font-size: var(--fs-lg); font-weight: 600; color: var(--ink-2); }
+.past-year-meta { font-size: var(--fs-xs); color: var(--muted); font-family: var(--font-mono); }
+
+@media (min-width: 1000px) {
+  /* Rows pair up on wide screens, separated like the card grid: a 1px gap
+     over a hairline background, each row painting its own surface. */
+  .band-list--rows {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr));
+    gap: 1px; background: var(--hairline);
+  }
+  .band-list--rows > .band { background: var(--slab); }
+  .band-list--rows > .band + .band { border-top: 0; }
+}
+
+/* ------------------------------------------------------ Project page
+   Opens on the project, not on a form: the brief and the way back in (Start,
+   or start straight on a subproject), then its numbers. Editing is a mode. */
+.project-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s4); }
+.project-head-title { min-width: 0; }
+.project-head .page-title { overflow-wrap: anywhere; }
+.project-head .page-eyebrow { margin-bottom: .35rem; }
+
+.project-brief {
+  display: grid; gap: var(--s5); padding: var(--s5);
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 900px) {
+  .project-brief { grid-template-columns: minmax(0, 1fr) minmax(15rem, 22rem); align-items: start; }
+}
+.project-brief-text { display: grid; gap: var(--s4); min-width: 0; }
+.project-brief-body {
+  max-width: 68ch; white-space: pre-line; overflow-wrap: anywhere;
+  color: #e6dfd5; font: 400 1.0625rem/1.65 var(--font-reading);
+}
+.project-brief-empty { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.project-brief-start { display: grid; gap: var(--s3); align-content: start; }
+.project-brief-go { justify-content: center; min-height: 3rem; font-size: var(--fs-md); }
+.project-brief-subs { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.sub-start {
+  display: inline-flex; align-items: center; gap: .45rem; max-width: 100%;
+  min-height: 2.25rem; padding: 0 .8rem; border-radius: var(--r-pill);
+  color: var(--sub); font-size: var(--fs-sm);
+  background: color-mix(in srgb, var(--sub) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sub) 24%, transparent);
+  transition: background .16s var(--ease);
+}
+.sub-start span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-start:hover, .sub-start:focus-visible { background: color-mix(in srgb, var(--sub) 18%, transparent); }
+.sub-start-icon { font-size: .6rem; opacity: .8; }
+.sub-start--more { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--hairline-2); text-decoration: none; }
+@media (pointer: coarse) { .sub-start { min-height: 2.75rem; } }
+
+.project-stats { margin-bottom: var(--s4); }
+@media (min-width: 560px) {
+  .project-stats { grid-template-columns: repeat(4, 1fr); }
+  .project-stats .stat { border-top: 0; }
+  .project-stats .stat:nth-child(odd) { border-left: 1px solid var(--hairline); }
+  .project-stats .stat:first-child { border-left: 0; }
+}
+
+/* ---------------------------------------------------------- Project plan
+   Deadline, time budget and the tracked number, as tiles in one slab
+   (hairline-divided like the stat strip, never separate cards). */
+.form-section-title {
+  margin: var(--s5) 0 var(--s3); padding-top: var(--s4); border-top: 1px solid var(--hairline);
+  color: var(--muted); font-size: var(--fs-label); font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
+}
+.plan-kinds { grid-template-columns: repeat(2, 1fr); }
+.plan-kind-hint { font-size: var(--fs-xs); color: var(--muted); }
+.plan-metric { padding-left: var(--s4); border-left: 2px solid color-mix(in srgb, var(--note) 40%, transparent); margin-bottom: var(--s4); }
+
+.plan-empty { margin: calc(-1 * var(--s2)) 0 var(--s4); font-size: var(--fs-sm); }
+.plan {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--hairline);
+}
+.plan > .plan-tile { background: var(--slab); }
+.plan-tile { display: grid; gap: .4rem; align-content: start; padding: var(--s4); min-width: 0; }
+.plan-tile .meter { margin-top: .2rem; }
+.plan-tile--metric { grid-column: 1 / -1; gap: var(--s3); }
+.plan-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-lg); font-weight: 600; letter-spacing: -.02em; }
+.plan-value--big { font-size: var(--fs-xxl); line-height: 1.1; margin-top: .2rem; }
+.plan-of { color: var(--muted); font-weight: 500; font-size: var(--fs-sm); }
+.plan-sub { color: var(--muted); font-size: var(--fs-xs); }
+.plan-tone--calm { color: var(--time); }
+.plan-tone--soon { color: var(--status-warning); }
+.plan-tone--late { color: var(--status-behind); }
+@media (min-width: 900px) {
+  .plan { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+  .plan--metric { grid-template-columns: minmax(12rem, 1fr) minmax(12rem, 1fr) minmax(22rem, 2.2fr); }
+  .plan--metric .plan-tile--metric { grid-column: auto; }
+  .plan--metric:not(:has(.plan-tile:nth-child(2))) { grid-template-columns: 1fr; }
+  .plan--metric:has(.plan-tile:nth-child(2)):not(:has(.plan-tile:nth-child(3))) { grid-template-columns: minmax(12rem, 1fr) minmax(22rem, 2.2fr); }
+}
+
+.plan-metric-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
+.plan-log { display: flex; gap: var(--s2); align-items: center; }
+.plan-log input {
+  width: 6.5rem; min-height: 2.5rem; padding: 0 .7rem; border-radius: var(--r-sm);
+  background: var(--sunken); color: var(--ink); border: 0; box-shadow: inset 0 0 0 1px var(--hairline-2);
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+}
+.plan-log input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--brand), var(--focus-ring); }
+.plan-spark { display: block; width: 100%; height: 3.5rem; overflow: visible; }
+.plan-spark-line { fill: none; stroke: var(--note); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.plan-spark-target { stroke: var(--hairline-2); stroke-width: 1; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+.plan-readings summary { cursor: pointer; color: var(--muted); font-size: var(--fs-xs); width: fit-content; }
+.plan-readings summary:hover { color: var(--ink-2); }
+.plan-readings ul { margin: var(--s2) 0 0; padding: 0; list-style: none; }
+.plan-readings li {
+  display: grid; grid-template-columns: 6.5rem 7rem minmax(0, 1fr) auto; align-items: center; gap: var(--s3);
+  padding: .3rem 0; border-top: 1px solid var(--hairline); font-size: var(--fs-sm);
+}
+.plan-reading-when { color: var(--time); font-family: var(--font-mono); font-size: var(--fs-xs); }
+.plan-reading-value { color: var(--note); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.plan-reading-note { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-readings .quiet-link { margin-top: var(--s2); font-size: var(--fs-xs); }
+
+/* Subprojects can be finished (milestones, chapters) and reopened. */
+.sub-check {
+  flex: 0 0 auto; width: 1.75rem; height: 1.75rem; margin-top: .15rem; border-radius: var(--r-pill);
+  display: grid; place-items: center; font-size: .7rem; color: transparent;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--sub) 55%, transparent);
+  transition: background .16s var(--ease), color .16s var(--ease);
+}
+.sub-check:hover { color: var(--sub); background: color-mix(in srgb, var(--sub) 10%, transparent); }
+.sub-check.is-done { color: var(--ink-invert); background: var(--duration-deep); box-shadow: none; }
+.sub-item.is-done .project-name { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--hairline-2); }
+.sub-item.is-done .project-total { color: var(--muted); }
+
+/* A commitment's recent record: one mark per closed period, oldest first. */
+.commit-record { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); margin-top: var(--s3); }
+.commit-record-marks { display: flex; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.commit-record-marks li { width: .7rem; height: .7rem; border-radius: 3px; background: var(--raised-2); box-shadow: inset 0 0 0 1px var(--hairline-2); }
+.commit-record-marks li.is-met { background: var(--status-complete); box-shadow: none; }
+.commit-record-text { color: var(--muted); font-size: var(--fs-xs); }
+.project-plan { display: flex; flex-wrap: wrap; gap: .15rem .75rem; margin-top: .35rem; font-size: var(--fs-xs); font-family: var(--font-mono); color: var(--muted); }
+.project-plan-part + .project-plan-part::before { content: "·"; margin-right: .75rem; margin-left: -.4rem; color: var(--hairline-2); }
+
+/* ------------------------------------------------- Weekly review: quiet
+   Quiet projects, tidied up in bulk. */
+.nx-quiet { margin-top: var(--s4); }
+.nx-quiet-head { display: grid; gap: var(--s2); }
+.nx-quiet-lede { margin: 0; color: var(--muted); font-size: var(--fs-sm); max-width: 60ch; }
+.nx-quiet-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2);
+  padding: var(--s2) var(--s4); border-top: 1px solid var(--hairline); background: var(--sunken);
+}
+.nx-quiet-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); width: 100%; }
+.nx-quiet-actions .btn { min-height: 2.25rem; padding: .3rem .85rem; font-size: var(--fs-sm); }
+.nx-quiet-all { display: inline-flex; align-items: center; gap: var(--s2); cursor: pointer; margin-right: auto; font-size: var(--fs-sm); color: var(--ink-2); }
+.nx-quiet .band-list { border-top: 1px solid var(--hairline); }
+.nx-quiet-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: var(--s3); padding: var(--s3) var(--s4); cursor: pointer; transition: background .16s var(--ease);
+}
+.nx-quiet-row:hover { background: var(--raised); }
+.nx-quiet-main { min-width: 0; display: grid; gap: .2rem; }
+.nx-quiet-main .nx-review-project { width: fit-content; max-width: 100%; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-quiet-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); font-size: var(--fs-xs); }
+.nx-quiet-meta .context-chip { padding: .05rem .45rem; }
+.nx-quiet-total { font-size: var(--fs-sm); }
+@media (pointer: coarse) {
+  .nx-quiet-row, .nx-quiet-all { min-height: 44px; }
+}
+
+/* ------------------------------------------- Charts: projects over time
+   One lane per project; the grid scrolls inside its box. */
+#canvas_container.chart-lanes {
+  display: block;
+  height: auto;
+}
+.lanes { width: 100%; min-width: 0; --lane-label: 12rem; --lane-h: 1.5rem; }
+/* The grid scrolls inside its box in both directions, so a phone never makes
+   the page scroll sideways and a long list of projects keeps its header. */
+.lanes-scroll {
+  overflow: auto;
+  max-height: min(44rem, 76vh);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-xs);
+}
+/* Columns stretch to the box; below their minimum width the box scrolls. */
+.lanes-grid { width: 100%; min-width: calc(var(--lane-label) + var(--columns) * var(--cell)); }
+.lanes-row {
+  display: flex;
+  height: var(--lane-h);
+  outline-offset: -2px;
+}
+.lanes-row:not(.lanes-row--head):hover,
+.lanes-row:not(.lanes-row--head):focus-visible { background: var(--raised); }
+.lanes-row--head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--slab-solid);
+  border-bottom: 1px solid var(--hairline-2);
+}
+.lanes-label {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: var(--lane-label);
+  padding: 0 var(--s2);
+  background: var(--slab-solid);
+  border-right: 1px solid var(--hairline);
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+}
+.lanes-row--head .lanes-label { z-index: 4; }
+.lanes-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.lanes-total { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lanes-track { position: relative; flex: 1 1 auto; min-width: 0; }
+/* A faint baseline, so a gap reads as a gap and not as missing data. */
+.lanes-row:not(.lanes-row--head) .lanes-track::before {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px solid var(--hairline);
+}
+.lanes-cell {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: calc(var(--i) * 100% / var(--columns) + 1px);
+  width: calc(100% / var(--columns) - 2px);
+  border-radius: 2px;
+  background: var(--lane);
+}
+.lanes-cell:hover { outline: 1px solid var(--ink); outline-offset: 1px; }
+.lanes-tick {
+  position: absolute;
+  top: 0;
+  left: calc(var(--i) * 100% / var(--columns));
+  padding-left: 3px;
+  border-left: 1px solid var(--hairline-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lane-h);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.lanes-note { margin: var(--s2) 0 0; font-size: var(--fs-xs); min-height: 1.4em; }
+@media (max-width: 40rem) {
+  .lanes { --lane-label: 7.5rem; }
+  .lanes-total { display: none; }
+}
+
+/* Card and row grids: draw each cell's own right and bottom hairline instead
+   of a hairline background, so a part-filled last row leaves the slab clean
+   rather than showing a lighter empty cell. The slab clips the outer edges. */
+@media (min-width: 1000px) {
+  .band-list--grid, .band-list--rows { gap: 0; background: transparent; }
+  .band-list--grid > .band, .band-list--rows > .band {
+    background: transparent;
+    box-shadow: 1px 0 0 var(--hairline), 0 1px 0 var(--hairline);
+  }
+}

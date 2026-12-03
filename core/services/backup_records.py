@@ -12,7 +12,7 @@ from django.utils.dateparse import parse_date, parse_datetime, parse_time
 from core.models import (
     Commitment, CommitmentAdjustment, CommitmentPeriod, CommitmentRevision,
     Context, NotificationPreference, Projects, ScheduledReminder, Sessions,
-    SubProjects, Tag,
+    SubProjects, Tag, ProjectReading,
 )
 from llm_insights.models import LLMAttachment, LLMChat, LLMMessage
 from users.models import Profile, validate_iana_timezone
@@ -48,16 +48,19 @@ SECTIONS = {
     "contexts": Section(Context, "name description", natural=("name",)),
     "tags": Section(Tag, "name color", natural=("name",)),
     "projects": Section(
-        Projects, "name start_date last_updated status description version",
+        Projects, "name start_date last_updated status description version due_date estimate_minutes metric_name metric_unit metric_kind metric_start metric_target",
         refs={"context": "contexts"}, many={"tags": "tags"}, natural=("name",),
     ),
     "subprojects": Section(
-        SubProjects, "name start_date last_updated description version",
+        SubProjects, "name start_date last_updated description version completed_at",
         refs={"parent_project": "projects"}, natural=("parent_project", "name"),
     ),
     "sessions": Section(
         Sessions, "uuid start_time end_time note version", refs={"project": "projects"},
         extras=("allocations",), natural=("uuid",),
+    ),
+    "project_readings": Section(
+        ProjectReading, "recorded_at value note created_at", refs={"project": "projects", "session": "sessions"}, owner="project__user",
     ),
     "commitments": Section(
         Commitment, "aggregation_type commitment_type period start_date target max_balance min_balance "
@@ -175,6 +178,13 @@ def reference_list(value):
 
 def validate_record(section, row):
     spec = SECTIONS[section]
+    defaults = {
+        'projects': {'due_date': None, 'estimate_minutes': None, 'metric_name': '', 'metric_unit': '', 'metric_kind': 'latest', 'metric_start': None, 'metric_target': None},
+        'subprojects': {'completed_at': None},
+    }
+    if isinstance(row, dict):
+        for key, value in defaults.get(section, {}).items():
+            row.setdefault(key, value)
     fields = spec.scalar_fields
     require_keys(row, ["id", *(f.name for f in fields), *spec.refs, *spec.many, *spec.assets, *spec.extras])
     uuid_string(row["id"])

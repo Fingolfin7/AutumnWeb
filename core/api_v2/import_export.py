@@ -15,7 +15,7 @@ from django.http import StreamingHttpResponse
 from core.api_v2.exceptions import V2APIView, _envelope, related_outcome
 from core.api_v2.filters import SessionFilterSpec
 from core.api_v2.renderers import EventStreamRenderer
-from core.api_v2.serializers import SEARCH_HELP, similarity_field
+from core.api_v2.serializers import SEARCH_HELP, ProjectMetricSerializer, similarity_field
 from core.export2 import build_format2_export
 from core.forms import ImportJSONForm
 from core.importer import iter_import, run_import
@@ -114,6 +114,14 @@ class Format2SessionSerializer(serializers.Serializer):
 class Format2SubprojectSerializer(serializers.Serializer):
     name = serializers.CharField()
     description = serializers.CharField(allow_blank=True)
+    completed_at = serializers.DateTimeField(required=False, allow_null=True)
+
+
+class Format2ReadingSerializer(serializers.Serializer):
+    recorded_at = serializers.DateTimeField()
+    value = serializers.FloatField()
+    note = serializers.CharField(allow_blank=True, required=False)
+    session = serializers.UUIDField(required=False, allow_null=True)
 
 
 class Format2ProjectSerializer(serializers.Serializer):
@@ -125,6 +133,10 @@ class Format2ProjectSerializer(serializers.Serializer):
     start_date = serializers.DateTimeField()
     subprojects = Format2SubprojectSerializer(many=True)
     sessions = Format2SessionSerializer(many=True)
+    due_date = serializers.DateField(required=False, allow_null=True)
+    estimate_minutes = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    metric = ProjectMetricSerializer(required=False, allow_null=True)
+    readings = Format2ReadingSerializer(many=True, required=False)
 
 
 class Format2DocumentSerializer(serializers.Serializer):

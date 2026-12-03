@@ -1,12 +1,17 @@
 import { useEffect, useRef } from "react";
 import { Chart } from "./register";
 import { drawWordcloud, stopWordcloud } from "./wordcloud";
+import { Lanes } from "./LanesChart";
 import type { Built } from "./build";
 
 /* Owns one canvas and the one Chart.js instance (or word cloud) drawn on it.
    The effect's cleanup destroys the chart, so a type change, new data or an
    unmount never leaves an instance behind or draws twice on a canvas. */
 export function ChartCanvas({ built, label }: { built: Built; label?: string }) {
+  return built.type === "lanes" ? <Lanes model={built.model} /> : <CanvasChart built={built} label={label} />;
+}
+
+function CanvasChart({ built, label }: { built: Exclude<Built, { type: "lanes" }>; label?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {

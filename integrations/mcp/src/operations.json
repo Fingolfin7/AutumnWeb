@@ -1872,6 +1872,9 @@
     "path": "/api/v2/projects/",
     "parameters": [],
     "bodyKeys": [
+      "due_date",
+      "estimate_minutes",
+      "metric",
       "name",
       "description",
       "status",
@@ -1881,6 +1884,88 @@
     "inputSchema": {
       "type": "object",
       "properties": {
+        "due_date": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "estimate_minutes": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metric": {
+          "anyOf": [
+            {
+              "allOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "unit": {
+                      "type": "string",
+                      "maxLength": 32
+                    },
+                    "kind": {
+                      "enum": [
+                        "total",
+                        "latest"
+                      ],
+                      "type": "string",
+                      "description": "* `total` - total\n* `latest` - latest"
+                    },
+                    "start_value": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "target_value": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "name",
+                    "start_value",
+                    "target_value",
+                    "unit"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "name": {
           "type": "string",
           "maxLength": 255
@@ -2008,6 +2093,9 @@
       }
     ],
     "bodyKeys": [
+      "due_date",
+      "estimate_minutes",
+      "metric",
       "name",
       "description",
       "status",
@@ -2024,6 +2112,88 @@
         },
         "project_id": {
           "type": "integer"
+        },
+        "due_date": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "estimate_minutes": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metric": {
+          "anyOf": [
+            {
+              "allOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "unit": {
+                      "type": "string",
+                      "maxLength": 32
+                    },
+                    "kind": {
+                      "enum": [
+                        "total",
+                        "latest"
+                      ],
+                      "type": "string",
+                      "description": "* `total` - total\n* `latest` - latest"
+                    },
+                    "start_value": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "target_value": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "name",
+                    "start_value",
+                    "target_value",
+                    "unit"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "name": {
           "type": "string",
@@ -2132,6 +2302,285 @@
       "additionalProperties": false
     },
     "description": "delete project in Autumn API v2. Use numeric IDs from list tools. Durations are in minutes. Dates use ISO 8601; timestamps should include a timezone offset. Supply expected_version from the current resource to prevent overwriting concurrent edits. Set account explicitly for another Autumn account; resolve IDs in that same account.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "list_project_readings",
+    "method": "GET",
+    "path": "/api/v2/projects/{project_id}/readings/",
+    "parameters": [
+      {
+        "in": "query",
+        "name": "limit",
+        "schema": {
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1,
+          "default": 100
+        },
+        "argument": "limit"
+      },
+      {
+        "in": "query",
+        "name": "offset",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "argument": "offset"
+      },
+      {
+        "in": "path",
+        "name": "project_id",
+        "schema": {
+          "type": "integer"
+        },
+        "required": true,
+        "argument": "project_id"
+      }
+    ],
+    "bodyKeys": [],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1,
+          "default": 100
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "project_id": {
+          "type": "integer"
+        },
+        "account": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Authorized Autumn account name from list_accounts. Omit to use your selected default. Set explicitly when comparing accounts."
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "additionalProperties": false
+    },
+    "description": "list project readings in Autumn API v2. Use numeric IDs from list tools. Durations are in minutes. Dates use ISO 8601; timestamps should include a timezone offset. Set account explicitly for another Autumn account; resolve IDs in that same account.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "log_project_reading",
+    "method": "POST",
+    "path": "/api/v2/projects/{project_id}/readings/",
+    "parameters": [
+      {
+        "in": "path",
+        "name": "project_id",
+        "schema": {
+          "type": "integer"
+        },
+        "required": true,
+        "argument": "project_id"
+      }
+    ],
+    "bodyKeys": [
+      "value",
+      "recorded_at",
+      "note",
+      "session_id"
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "integer"
+        },
+        "value": {
+          "type": "number"
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "note": {
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "account": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Authorized Autumn account name from list_accounts. Omit to use your selected default. Set explicitly when comparing accounts."
+        }
+      },
+      "required": [
+        "project_id",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "description": "log project reading in Autumn API v2. Use numeric IDs from list tools. Durations are in minutes. Dates use ISO 8601; timestamps should include a timezone offset. Set account explicitly for another Autumn account; resolve IDs in that same account.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "update_project_reading",
+    "method": "PATCH",
+    "path": "/api/v2/projects/{project_id}/readings/{reading_id}/",
+    "parameters": [
+      {
+        "in": "path",
+        "name": "project_id",
+        "schema": {
+          "type": "integer"
+        },
+        "required": true,
+        "argument": "project_id"
+      },
+      {
+        "in": "path",
+        "name": "reading_id",
+        "schema": {
+          "type": "integer"
+        },
+        "required": true,
+        "argument": "reading_id"
+      }
+    ],
+    "bodyKeys": [
+      "value",
+      "recorded_at",
+      "note",
+      "session_id"
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "integer"
+        },
+        "reading_id": {
+          "type": "integer"
+        },
+        "value": {
+          "type": "number"
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "note": {
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "account": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Authorized Autumn account name from list_accounts. Omit to use your selected default. Set explicitly when comparing accounts."
+        }
+      },
+      "required": [
+        "project_id",
+        "reading_id"
+      ],
+      "additionalProperties": false
+    },
+    "description": "update project reading in Autumn API v2. Use numeric IDs from list tools. Durations are in minutes. Dates use ISO 8601; timestamps should include a timezone offset. Set account explicitly for another Autumn account; resolve IDs in that same account.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "delete_project_reading",
+    "method": "DELETE",
+    "path": "/api/v2/projects/{project_id}/readings/{reading_id}/",
+    "parameters": [
+      {
+        "in": "path",
+        "name": "project_id",
+        "schema": {
+          "type": "integer"
+        },
+        "required": true,
+        "argument": "project_id"
+      },
+      {
+        "in": "path",
+        "name": "reading_id",
+        "schema": {
+          "type": "integer"
+        },
+        "required": true,
+        "argument": "reading_id"
+      }
+    ],
+    "bodyKeys": [],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "integer"
+        },
+        "reading_id": {
+          "type": "integer"
+        },
+        "account": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Authorized Autumn account name from list_accounts. Omit to use your selected default. Set explicitly when comparing accounts."
+        }
+      },
+      "required": [
+        "project_id",
+        "reading_id"
+      ],
+      "additionalProperties": false
+    },
+    "description": "delete project reading in Autumn API v2. Use numeric IDs from list tools. Durations are in minutes. Dates use ISO 8601; timestamps should include a timezone offset. Set account explicitly for another Autumn account; resolve IDs in that same account.",
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true,
@@ -4208,6 +4657,7 @@
       }
     ],
     "bodyKeys": [
+      "completed_at",
       "name",
       "description",
       "start_date"
@@ -4221,6 +4671,17 @@
         },
         "subproject_id": {
           "type": "integer"
+        },
+        "completed_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "name": {
           "type": "string",

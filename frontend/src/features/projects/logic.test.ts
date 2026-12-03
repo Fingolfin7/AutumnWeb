@@ -5,7 +5,7 @@ import {
   describeFilters,
   emptyFilters,
   formatSigned,
-  groupByStatus,
+  sectionProjects,
   onlyIncluded,
   readFilters,
   relatedOnly,
@@ -24,6 +24,10 @@ const project = (over: Partial<Project> & { id: number }): Project => ({
   last_activity: null,
   total_minutes: 0,
   session_count: 0,
+  due_date: null,
+  estimate_minutes: null,
+  metric: null,
+  metric_summary: null,
   ...over,
 });
 
@@ -118,9 +122,28 @@ describe("list shaping", () => {
     expect(onlyIncluded(list, { ...emptyFilters, projects: [3], projectMode: "exclude" })).toHaveLength(3);
   });
 
-  it("groups by status in display order and drops empty groups", () => {
-    const groups = groupByStatus([project({ id: 1, status: "archived" }), project({ id: 2 }), project({ id: 3, status: "paused" })]);
-    expect(groups.map((g) => g.status)).toEqual(["active", "paused", "archived"]);
+  it("splits active by recency and folds the rest into paused and past years", () => {
+    const today = new Date(2026, 11, 3);
+    const sections = sectionProjects(
+      [
+        project({ id: 1, last_activity: "2026-12-01" }),
+        project({ id: 2, last_activity: "2026-09-01" }),
+        project({ id: 3, last_activity: "2026-08-01" }),
+        project({ id: 4, status: "paused" }),
+        project({ id: 5, status: "complete", last_activity: "2025-03-01", total_minutes: 60 }),
+        project({ id: 6, status: "archived", last_activity: "2025-01-01", total_minutes: 30 }),
+        project({ id: 7, status: "complete", last_activity: "2026-02-01" }),
+      ],
+      new Set([3]),
+      today,
+    );
+    expect(sections.current.map((p) => p.id)).toEqual([1, 3]);
+    expect(sections.quiet.map((p) => p.id)).toEqual([2]);
+    expect(sections.paused.map((p) => p.id)).toEqual([4]);
+    expect(sections.past.map((y) => [y.year, y.projects.map((p) => p.id), y.minutes])).toEqual([
+      [2026, [7], 0],
+      [2025, [5, 6], 90],
+    ]);
   });
 
   it("derives related matches as the extra rows of the related query", () => {

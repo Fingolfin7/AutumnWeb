@@ -658,6 +658,8 @@ class CommitmentPeriodSerializer(serializers.Serializer):
     period_start = UTCDateTimeField()
     period_end = UTCDateTimeField()
     accrued = serializers.FloatField()
+    target = serializers.FloatField()
+    met = serializers.BooleanField()
     session_count = serializers.IntegerField()
     carryover_in = serializers.FloatField()
     balance_out = serializers.FloatField()
@@ -775,6 +777,7 @@ class SubprojectResourceSerializer(serializers.Serializer):
     # so existing callers that construct Subproject fixtures remain compatible.
     version = serializers.IntegerField(required=False)
     name = serializers.CharField()
+    completed_at = serializers.DateTimeField(allow_null=True)
     description = serializers.SerializerMethodField()
     project_id = serializers.IntegerField(source="parent_project_id")
     start_date = serializers.SerializerMethodField()
@@ -799,12 +802,45 @@ class SubprojectResourceSerializer(serializers.Serializer):
         return round(subproject.derived_total_time, 2)
 
 
+class FiniteFloatField(serializers.FloatField):
+    def to_internal_value(self, data):
+        import math
+        value = super().to_internal_value(data)
+        if not math.isfinite(value):
+            self.fail('invalid')
+        return value
+
+
+class ProjectMetricSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=64, allow_blank=False)
+    unit = serializers.CharField(max_length=32, allow_blank=True)
+    kind = serializers.ChoiceField(choices=('total', 'latest'))
+    start_value = FiniteFloatField(allow_null=True)
+    target_value = FiniteFloatField(allow_null=True)
+
+    def validate(self, attrs):
+        missing = set(self.fields) - set(attrs)
+        if missing:
+            raise serializers.ValidationError({key: ['This field is required.'] for key in missing})
+        return attrs
+
+
+class ProjectMetricSummarySerializer(serializers.Serializer):
+    current = serializers.FloatField(allow_null=True)
+    reading_count = serializers.IntegerField()
+    last_recorded_at = serializers.DateTimeField(allow_null=True)
+
+
 class ProjectResourceSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     # Always present in API responses. Keep it optional in the generated type
     # so adding optimistic concurrency remains backward compatible for callers.
     version = serializers.IntegerField(required=False)
     name = serializers.CharField()
+    due_date = serializers.DateField(allow_null=True)
+    estimate_minutes = serializers.IntegerField(allow_null=True)
+    metric = serializers.SerializerMethodField()
+    metric_summary = serializers.SerializerMethodField()
     status = serializers.ChoiceField(
         choices=("active", "paused", "complete", "archived")
     )
@@ -816,6 +852,24 @@ class ProjectResourceSerializer(serializers.Serializer):
     total_minutes = serializers.SerializerMethodField()
     session_count = serializers.IntegerField(source="completed_session_count")
     celebration = serializers.SerializerMethodField(required=False)
+
+    @extend_schema_field(ProjectMetricSerializer(allow_null=True))
+    def get_metric(self, project):
+        if not project.metric_name:
+            return None
+        return {'name': project.metric_name, 'unit': project.metric_unit, 'kind': project.metric_kind,
+                'start_value': project.metric_start, 'target_value': project.metric_target}
+
+    @extend_schema_field(ProjectMetricSummarySerializer(allow_null=True))
+    def get_metric_summary(self, project):
+        if not project.metric_name:
+            return None
+        readings = getattr(project, 'prefetched_readings', None)
+        if readings is None:
+            readings = list(project.readings.all())
+        latest = readings[0] if readings else None
+        return {'current': (sum(r.value for r in readings) if project.metric_kind == 'total' else latest.value) if latest else None,
+                'reading_count': len(readings), 'last_recorded_at': latest.recorded_at.isoformat() if latest else None}
 
     @extend_schema_field(serializers.CharField())
     def get_description(self, project):
@@ -863,6 +917,9 @@ class ProjectDetailResourceSerializer(ProjectResourceSerializer):
 
 
 class ProjectCreateRequestSerializer(serializers.Serializer):
+    due_date = serializers.DateField(required=False, allow_null=True)
+    estimate_minutes = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    metric = ProjectMetricSerializer(required=False, allow_null=True)
     name = serializers.CharField(max_length=255, allow_blank=False)
     description = serializers.CharField(required=False, allow_blank=True)
     status = serializers.ChoiceField(
@@ -879,6 +936,9 @@ class ProjectCreateRequestSerializer(serializers.Serializer):
 
 
 class ProjectPatchRequestSerializer(serializers.Serializer):
+    due_date = serializers.DateField(required=False, allow_null=True)
+    estimate_minutes = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    metric = ProjectMetricSerializer(required=False, allow_null=True)
     name = serializers.CharField(required=False, max_length=255, allow_blank=False)
     description = serializers.CharField(required=False, allow_blank=True)
     status = serializers.ChoiceField(
@@ -998,6 +1058,7 @@ class SubprojectCreateRequestSerializer(serializers.Serializer):
 
 
 class SubprojectPatchRequestSerializer(serializers.Serializer):
+    completed_at = serializers.DateTimeField(required=False, allow_null=True)
     name = serializers.CharField(required=False, max_length=255, allow_blank=False)
     description = serializers.CharField(required=False, allow_blank=True)
     start_date = serializers.DateField(required=False)

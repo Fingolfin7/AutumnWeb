@@ -30,7 +30,8 @@ export function useProjectPick(params: URLSearchParams) {
     }
   }, [params, prefilled, projects.data]);
 
-  const subs = subprojects.data ?? [];
+  /* Finished subprojects stay pickable (past work gets logged late) but go last. */
+  const subs = [...(subprojects.data ?? [])].sort((a, b) => Number(!!a.completed_at) - Number(!!b.completed_at));
   return {
     project,
     selected,

@@ -14,6 +14,7 @@ from rest_framework.test import APIClient
 from core.export2 import build_format2_export
 from core.models import (
     Context,
+    ProjectReading,
     Projects,
     Sessions,
     SessionSubproject,
@@ -174,6 +175,31 @@ class Format2ExportImportTests(TestCase):
         self.assertEqual(
             set(legacy.subproject_links.values_list("allocation_bp", flat=True)),
             {5000},
+        )
+
+    def test_plan_readings_and_finished_subprojects_round_trip_once(self):
+        Projects.objects.filter(pk=self.project.pk).update(
+            due_date="2024-03-01", estimate_minutes=600, metric_name="Pages",
+            metric_unit="pages", metric_kind="total", metric_target=300,
+        )
+        SubProjects.objects.filter(pk=self.planning.pk).update(completed_at=self.at(2024, 1, 3, 9))
+        ProjectReading.objects.create(
+            project=self.project, value=12, note="first chapter", session=self.legacy,
+            recorded_at=self.at(2024, 1, 2, 10).replace(microsecond=250000),
+        )
+        document = self.export_document()
+        self.assertNotIn("metric", self.document["projects"][0])  # no plan, same shape as before
+
+        self.assertEqual(self.post_import(document).status_code, 200)
+        self.assertEqual(self.post_import(document).status_code, 200)  # readings aren't doubled
+
+        project = Projects.objects.get(user=self.target, name="Client Work")
+        self.assertEqual((str(project.due_date), project.estimate_minutes), ("2024-03-01", 600))
+        self.assertEqual((project.metric_name, project.metric_kind, project.metric_target), ("Pages", "total", 300))
+        reading = ProjectReading.objects.get(project=project)
+        self.assertEqual((reading.value, reading.note, reading.session.uuid), (12, "first chapter", self.legacy.uuid))
+        self.assertEqual(
+            SubProjects.objects.get(parent_project=project, name="Planning").completed_at, self.at(2024, 1, 3, 9)
         )
 
     def test_idempotent_reimport_skips_every_session_and_creates_no_rows(self):

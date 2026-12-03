@@ -103,7 +103,7 @@ describe("previous period", () => {
   });
   it("is offered on every kind with a comparison, and refused with a reason on the rest", () => {
     for (const kind of CHART_KINDS) expect(!!COMPARE[kind] !== !!NO_COMPARE[kind]).toBe(true);
-    expect(Object.keys(NO_COMPARE).sort()).toEqual(["bubble", "line", "radar", "treemap"]);
+    expect(Object.keys(NO_COMPARE).sort()).toEqual(["bubble", "lanes", "line", "radar", "treemap"]);
   });
   it("nests the previous ring, with a slice for time spent only before", () => {
     const config = pieConfig([{ name: "a", total_time: 60 }], { projectLimit: 5, previous: [{ name: "a", total_time: 30 }, { name: "b", total_time: 90 }] });

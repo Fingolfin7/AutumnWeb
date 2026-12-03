@@ -3,6 +3,7 @@ import { calendarConfig, heatmapConfig } from "./time";
 import { cumulativeConfig, stackedAreaProjectsConfig, stackedAreaSubprojectsConfig } from "./trends";
 import { treemapConfig } from "./hierarchy";
 import { bubbleConfig, histogramConfig, radarConfig } from "./analysis";
+import { buildLanes, type LanesModel } from "./lanes";
 import type { ChartOptions } from "./data";
 import type { AnyConfig, BubbleRow, ChartKind, DailyTotalRow, HeatmapRow, HierarchyNode, HistogramRow, RadarRow, ScatterRow, StatusRow, TallyRow, WordRow } from "./payloads";
 import type { DailySeriesRow } from "./data";
@@ -11,7 +12,7 @@ import type { DailySeriesRow } from "./data";
 export const CHART_GROUPS: { label: string; kinds: { value: ChartKind; label: string }[] }[] = [
   { label: "Basic", kinds: [{ value: "pie", label: "Pie" }, { value: "bar", label: "Bar" }, { value: "scatter", label: "Scatter" }, { value: "line", label: "Line" }] },
   { label: "Time", kinds: [{ value: "calendar", label: "Calendar" }, { value: "heatmap", label: "Heatmap" }] },
-  { label: "Trends", kinds: [{ value: "stacked_area", label: "Stacked Area" }, { value: "cumulative", label: "Cumulative" }] },
+  { label: "Trends", kinds: [{ value: "stacked_area", label: "Stacked Area" }, { value: "lanes", label: "Projects over time" }, { value: "cumulative", label: "Cumulative" }] },
   { label: "Hierarchy", kinds: [{ value: "treemap", label: "Treemap" }] },
   { label: "Summary", kinds: [{ value: "status", label: "Status" }, { value: "context", label: "Context" }] },
   { label: "Analysis", kinds: [{ value: "histogram", label: "Session Histogram" }, { value: "radar", label: "Radar" }, { value: "bubble", label: "Tag Bubble" }] },
@@ -28,7 +29,13 @@ export function parseKind(value: string | null | undefined): ChartKind {
 /* Square charts get a square box; everything else the full-width one. */
 export const CIRCULAR_KINDS: ChartKind[] = ["pie", "status", "radar"];
 
-export type Built = { type: "chart"; config: AnyConfig } | { type: "wordcloud"; words: WordRow[]; extent?: [number, number] };
+export type Built = { type: "chart"; config: AnyConfig } | { type: "wordcloud"; words: WordRow[]; extent?: [number, number] } | { type: "lanes"; model: LanesModel };
+
+/* The chart_type the server is asked for. "lanes" is drawn here from the
+   stacked-area payload; the server rejects kinds it does not know. */
+export function serverKind(kind: ChartKind): ChartKind {
+  return kind === "lanes" ? "stacked_area" : kind;
+}
 
 /* True when there is nothing worth drawing for this payload. */
 export function isEmptyPayload(kind: ChartKind, data: unknown): boolean {
@@ -59,6 +66,7 @@ export const COMPARE: Partial<Record<ChartKind, { draw: "series" | "panels"; key
 
 export const NO_COMPARE: Partial<Record<ChartKind, string>> = {
   line: "A previous line for every project would double a busy chart; Stacked Area and Cumulative compare the total over time.",
+  lanes: "Each lane is one project's own weeks; Stacked Area and Cumulative compare the total over time.",
   treemap: "Tile areas cannot be laid against another treemap's; Pie and Bar compare where the time went.",
   radar: "Subprojects and recency are counted to today, not per period, so a previous outline would mislead.",
   bubble: "A tag moves on both axes, and its old bubble cannot be matched to it at a glance; Bar and Pie compare the time.",
@@ -99,6 +107,10 @@ export function buildChart(kind: ChartKind, data: unknown, options: ChartOptions
       return chart(heatmapConfig(data as HeatmapRow[], options));
     case "stacked_area":
       return chart((sub ? stackedAreaSubprojectsConfig : stackedAreaProjectsConfig)(data as DailySeriesRow[], options));
+    case "lanes": {
+      const model = buildLanes(data as DailySeriesRow[], { range: options.range, subprojects: sub });
+      return model && { type: "lanes", model };
+    }
     case "cumulative":
       return chart(cumulativeConfig(data as DailyTotalRow[], options));
     case "treemap":

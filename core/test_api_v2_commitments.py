@@ -311,6 +311,10 @@ class V2CommitmentsTests(TestCase):
         )
         with freeze_time("2026-01-03 12:00:00+00:00"):
             self.client.get(detail_url)
+            periods = self.client.get(reverse('api_v2:commitment-periods', args=[commitment['id']])).json()['periods']
+            self.assertTrue(periods)
+            self.assertEqual(periods[0]['target'], 60)
+            self.assertFalse(periods[0]['met'])
         with freeze_time("2026-01-03 13:00:00+00:00"):
             restarted = self.client.post(
                 reverse("api_v2:commitment-restart", args=[commitment["id"]]),

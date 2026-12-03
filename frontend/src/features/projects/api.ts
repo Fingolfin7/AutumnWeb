@@ -9,6 +9,7 @@ import type { Commitment, Context, Project, ProjectDetail, ProjectStatus, Subpro
 import { enqueue, isNetworkFailure, newTempId, queuedOps, resolveRefs } from "@/lib/offlineQueue";
 import { useActiveContext } from "@/app/context";
 import { conflictCurrent } from "./forms";
+import type { PlanPatch } from "./plan";
 import { onlyIncluded, relatedOnly, serverQuery, type ProjectFilters } from "./logic";
 
 /* ------------------------------------------------------------------ lists */
@@ -140,6 +141,9 @@ export interface ProjectInput {
   status?: ProjectStatus;
   context_id: number | null;
   tag_ids: number[];
+  due_date?: string | null;
+  estimate_minutes?: number | null;
+  metric?: PlanPatch["metric"];
 }
 
 /* With no connection, a create is kept on the device (lib/offlineQueue) and
@@ -268,7 +272,7 @@ export function useUpdateSubproject(id: number) {
   const { invalidate } = useMutationEffects();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ patch, version }: { patch: { name?: string; description?: string }; version?: number }) =>
+    mutationFn: ({ patch, version }: { patch: { name?: string; description?: string; completed_at?: string | null }; version?: number }) =>
       unwrap(
         api.PATCH("/api/v2/subprojects/{subproject_id}", {
           params: { path: { subproject_id: id }, header: { "If-Match": version } },
@@ -313,4 +317,64 @@ export function useMergeSubprojects() {
 /** Toast text for a failed mutation, with the server's own message. */
 export function failure(action: string, error: unknown): string {
   return `Couldn't ${action}: ${errorMessage(error)}`;
+}
+
+/* --------------------------------------------------------------- readings */
+
+const readingsKey = (projectId: number) => [...keys.project(projectId), "readings"] as const;
+
+/* A project's metric readings, newest first. Under the project's key, so a
+   project invalidation (its metric_summary changes too) refreshes both. */
+export function useReadings(projectId: number, enabled = true) {
+  return useQuery({
+    queryKey: readingsKey(projectId),
+    enabled: enabled && projectId > 0,
+    queryFn: async () =>
+      (
+        await unwrap(
+          api.GET("/api/v2/projects/{project_id}/readings/", { params: { path: { project_id: projectId }, query: { limit: 1000 } } }),
+        )
+      ).readings,
+  });
+}
+
+export function useLogReading(projectId: number) {
+  const { invalidate } = useMutationEffects();
+  return useMutation({
+    mutationFn: (body: { value: number; note?: string; recorded_at?: string }) =>
+      unwrap(api.POST("/api/v2/projects/{project_id}/readings/", { params: { path: { project_id: projectId } }, body })),
+    onSuccess: () => invalidate("projects"),
+  });
+}
+
+export function useDeleteReading(projectId: number) {
+  const { invalidate } = useMutationEffects();
+  return useMutation({
+    mutationFn: (readingId: number) =>
+      unwrap(
+        api.DELETE("/api/v2/projects/{project_id}/readings/{reading_id}/", {
+          params: { path: { project_id: projectId, reading_id: readingId } },
+        }),
+      ),
+    onSuccess: () => invalidate("projects"),
+  });
+}
+
+/* ------------------------------------------------------ commitment record */
+
+/* The last closed periods of a commitment, for "met in 6 of the last 8". */
+export function useRecentPeriods(commitmentId: number, enabled = true, limit = 8) {
+  return useQuery({
+    queryKey: [...keys.commitments(), "periods", commitmentId, limit] as const,
+    enabled: enabled && commitmentId > 0,
+    queryFn: async () =>
+      (
+        await unwrap(
+          api.GET("/api/v2/commitments/{commitment_id}/periods/", {
+            params: { path: { commitment_id: commitmentId }, query: { limit } },
+          }),
+        )
+      ).periods,
+    staleTime: 60_000,
+  });
 }

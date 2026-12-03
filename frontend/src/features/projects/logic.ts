@@ -96,12 +96,71 @@ export const STATUS_ORDER: { status: ProjectStatus; label: string }[] = [
   { status: "archived", label: "Archived" },
 ];
 
-export function groupByStatus(projects: Project[]) {
-  return STATUS_ORDER.map(({ status, label }) => ({
-    status,
-    label,
-    projects: projects.filter((project) => project.status === status),
-  })).filter((group) => group.projects.length > 0);
+/* ------------------------------------------------------------- recency */
+
+/** Days without a session before an active project counts as quiet. */
+export const QUIET_AFTER_DAYS = 30;
+
+/** Whole days since the project's last session (or its start, if none). */
+export function daysIdle(project: Pick<Project, "last_activity" | "start_date">, today = new Date()): number {
+  const last = project.last_activity ?? project.start_date;
+  const [y = 1970, m = 1, d = 1] = last.split("-").map(Number);
+  const then = Date.UTC(y, m - 1, d);
+  const now = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.max(0, Math.floor((now - then) / 86_400_000));
+}
+
+/* An active project nobody has touched in QUIET_AFTER_DAYS. A project with its
+   own active commitment is never quiet: its commitment already tracks it. */
+export function isQuiet(project: Project, committedIds: Set<number>, today = new Date()): boolean {
+  return project.status === "active" && !committedIds.has(project.id) && daysIdle(project, today) >= QUIET_AFTER_DAYS;
+}
+
+export interface PastYear {
+  year: number;
+  projects: Project[];
+  minutes: number;
+}
+
+export interface ProjectSections {
+  /** Active and worked on recently (or carried by a commitment): full cards. */
+  current: Project[];
+  quiet: Project[];
+  paused: Project[];
+  /** Complete and archived together, newest year first. */
+  past: PastYear[];
+  pastCount: number;
+}
+
+/* The Projects page shows full cards only for what's in play; everything else
+   is a compact row in a folded section. Input order (most recent first) is
+   kept inside every section. */
+export function sectionProjects(projects: Project[], committedIds: Set<number>, today = new Date()): ProjectSections {
+  const sections: ProjectSections = { current: [], quiet: [], paused: [], past: [], pastCount: 0 };
+  const years = new Map<number, PastYear>();
+  for (const project of projects) {
+    if (project.status === "active") {
+      (isQuiet(project, committedIds, today) ? sections.quiet : sections.current).push(project);
+    } else if (project.status === "paused") {
+      sections.paused.push(project);
+    } else {
+      const year = Number((project.last_activity ?? project.start_date).slice(0, 4));
+      let bucket = years.get(year);
+      if (!bucket) years.set(year, (bucket = { year, projects: [], minutes: 0 }));
+      bucket.projects.push(project);
+      bucket.minutes += project.total_minutes;
+      sections.pastCount += 1;
+    }
+  }
+  sections.past = [...years.values()].sort((a, b) => b.year - a.year);
+  return sections;
+}
+
+/** Ids of projects that have their own active commitment. */
+export function committedProjectIds(commitments: Commitment[]): Set<number> {
+  return new Set(
+    commitments.filter((c) => c.aggregation_type === "project" && c.active).map((c) => c.target.id),
+  );
 }
 
 /* Related = the meaning-based matches the keyword search missed. The API

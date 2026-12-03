@@ -3,6 +3,7 @@ def v2_endpoints_only(endpoints):
 
 
 MCP_INCLUDED_OPERATION_IDS = {
+    'projects_readings_list', 'projects_readings_create', 'projects_readings_partial_update', 'projects_readings_destroy',
     "commitments_adjustments_create",
     "commitments_create",
     "commitments_destroy",

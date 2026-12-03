@@ -5,17 +5,22 @@ import { Icon } from "@/components/Icon";
 import { Disclose } from "@/components/Disclose";
 import { AppLink, urls } from "@/app/links";
 import { useToast } from "@/app/toasts";
-import { formatDate, formatDurationWords } from "@/lib/format";
+import { formatJournalDuration, formatShortDate } from "@/lib/format";
 import type { Project, ProjectDetail } from "@/api/types";
 import { useCommitmentsAppliedTo } from "@/features/commitments/api";
 import { LastSessionNote } from "@/features/sessions/LastSessionNote";
-import { failure, useProject, useUpdateProject } from "./api";
+import { failure, useProject, useUpdateProject, type ProjectInput } from "./api";
 import { CommitmentsPanel } from "./CommitmentsPanel";
 import { conflictCurrent, splitErrors } from "./forms";
-import { changedFields, type ProjectValues } from "./logic";
-import { ConflictBanner, FormErrors, LoadState, PageHead, ProjectFields } from "./Parts";
+import { STATUS_ORDER, changedFields, type ProjectValues } from "./logic";
+import { ProjectBrief } from "./ProjectBrief";
+import { PlanFields } from "./PlanFields";
+import { ProjectPlan } from "./ProjectPlan";
+import { SubprojectItem, orderSubprojects, subprojectSummary } from "./SubprojectItem";
+import { planErrors, planPatch, planValues, type PlanValues } from "./plan";
+import { ConflictBanner, FormErrors, LoadState, ProjectFields } from "./Parts";
 
-const FIELDS = ["name", "description", "status", "context_id", "tag_ids"];
+const FIELDS = ["name", "description", "status", "context_id", "tag_ids", "due_date", "estimate_minutes", "metric"];
 
 const toValues = (project: ProjectDetail): ProjectValues => ({
   name: project.name,
@@ -39,20 +44,30 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
      diffed against it and the PATCH carries its version (If-Match). */
   const [baseline, setBaseline] = useState(project);
   const [values, setValues] = useState<ProjectValues>(() => toValues(project));
+  const [plan, setPlan] = useState<PlanValues>(() => planValues(project));
+  const [planProblems, setPlanProblems] = useState<Record<string, string>>({});
   const [conflict, setConflict] = useState<Project | null>(null);
   const errors = splitErrors(conflict ? null : update.error, FIELDS, "name");
   const changedElsewhere = project.version !== baseline.version;
+  const [editing, setEditing] = useState(false);
 
   const reset = (from: ProjectDetail) => {
     setBaseline(from);
     setValues(toValues(from));
+    setPlan(planValues(from));
+    setPlanProblems({});
     setConflict(null);
     update.reset();
   };
 
+  const cancelEdit = () => {
+    reset(project);
+    setEditing(false);
+  };
+
   const knownSubprojects = useMemo(() => new Map(project.subprojects.map((sub) => [sub.id, sub.name] as const)), [project.subprojects]);
 
-  const save = (patch: Partial<ProjectValues>, version: number | undefined) => {
+  const save = (patch: Partial<ProjectInput>, version: number | undefined) => {
     update.mutate(
       { patch, version },
       {
@@ -60,6 +75,7 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
           setBaseline((current) => ({ ...current, ...saved }));
           setConflict(null);
           setValues((current) => ({ ...current, name: saved.name }));
+          setEditing(false);
           /* The server words it (core/services/celebrations.py), the same as
              the CLI and MCP see. */
           if (saved.celebration) {
@@ -77,10 +93,16 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
     );
   };
 
-  const changes = () => changedFields(toValues(baseline), { ...values, name: values.name.trim() });
+  const changes = (): Partial<ProjectInput> => ({
+    ...changedFields(toValues(baseline), { ...values, name: values.name.trim() }),
+    ...planPatch(planValues(baseline), plan),
+  });
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
+    const problems = planErrors(plan);
+    setPlanProblems(problems);
+    if (Object.keys(problems).length) return;
     const patch = changes();
     if (!Object.keys(patch).length) {
       toast.info("Nothing to save.");
@@ -90,10 +112,31 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
   };
 
   const average = project.session_count > 0 ? project.total_minutes / project.session_count : 0;
+  const status = STATUS_ORDER.find((option) => option.status === project.status)?.label ?? project.status;
 
   return (
     <>
-      <PageHead title={project.name} titleClass="text-red" />
+      <header className="desk-head project-head">
+        <div className="project-head-title">
+          <p className="page-eyebrow">
+            {[project.context?.name, status, `since ${formatShortDate(project.start_date)}`].filter(Boolean).join(" · ")}
+          </p>
+          <h1 className="page-title text-red">{project.name}</h1>
+        </div>
+        <button
+          className={`btn ${editing ? "btn--quiet" : "btn--ghost"}`}
+          type="button"
+          aria-expanded={editing}
+          aria-controls="project-edit"
+          onClick={() => (editing ? cancelEdit() : setEditing(true))}
+        >
+          {editing ? "Cancel" : (
+            <>
+              <Icon icon={faPen} /> Edit
+            </>
+          )}
+        </button>
+      </header>
 
       {conflict || changedElsewhere ? (
         <ConflictBanner
@@ -105,14 +148,19 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
         />
       ) : null}
 
-      <div className="split">
-        <form className="fields" onSubmit={onSubmit}>
+      {editing ? (
+        <form className="fields" id="project-edit" onSubmit={onSubmit}>
           <FormErrors errors={errors} />
           <section className="slab slab-pad">
             <ProjectFields values={values} onChange={setValues} errors={errors} showStatus />
+            <h2 className="form-section-title">Plan</h2>
+            <PlanFields values={plan} onChange={setPlan} errors={{ ...errors.fields, ...planProblems }} />
             <div className="form-actions">
               <button className="btn btn--primary" type="submit" id="update-project" disabled={update.isPending}>
                 <Icon icon={faCheckCircle} /> Save changes
+              </button>
+              <button className="btn btn--quiet" type="button" onClick={cancelEdit}>
+                Cancel
               </button>
               <AppLink className="btn btn--ghost btn--spacer" href={urls.deleteProject(project.id)}>
                 <Icon icon={faTrash} /> Delete project
@@ -120,32 +168,30 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
             </div>
           </section>
         </form>
+      ) : (
+        <ProjectBrief project={project} onEdit={() => setEditing(true)} />
+      )}
 
-        <section className="slab slab-pad">
-          <div className="meta-list">
-            <div className="meta-row">
-              <span className="meta-label">Total time</span>
-              <span className="meta-value text-green">{formatDurationWords(project.total_minutes)}</span>
-            </div>
-            <div className="meta-row">
-              <span className="meta-label">Sessions</span>
-              <span className="meta-value">{project.session_count}</span>
-            </div>
-            <div className="meta-row">
-              <span className="meta-label">Average session</span>
-              <span className="meta-value text-green">{formatDurationWords(average)}</span>
-            </div>
-            <div className="meta-row">
-              <span className="meta-label">Created</span>
-              <span className="meta-value text-cyan">{formatDate(project.start_date)}</span>
-            </div>
-            <div className="meta-row">
-              <span className="meta-label">Last updated</span>
-              <span className="meta-value text-cyan">{formatDate(project.last_activity)}</span>
-            </div>
-          </div>
-        </section>
-      </div>
+      <ProjectPlan project={project} onEdit={() => setEditing(true)} />
+
+      <section className="stat-strip project-stats" aria-label="Project totals">
+        <div className="stat">
+          <p className="stat-label">Total time</p>
+          <p className="stat-value text-green">{formatJournalDuration(project.total_minutes)}</p>
+        </div>
+        <div className="stat">
+          <p className="stat-label">Sessions</p>
+          <p className="stat-value">{project.session_count}</p>
+        </div>
+        <div className="stat">
+          <p className="stat-label">Average session</p>
+          <p className="stat-value text-green">{formatJournalDuration(average)}</p>
+        </div>
+        <div className="stat">
+          <p className="stat-label">Last worked</p>
+          <p className="stat-value text-cyan">{project.last_activity ? formatShortDate(project.last_activity) : "Not yet"}</p>
+        </div>
+      </section>
 
       <LastSessionNote projectId={project.id} />
 
@@ -156,31 +202,11 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
         knownSubprojects={knownSubprojects}
       />
 
-      <Disclose id="project-subprojects" icon={faSitemap} iconClass="text-blue" title="Subprojects" summary={project.subprojects.length}>
+      <Disclose id="project-subprojects" icon={faSitemap} iconClass="text-blue" title="Subprojects" summary={subprojectSummary(project.subprojects)}>
         {project.subprojects.length ? (
           <ul className="band-list">
-            {project.subprojects.map((sub) => (
-              <li className="band project" id={`subproject-${sub.id}`} key={sub.id}>
-                <div className="u-grow">
-                  <div className="project-top">
-                    <AppLink className="project-name text-blue" href={urls.updateSubproject(sub.id)}>
-                      {sub.name}
-                    </AppLink>
-                  </div>
-                  <p className="project-total">{formatDurationWords(sub.total_minutes)}</p>
-                  {sub.last_activity ? <p className="project-dates">Last active {formatDate(sub.last_activity)}</p> : null}
-                </div>
-                <div className="u-row u-gap-2">
-                  <AppLink className="btn-icon" href={urls.updateSubproject(sub.id)} title="Edit subproject">
-                    <Icon icon={faPen} />
-                    <span className="sr-only">Edit {sub.name}</span>
-                  </AppLink>
-                  <AppLink className="btn-icon btn-icon--danger" href={urls.deleteSubproject(sub.id)} title="Delete subproject">
-                    <Icon icon={faTrash} />
-                    <span className="sr-only">Delete {sub.name}</span>
-                  </AppLink>
-                </div>
-              </li>
+            {orderSubprojects(project.subprojects).map((sub) => (
+              <SubprojectItem key={sub.id} sub={sub} />
             ))}
           </ul>
         ) : (

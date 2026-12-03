@@ -290,6 +290,7 @@ def _project_queryset(user, *, include_subprojects=False):
         .select_related("context")
         .annotate(completed_session_count=project_session_count())
     ).prefetch_related(
+        Prefetch('readings', to_attr='prefetched_readings'),
         Prefetch(
             "tags",
             queryset=Tag.objects.order_by("name", "id"),

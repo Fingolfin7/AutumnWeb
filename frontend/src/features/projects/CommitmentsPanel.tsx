@@ -4,7 +4,7 @@ import { Disclose } from "@/components/Disclose";
 import { AppLink, urls } from "@/app/links";
 import { useAllProjects, useContexts, useTags } from "@/api/meta";
 import type { Commitment } from "@/api/types";
-import { useSubprojectNames } from "./api";
+import { useRecentPeriods, useSubprojectNames } from "./api";
 import {
   commitmentRuleLines,
   formatNumber,
@@ -134,6 +134,7 @@ export function CommitmentsPanel({
                         </div>
                       </div>
                     ) : null}
+                    <CommitmentRecord commitmentId={commitment.id} period={commitment.period} />
                   </>
                 ) : null}
 
@@ -166,5 +167,38 @@ export function CommitmentsPanel({
         </AppLink>
       </div>
     </Disclose>
+  );
+}
+
+const PERIOD_NOUN: Record<keyof typeof PERIOD_LABEL, [string, string]> = {
+  daily: ["day", "days"],
+  weekly: ["week", "weeks"],
+  fortnightly: ["fortnight", "fortnights"],
+  monthly: ["month", "months"],
+  quarterly: ["quarter", "quarters"],
+  yearly: ["year", "years"],
+};
+
+/* How the commitment has gone lately: "Met 6 of the last 8 weeks", with one
+   mark per closed period, oldest on the left. Judged against each period's
+   own target, not the bank. Nothing until a period has closed. */
+function CommitmentRecord({ commitmentId, period }: { commitmentId: number; period: keyof typeof PERIOD_LABEL }) {
+  const periods = useRecentPeriods(commitmentId).data;
+  if (!periods?.length) return null;
+  const oldestFirst = [...periods].reverse();
+  const met = periods.filter((p) => p.met).length;
+  const [one, many] = PERIOD_NOUN[period] ?? ["period", "periods"];
+  const label = periods.length === 1 ? `the last ${one}` : `the last ${periods.length} ${many}`;
+  return (
+    <div className="commit-record">
+      <ol className="commit-record-marks" aria-hidden="true">
+        {oldestFirst.map((p) => (
+          <li key={p.period_start} className={p.met ? "is-met" : undefined} title={`${p.period_start.slice(0, 10)}: ${p.met ? "met" : "missed"}`} />
+        ))}
+      </ol>
+      <span className="commit-record-text">
+        {met === periods.length ? `Met every one of ${label}` : `Met ${met} of ${label}`}
+      </span>
+    </div>
   );
 }

@@ -75,11 +75,14 @@ from core.api_v2.import_export import (
     ImportView,
 )
 from core.api_v2.backup import BackupPreviewView, BackupRestoreView, BackupSummaryView, BackupView
+from core.api_v2.readings import ProjectReadingsView, ProjectReadingDetailView
 
 
 app_name = "api_v2"
 
 urlpatterns = [
+    path('projects/<int:project_id>/readings/', ProjectReadingsView.as_view(), name='project-readings'),
+    path('projects/<int:project_id>/readings/<int:reading_id>/', ProjectReadingDetailView.as_view(), name='project-reading-detail'),
     path("me/", MeView.as_view(), name="me"),
     path("me/preferences/", PreferencesView.as_view(), name="me-preferences"),
     path("me/account/", AccountView.as_view(), name="me-account"),

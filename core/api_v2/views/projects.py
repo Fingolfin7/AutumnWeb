@@ -21,6 +21,12 @@ SUBPROJECT_IF_MATCH_PARAMETER = OpenApiParameter(
 )
 
 
+def _metric_updates(metric):
+    metric = metric or {'name': '', 'unit': '', 'kind': 'latest', 'start_value': None, 'target_value': None}
+    return {'metric_name': metric['name'], 'metric_unit': metric['unit'], 'metric_kind': metric['kind'],
+            'metric_start': metric['start_value'], 'metric_target': metric['target_value']}
+
+
 def _project_version_conflict(project):
     return Response(
         _envelope(
@@ -206,6 +212,9 @@ class ProjectsView(V2APIView):
                 description=data.get("description", ""),
                 status=data["status"],
                 context=context,
+                due_date=data.get('due_date'),
+                estimate_minutes=data.get('estimate_minutes'),
+                **(_metric_updates(data['metric']) if 'metric' in data else {}),
             )
             if "context_id" in data and context is None:
                 Projects.objects.filter(pk=project.pk).update(context=None)
@@ -273,6 +282,11 @@ class ProjectDetailView(V2APIView):
                         new_name=data["name"],
                     )
                 updates = {}
+                for field in ('due_date', 'estimate_minutes'):
+                    if field in data:
+                        updates[field] = data[field]
+                if 'metric' in data:
+                    updates.update(_metric_updates(data['metric']))
                 if "description" in data:
                     updates["description"] = data["description"]
                 if "status" in data:
@@ -472,6 +486,8 @@ class SubprojectDetailView(V2APIView):
                         new_name=data["name"],
                     )
                 updates = {}
+                if 'completed_at' in data:
+                    updates['completed_at'] = data['completed_at']
                 if "description" in data:
                     updates["description"] = data["description"]
                 if "start_date" in data:

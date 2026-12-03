@@ -7,6 +7,27 @@ import { errorMessage } from "@/api/errors";
 import { formatDate, formatDurationWords } from "@/lib/format";
 import { useStartTimer } from "@/features/timers/api";
 import type { Commitment, Project } from "@/api/types";
+import { budgetUsed, deadline, withUnit } from "./plan";
+
+/* Starts a timer on a project (optionally on some of its subprojects) with
+   the usual toasts. Shared by every Start button on the projects pages. */
+export function useStartProjectTimer() {
+  const mutation = useStartTimer();
+  const toast = useToast();
+  const start = (project: Pick<Project, "id" | "name">, subprojects: { id: number; name: string }[] = []) =>
+    mutation.mutate(
+      {
+        project_id: project.id,
+        ...(subprojects.length ? { subproject_ids: subprojects.map((s) => s.id) } : {}),
+        optimistic: { projectName: project.name, subprojects: subprojects.map((s) => ({ id: s.id, name: s.name })) },
+      },
+      {
+        onSuccess: () => toast.success(`Started ${[project.name, ...subprojects.map((s) => s.name)].join(" · ")}.`),
+        onError: (error) => toast.error(`Couldn't start the timer: ${errorMessage(error)}`),
+      },
+    );
+  return { start, pending: mutation.isPending };
+}
 
 /* One project row (partials/project_band.html), also used by the Related
    section. Its primary action starts a timer on the project. */
@@ -22,20 +43,11 @@ export function ProjectBand({
   commitment?: Commitment;
   tagColors: Map<number, string | null>;
 }) {
-  const start = useStartTimer();
-  const toast = useToast();
+  const { start, pending } = useStartProjectTimer();
   const label = running
     ? `Start another timer on ${project.name}, one is already running`
     : `Start a timer on ${project.name}`;
-
-  const onStart = () =>
-    start.mutate(
-      { project_id: project.id, optimistic: { projectName: project.name, subprojects: [] } },
-      {
-        onSuccess: () => toast.success(`Started ${project.name}.`),
-        onError: (error) => toast.error(`Couldn't start the timer: ${errorMessage(error)}`),
-      },
-    );
+  const onStart = () => start(project);
 
   const period = commitment?.current_period;
   return (
@@ -96,6 +108,7 @@ export function ProjectBand({
             <p className="project-dates">
               {formatDate(project.start_date)} &rarr; {formatDate(project.last_activity)}
             </p>
+            <PlanLine project={project} />
           </>
         )}
 
@@ -113,11 +126,41 @@ export function ProjectBand({
         type="button"
         title={running ? `Start ANOTHER timer on ${project.name} — one is already running` : `Start a timer on ${project.name}`}
         onClick={onStart}
-        disabled={start.isPending}
+        disabled={pending}
       >
         <Icon icon={faPlay} />
         <span className="sr-only">{label}</span>
       </button>
     </li>
+  );
+}
+
+/* The plan at a glance on a card: due, budget and the tracked number, each
+   only when set. */
+function PlanLine({ project }: { project: Project }) {
+  const parts: { key: string; text: string; tone?: string }[] = [];
+  if (project.due_date) {
+    const when = deadline(project.due_date);
+    parts.push({ key: "due", text: when.days < 0 || when.label.startsWith("due") ? when.label : `due ${when.label}`, tone: when.tone });
+  }
+  if (project.estimate_minutes) {
+    const share = budgetUsed(project.total_minutes, project.estimate_minutes);
+    parts.push({ key: "budget", text: `${Math.round(share * 100)}% of budget`, tone: share > 1 ? "late" : undefined });
+  }
+  const metric = project.metric;
+  const current = project.metric_summary?.current;
+  if (metric && current !== null && current !== undefined) {
+    const target = metric.target_value !== null ? ` → ${withUnit(metric.target_value, metric.unit)}` : "";
+    parts.push({ key: "metric", text: `${withUnit(current, metric.unit)}${target}` });
+  }
+  if (!parts.length) return null;
+  return (
+    <p className="project-plan">
+      {parts.map((part) => (
+        <span key={part.key} className={`project-plan-part${part.tone ? ` plan-tone--${part.tone}` : ""}${part.key === "metric" ? " text-yellow" : ""}`}>
+          {part.text}
+        </span>
+      ))}
+    </p>
   );
 }
