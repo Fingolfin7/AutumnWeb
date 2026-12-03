@@ -167,3 +167,24 @@ jobs:
             frontend/playwright-report/
             frontend/test-results/
           retention-days: 7
+
+  # The Autumn CLI (Fingolfin7/Autumn) calls this API. Its contract test checks
+  # every method and path it uses against this branch's schema, so a change that
+  # would break the CLI fails here. Remove an endpoint from the CLI first.
+  cli-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Fingolfin7/Autumn
+          path: autumn-cli
+          sparse-checkout: cli
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install pyyaml pytest
+      - name: Check the CLI's API calls against openapi-v2.yaml
+        env:
+          AUTUMN_OPENAPI: ${{ github.workspace }}/openapi-v2.yaml
+        run: python -m pytest -q -p no:cacheprovider autumn-cli/cli/tests/test_api_contract.py
