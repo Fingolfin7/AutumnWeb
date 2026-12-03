@@ -6,13 +6,40 @@ from datetime import timezone as datetime_timezone
 from django.db.models import Prefetch, QuerySet
 from django.utils import timezone
 
-from core.models import SessionSubproject, SubProjects, Tag
+from core.models import ProjectReading, SessionSubproject, SubProjects, Tag
 
 
 def _utc_seconds(value):
     if timezone.is_naive(value):
         value = value.replace(tzinfo=datetime_timezone.utc)
     return value.astimezone(datetime_timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _with_plan(project, record):
+    """Add the project's plan and readings, only the parts that are set, so a
+    project without a plan exports exactly as before."""
+    if project.due_date:
+        record["due_date"] = project.due_date.isoformat()
+    if project.estimate_minutes:
+        record["estimate_minutes"] = project.estimate_minutes
+    if project.metric_name:
+        record["metric"] = {
+            "name": project.metric_name,
+            "unit": project.metric_unit,
+            "kind": project.metric_kind,
+            "start_value": project.metric_start,
+            "target_value": project.metric_target,
+        }
+        record["readings"] = [
+            {
+                "recorded_at": _utc_seconds(reading.recorded_at),
+                "value": reading.value,
+                "note": reading.note,
+                "session": str(reading.session.uuid) if reading.session and reading.session.uuid else None,
+            }
+            for reading in project.readings.all()
+        ]
+    return record
 
 
 def build_format2_export(sessions_queryset):
@@ -25,6 +52,10 @@ def build_format2_export(sessions_queryset):
             Prefetch(
                 "project__subprojects",
                 queryset=SubProjects.objects.order_by("name", "id"),
+            ),
+            Prefetch(
+                "project__readings",
+                queryset=ProjectReading.objects.select_related("session").order_by("recorded_at", "id"),
             ),
             Prefetch(
                 "subproject_links",
@@ -46,7 +77,7 @@ def build_format2_export(sessions_queryset):
         )
         project = sessions[0].project
         projects.append(
-            {
+            _with_plan(project, {
                 "name": project.name,
                 "status": project.status,
                 "description": project.description or "",
@@ -57,6 +88,11 @@ def build_format2_export(sessions_queryset):
                     {
                         "name": subproject.name,
                         "description": subproject.description or "",
+                        **(
+                            {"completed_at": _utc_seconds(subproject.completed_at)}
+                            if subproject.completed_at
+                            else {}
+                        ),
                     }
                     for subproject in project.subprojects.all()
                 ],
@@ -76,7 +112,7 @@ def build_format2_export(sessions_queryset):
                     }
                     for session in sessions
                 ],
-            }
+            })
         )
 
     return {"format": 2, "projects": projects}

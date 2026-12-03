@@ -5205,6 +5205,22 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Format2Session'
+        due_date:
+          type: string
+          format: date
+          nullable: true
+        estimate_minutes:
+          type: integer
+          minimum: 1
+          nullable: true
+        metric:
+          allOf:
+          - $ref: '#/components/schemas/ProjectMetric'
+          nullable: true
+        readings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Format2Reading'
       required:
       - context
       - description
@@ -5214,6 +5230,24 @@ components:
       - status
       - subprojects
       - tags
+    Format2Reading:
+      type: object
+      properties:
+        recorded_at:
+          type: string
+          format: date-time
+        value:
+          type: number
+          format: double
+        note:
+          type: string
+        session:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - recorded_at
+      - value
     Format2Session:
       type: object
       properties:
@@ -5246,6 +5280,10 @@ components:
           type: string
         description:
           type: string
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
       required:
       - description
       - name

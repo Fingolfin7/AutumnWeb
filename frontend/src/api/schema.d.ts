@@ -1811,6 +1811,20 @@ export interface components {
             start_date: string;
             subprojects: components["schemas"]["Format2Subproject"][];
             sessions: components["schemas"]["Format2Session"][];
+            /** Format: date */
+            due_date?: string | null;
+            estimate_minutes?: number | null;
+            metric?: components["schemas"]["ProjectMetric"] | null;
+            readings?: components["schemas"]["Format2Reading"][];
+        };
+        Format2Reading: {
+            /** Format: date-time */
+            recorded_at: string;
+            /** Format: double */
+            value: number;
+            note?: string;
+            /** Format: uuid */
+            session?: string | null;
         };
         Format2Session: {
             /** Format: uuid */
@@ -1825,6 +1839,8 @@ export interface components {
         Format2Subproject: {
             name: string;
             description: string;
+            /** Format: date-time */
+            completed_at?: string | null;
         };
         ImageUpload: {
             /** Format: uri */

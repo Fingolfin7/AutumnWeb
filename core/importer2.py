@@ -7,7 +7,8 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from core.models import Commitment, Context, Projects, Sessions, SubProjects, Tag, status_choices
+from core.api_v2.serializers import ProjectMetricSerializer
+from core.models import Commitment, Context, ProjectReading, Projects, Sessions, SubProjects, Tag, status_choices
 from core.services import SessionMutationService
 from core.session_canonical import canonical_existing_session, canonical_session_content
 
@@ -58,6 +59,57 @@ def _string(value, path, errors, *, nullable=False, max_length=None):
     if max_length is not None and len(value) > max_length:
         errors.append(f"{path}: must contain at most {max_length} characters")
     return value
+
+
+def _plan(raw_project, path, errors, existing):
+    """The optional plan keys of a project: due date, time budget, metric and
+    readings. Absent keys mean "no plan", so older files import unchanged."""
+    plan = {"due_date": None, "estimate_minutes": None, "metric": None, "readings": []}
+    due = raw_project.get("due_date")
+    if due is not None:
+        try:
+            plan["due_date"] = date.fromisoformat(due)
+        except (TypeError, ValueError):
+            errors.append(f"{path}.due_date: expected an ISO-8601 date or null")
+    estimate = raw_project.get("estimate_minutes")
+    if estimate is not None:
+        if isinstance(estimate, bool) or not isinstance(estimate, int) or estimate < 1:
+            errors.append(f"{path}.estimate_minutes: expected a whole number above zero or null")
+        else:
+            plan["estimate_minutes"] = estimate
+    metric = raw_project.get("metric")
+    if metric is not None:
+        checked = ProjectMetricSerializer(data=metric)
+        if checked.is_valid():
+            plan["metric"] = dict(checked.validated_data)
+        else:
+            errors.append(f"{path}.metric: {checked.errors}")
+    raw_readings = raw_project.get("readings") or []
+    if not isinstance(raw_readings, list):
+        errors.append(f"{path}.readings: expected a list")
+        raw_readings = []
+    if raw_readings and metric is None and not (existing and existing.metric_name):
+        errors.append(f"{path}.readings: the project has no metric to record them against")
+    for index, raw in enumerate(raw_readings):
+        reading_path = f"{path}.readings[{index}]"
+        if not isinstance(raw, dict):
+            errors.append(f"{reading_path}: expected an object")
+            continue
+        value = raw.get("value")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or value in (float("inf"), float("-inf")):
+            errors.append(f"{reading_path}.value: expected a number")
+        session = raw.get("session")
+        try:
+            session = UUID(str(session)) if session is not None else None
+        except ValueError:
+            errors.append(f"{reading_path}.session: expected a UUID or null")
+        plan["readings"].append({
+            "recorded_at": _instant(raw.get("recorded_at"), f"{reading_path}.recorded_at", errors),
+            "value": value,
+            "note": _string(raw.get("note", ""), f"{reading_path}.note", errors) or "",
+            "session": session,
+        })
+    return plan
 
 
 def _validate_document(user, document, *, force):
@@ -151,7 +203,12 @@ def _validate_document(user, document, *, force):
             elif sub_name in declared_names:
                 errors.append(f"{sub_path}.name: duplicate scoped name {sub_name!r}")
             declared_names.add(sub_name)
-            subprojects.append({"name": sub_name, "description": sub_description})
+            completed_at = raw_subproject.get("completed_at")
+            if completed_at is not None:
+                completed_at = _instant(completed_at, f"{sub_path}.completed_at", errors)
+            subprojects.append(
+                {"name": sub_name, "description": sub_description, "completed_at": completed_at}
+            )
 
         raw_sessions = raw_project.get("sessions")
         sessions = []
@@ -272,6 +329,7 @@ def _validate_document(user, document, *, force):
                 "start_date": start_date,
                 "subprojects": subprojects,
                 "sessions": sessions,
+                "plan": _plan(raw_project, path, errors, existing_projects.get(name)),
             }
         )
 
@@ -306,6 +364,51 @@ def _validate_document(user, document, *, force):
     return normalized_projects, existing_sessions
 
 
+def _fill_plan(project, plan):
+    """Set the plan parts the project doesn't have yet; never overwrite."""
+    changed = []
+    if plan["due_date"] and not project.due_date:
+        project.due_date = plan["due_date"]
+        changed.append("due_date")
+    if plan["estimate_minutes"] and not project.estimate_minutes:
+        project.estimate_minutes = plan["estimate_minutes"]
+        changed.append("estimate_minutes")
+    metric = plan["metric"]
+    if metric and not project.metric_name:
+        project.metric_name, project.metric_unit, project.metric_kind = metric["name"], metric["unit"], metric["kind"]
+        project.metric_start, project.metric_target = metric["start_value"], metric["target_value"]
+        changed += ["metric_name", "metric_unit", "metric_kind", "metric_start", "metric_target"]
+    if changed:
+        project.version += 1
+        project.save(update_fields=[*changed, "version"])
+
+
+def _add_readings(user, project, readings):
+    """Add readings the project doesn't already have (same time and value)."""
+    if not readings:
+        return
+    have = {
+        (recorded_at.replace(microsecond=0), value)
+        for recorded_at, value in ProjectReading.objects.filter(project=project).values_list("recorded_at", "value")
+    }
+    uuids = {reading["session"] for reading in readings if reading["session"]}
+    sessions = {
+        session.uuid: session
+        for session in Sessions.objects.filter(user=user, project=project, uuid__in=uuids)
+    }
+    ProjectReading.objects.bulk_create(
+        ProjectReading(
+            project=project,
+            recorded_at=reading["recorded_at"],
+            value=reading["value"],
+            note=reading["note"],
+            session=sessions.get(reading["session"]),
+        )
+        for reading in readings
+        if (reading["recorded_at"], reading["value"]) not in have
+    )
+
+
 @transaction.atomic
 def import_format2(user, document, *, force=False, import_into_context=None):
     """Validate the entire batch and then create/update it in one transaction."""
@@ -332,6 +435,7 @@ def import_format2(user, document, *, force=False, import_into_context=None):
                 last_updated=project_data["start_date"],
                 context=context,
             )
+            _fill_plan(project, project_data["plan"])
             projects_created += 1
             project.tags.set(
                 [Tag.objects.get_or_create(user=user, name=name)[0] for name in project_data["tags"]]
@@ -346,6 +450,7 @@ def import_format2(user, document, *, force=False, import_into_context=None):
                     user=user, name=project_data["context"]
                 )
                 project.save(update_fields=["context"])
+            _fill_plan(project, project_data["plan"])
             project.tags.add(
                 *[
                     Tag.objects.get_or_create(user=user, name=name)[0]
@@ -368,7 +473,13 @@ def import_format2(user, document, *, force=False, import_into_context=None):
                     description=subproject_data["description"],
                     start_date=project.start_date,
                     last_updated=project.start_date,
+                    completed_at=subproject_data["completed_at"],
                 )
+            elif subproject_data["completed_at"] and not subprojects[subproject_data["name"]].completed_at:
+                subproject = subprojects[subproject_data["name"]]
+                subproject.completed_at = subproject_data["completed_at"]
+                subproject.version += 1
+                subproject.save(update_fields=["completed_at", "version"])
 
         for session_data in project_data["sessions"]:
             allocations = [
@@ -413,6 +524,8 @@ def import_format2(user, document, *, force=False, import_into_context=None):
                 fields["uuid"] = session_data["uuid"]
             SessionMutationService.create_session(allocations=allocations, **fields)
             sessions_imported += 1
+
+        _add_readings(user, project, project_data["plan"]["readings"])
 
     Commitment.objects.filter(user=user).update(needs_recompute=True)
     return {

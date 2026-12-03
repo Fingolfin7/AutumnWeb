@@ -82,7 +82,7 @@ User → Context → Projects → SubProjects → Sessions
 - **SubProjects**: Child tasks within projects
 - **Sessions**: Time records with start/end times, notes, and subproject references
 - Sessions have many-to-many relationships with both Projects and SubProjects
-- A project's optional plan: `due_date`, `estimate_minutes` (time budget) and one metric (`metric_*` fields; "latest" readings like a weight, or "total" readings that add up like pages) with `ProjectReading` rows (`/api/v2/projects/{id}/readings/`). Subprojects can be finished (`completed_at`). The Projects page shows full cards only for active projects worked on in the last 30 days (`isQuiet` in `frontend/src/features/projects/logic.ts`); quiet, paused and past ones are compact rows, and the weekly review tidies quiet ones up in bulk
+- A project's optional plan: `due_date`, `estimate_minutes` (time budget) and one metric (`metric_*` fields; "latest" readings like a weight, or "total" readings that add up like pages) with `ProjectReading` rows (`/api/v2/projects/{id}/readings/`); format-2 export/import and account backups carry the plan, readings and `completed_at` (import only fills plan parts a project lacks and skips readings it already has). Subprojects can be finished (`completed_at`). The Projects page shows full cards only for active projects worked on in the last 30 days (`isQuiet` in `frontend/src/features/projects/logic.ts`); quiet, paused and past ones are compact rows, and the weekly review tidies quiet ones up in bulk
 
 ### API Structure (core/api_v2/)
 
