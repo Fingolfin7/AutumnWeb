@@ -6,6 +6,17 @@ from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
 
 
+def clean_unique_email(form):
+    """Each email belongs to one account: login by email and reset links depend on it."""
+    email = form.cleaned_data.get('email', '').strip()
+    others = User.objects.filter(email__iexact=email)
+    if form.instance.pk:
+        others = others.exclude(pk=form.instance.pk)
+    if email and others.exists():
+        raise forms.ValidationError('An account already uses this email.')
+    return email
+
+
 class UserPasswordResetForm(PasswordResetForm):
     def send_mail(
         self, subject_template_name, email_template_name, context,
@@ -35,6 +46,8 @@ class UserRegisterForm(UserCreationForm):
         model = User
         fields = ['username', 'email', 'password1', 'password2']
 
+    clean_email = clean_unique_email
+
 
 class UserLoginForm(AuthenticationForm):
     username = UsernameField(widget=forms.TextInput(attrs={'placeholder': 'Username or email', 'class': 'full-width'}),
@@ -50,6 +63,8 @@ class UserUpdateForm(forms.ModelForm):
     class Meta:
         model = User
         fields = ['username', 'email']
+
+    clean_email = clean_unique_email
 
 
 class ProfileUpdateForm(forms.ModelForm):

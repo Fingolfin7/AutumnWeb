@@ -225,3 +225,15 @@ class ProfileSaveTests(TestCase):
         blocked = api.post("/api/v2/me/chatgpt-login/", {}, format="json")
         self.assertEqual(blocked.status_code, 403)
         start_login.assert_not_called()
+
+
+@override_settings(ALLOW_REGISTRATION=True)
+class EmailIdentityTests(TestCase):
+    def test_registration_rejects_an_email_already_in_use(self):
+        User.objects.create_user(username="finrod", email="finrod@example.com", password="pw")
+        response = self.client.post("/register/", {
+            "username": "impostor", "email": "Finrod@Example.com",
+            "password1": "a-long-pass-phrase", "password2": "a-long-pass-phrase",
+        })
+        self.assertContains(response, "An account already uses this email.")
+        self.assertFalse(User.objects.filter(username="impostor").exists())
