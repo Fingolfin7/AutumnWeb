@@ -1,0 +1,7 @@
+Hi {{ user.get_username }},
+
+Confirm this address to finish creating your Autumn account:
+
+{{ action_url }}
+
+The link expires in 3 days. If you didn't sign up for Autumn, ignore this email and no account will be created.

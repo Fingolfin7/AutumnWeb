@@ -1,0 +1,7 @@
+{% extends 'users/email/base.html' %}
+{% block title %}{{ heading }}{% endblock %}
+{% block preheader %}{{ message }}{% endblock %}
+{% block eyebrow %}Account security{% endblock %}
+{% block heading %}{{ heading }}{% endblock %}
+{% block message %}Hi {{ user.get_username }}, {{ message }}{% endblock %}
+{% block footnote %}If this was you, there's nothing to do. If it wasn't, reset your password now and check the connections in Settings.{% endblock %}

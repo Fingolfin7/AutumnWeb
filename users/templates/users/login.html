@@ -26,6 +26,10 @@
         {{ form.password }}
     </div>
 
+    {% if awaiting_confirmation %}
+    <p>Lost the email? <a href="{% url 'register_resend' %}">Get a new confirmation link</a>.</p>
+    {% endif %}
+
     <div class="form-actions">
         <a class="btn btn--ghost" href="{% url 'password_reset' %}">Forgot password?</a>
         {% if allow_registration %}

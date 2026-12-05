@@ -21,6 +21,7 @@ from users.codex_auth import (
     deserialize_token_bundle,
 )
 from users.context_processors import configured_social_providers
+from users.emails import notify_security
 from users.forms import ProfileUpdateForm, UserUpdateForm
 from users.views import download_background
 
@@ -127,10 +128,14 @@ class AccountView(V2APIView):
             field: serializer.validated_data.get(field, getattr(request.user, field))
             for field in ("username", "email", "first_name", "last_name")
         }
+        old_email = request.user.email
         form = AccountUpdateForm(merged, instance=request.user)
         if not form.is_valid():
             raise ValidationError(_form_errors(form))
         user = form.save()
+        if old_email and user.email.lower() != old_email.lower():
+            notify_security(request, user, "Your account email was changed",
+                            f"the email on your Autumn account was changed to {user.email}.", to=old_email)
         return Response(AccountSerializer(user).data)
 
 

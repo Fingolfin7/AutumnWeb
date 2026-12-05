@@ -4,6 +4,7 @@ from django.contrib.auth.models import User
 from django.contrib.auth.forms import UserCreationForm, AuthenticationForm, UsernameField, PasswordResetForm
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
+from django.urls import reverse
 
 
 def clean_unique_email(form):
@@ -24,6 +25,9 @@ class UserPasswordResetForm(PasswordResetForm):
     ):
         # Django's default swallows send failures. Let the view show a retry error,
         # while retaining Django's account filtering and token generation.
+        path = reverse("password_reset_confirm", kwargs={"uidb64": context["uid"], "token": context["token"]})
+        context = {**context, "action_url": f"{context['protocol']}://{context['domain']}{path}",
+                   "action_label": "Reset password"}
         subject = "".join(render_to_string(subject_template_name, context).splitlines())
         body = render_to_string(email_template_name, context)
         message = EmailMultiAlternatives(subject, body, from_email, [to_email])

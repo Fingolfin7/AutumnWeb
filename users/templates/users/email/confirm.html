@@ -1,0 +1,7 @@
+{% extends 'users/email/base.html' %}
+{% block title %}Confirm your Autumn email{% endblock %}
+{% block preheader %}One click to finish setting up {{ user.get_username }}.{% endblock %}
+{% block eyebrow %}Welcome{% endblock %}
+{% block heading %}Confirm your email{% endblock %}
+{% block message %}Hi {{ user.get_username }}, confirm this address to finish creating your Autumn account. You'll be logged in straight away.{% endblock %}
+{% block footnote %}The link expires in 3 days. If you didn't sign up for Autumn, ignore this email and no account will be created.{% endblock %}
