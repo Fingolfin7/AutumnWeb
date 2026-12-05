@@ -5,12 +5,18 @@ from django.db.models import Q
 
 class EmailOrUsernameModelBackend(ModelBackend):
     def authenticate(self, request, username=None, password=None, **kwargs):
-        UserModel = get_user_model()
-        try:
-            user = UserModel.objects.get(Q(username=username) | Q(email=username))
-        except UserModel.DoesNotExist:
+        if not username or password is None:
             return None
-
-        if user.check_password(password):
-            return user
+        UserModel = get_user_model()
+        # A username match wins; older accounts may have emails differing only in case.
+        candidates = UserModel.objects.filter(
+            Q(username=username) | Q(email__iexact=username)
+        ).order_by("-is_active", "pk")
+        candidates = sorted(candidates, key=lambda user: user.username != username)
+        if not candidates:
+            UserModel().set_password(password)  # Same cost as a real check.
+            return None
+        for user in candidates:
+            if user.check_password(password) and self.user_can_authenticate(user):
+                return user
         return None
