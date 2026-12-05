@@ -26,6 +26,7 @@ from oauth2_provider.oauth2_validators import OAuth2Validator
 from oauth2_provider.views import AuthorizationView, DynamicClientRegistrationView, DynamicClientRegistrationManagementView, RevokeTokenView, TokenView
 
 from core.models import MCPAccountLink, MCPGrant, MCPGrantAccount
+from users.emails import notify_security
 from users.forms import UserLoginForm
 
 
@@ -224,6 +225,12 @@ class MCPAuthorizationView(AuthorizationView):
             location = response.get("Location", "")
             if response.status_code != 302 or "code" not in parse_qs(urlsplit(location).query):
                 transaction.set_rollback(True)
+            else:
+                access = "read and change" if grant.allow_writes else "read"
+                transaction.on_commit(lambda: notify_security(
+                    self.request, self.request.user, "A new MCP connection was authorized",
+                    f"the MCP client named “{grant.name}” can now {access} records in {', '.join(names[a.pk] for a in accounts)} "
+                    "through MCP for the next 90 days. You can revoke it from MCP connections."))
             response["Cache-Control"] = "no-store"
             return response
 

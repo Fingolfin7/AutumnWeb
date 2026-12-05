@@ -39,6 +39,12 @@ class AutumnSocialAccountAdapter(DefaultSocialAccountAdapter):
             return
 
         User = get_user_model()
+        # The provider verified these addresses, so an unconfirmed sign-up holding
+        # one can't belong to anyone else.
+        for email in verified_emails:
+            User.objects.filter(
+                email__iexact=email, is_active=False, profile__awaiting_email_confirmation=True
+            ).delete()
         email_belongs_to_local_account = any(
             User.objects.filter(email__iexact=email).exists()
             for email in verified_emails

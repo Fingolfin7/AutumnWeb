@@ -1,0 +1,5 @@
+Hi {{ user.get_username }}, {{ message }}
+
+If this was you, there's nothing to do. If it wasn't, reset your password now and check the connections in Settings:
+
+{{ action_url }}

@@ -93,6 +93,11 @@ class Profile(models.Model):
         verbose_name="AI features",
         help_text="Allow this account to use Insights and configure AI provider credentials.",
     )
+    awaiting_email_confirmation = models.BooleanField(
+        # Set by local sign-up while the account stays inactive; cleared when the
+        # emailed link is followed. Tells "not confirmed yet" apart from deactivated.
+        default=False,
+    )
     default_filter_value = models.PositiveSmallIntegerField(
         default=1,
         validators=[MinValueValidator(1), MaxValueValidator(1000)],

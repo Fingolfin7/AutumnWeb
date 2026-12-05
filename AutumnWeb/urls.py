@@ -47,6 +47,8 @@ urlpatterns = [
     path("get-auth-token/", obtain_auth_token, name="get-auth-token"),
     path("insights/", include("llm_insights.urls")),
     path("register/", user_views.register, name="register"),
+    path("register/resend/", user_views.register_resend, name="register_resend"),
+    path("register/confirm/<uidb64>/<token>/", user_views.register_confirm, name="register_confirm"),
     path(
         "login/",
         user_views.CustomLoginView.as_view(
@@ -107,9 +109,9 @@ urlpatterns = [
         "password-reset/",
         user_views.CustomPasswordResetView.as_view(
             template_name="users/password_reset.html",
-            email_template_name="users/password_reset_email.txt",
-            html_email_template_name="users/Email Password Reset Template.html",
-            subject_template_name="users/password_reset_subject.txt",
+            email_template_name="users/email/password_reset.txt",
+            html_email_template_name="users/email/password_reset.html",
+            subject_template_name="users/email/password_reset_subject.txt",
             success_url=reverse_lazy("password_reset_done"),
         ),
         name="password_reset",
@@ -121,7 +123,7 @@ urlpatterns = [
     ),
     path(
         "password-reset/confirm/<uidb64>/<token>/",
-        auth_views.PasswordResetConfirmView.as_view(
+        user_views.CustomPasswordResetConfirmView.as_view(
             template_name="users/password_reset_confirm.html",
             success_url=reverse_lazy("password_reset_complete"),
         ),

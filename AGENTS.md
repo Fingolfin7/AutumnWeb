@@ -113,6 +113,7 @@ Rotating `SECRET_KEY` will invalidate existing encrypted keys unless you migrate
 - `core/mcp.py`, `core/mcp_oauth.py` - the remote MCP server at `/mcp` and its OAuth consent
 - `core/utils.py` (~20KB) - Helper functions, date parsing, data formatting
 - `users/models.py` - Profile model with encrypted API key get/set methods
+- `users/emails.py`, `users/throttle.py` - account email: sign-up stays inactive (`Profile.awaiting_email_confirmation`) until its emailed link is followed, and an unconfirmed sign-up gives up its email to the next sign-up with it (its username after 3 days); security notices (password reset, email change, Google/GitHub linked or removed, MCP authorized) and a new-account notice to superusers. Templates extend `users/templates/users/email/base.html`. Sign-ups are capped per IP (5/h) and site-wide (20/h, counted in the database); reset and resend requests per address
 
 ## Environment Variables
 

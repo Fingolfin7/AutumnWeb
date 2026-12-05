@@ -1,12 +1,16 @@
 from unittest.mock import Mock, patch
+import re
 import shutil
 import tempfile
 from io import BytesIO
 
 from django.contrib.auth.models import User
+from django.core import mail
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase, override_settings
 from PIL import Image
+from rest_framework.test import APIClient
 
 from users import codex_auth
 
@@ -105,7 +109,6 @@ class ProfileSaveTests(TestCase):
     # (these replace the tests of the old server-rendered profile form)
 
     def _api(self):
-        from rest_framework.test import APIClient
 
         client = APIClient()
         client.force_authenticate(self.user)
@@ -237,3 +240,47 @@ class EmailIdentityTests(TestCase):
         })
         self.assertContains(response, "An account already uses this email.")
         self.assertFalse(User.objects.filter(username="impostor").exists())
+
+    def _register(self, username="finrod", email="finrod@example.com", **extra):
+        password = "a-long-pass-phrase"
+        return self.client.post("/register/", {"username": username, "email": email,
+                                               "password1": password, "password2": password}, **extra)
+
+    def test_sign_up_waits_for_the_emailed_link_then_logs_in(self):
+        User.objects.create_superuser("owner", "owner@example.com", "pw")
+        self._register()
+        user = User.objects.get(username="finrod")
+        self.assertFalse(user.is_active)
+        self.assertContains(self.client.post("/login/", {"username": "finrod", "password": "a-long-pass-phrase"}),
+                            "Get a new confirmation link")
+
+        link = re.search(r"https?://\S+/register/confirm/\S+/", mail.outbox[0].body).group(0)
+        response = self.client.get(link)
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertEqual(self.client.session["_auth_user_id"], str(user.pk))
+        self.assertEqual(mail.outbox[-1].to, ["owner@example.com"])
+        self.assertRedirects(self.client.get(link), "/login/", fetch_redirect_response=False)
+
+    def test_an_unconfirmed_sign_up_cannot_hold_an_email(self):
+        self._register(username="squatter", email="finrod@example.com")
+        self._register(username="finrod", email="Finrod@example.com")
+        self.assertFalse(User.objects.filter(username="squatter").exists())
+        self.assertTrue(User.objects.filter(username="finrod").exists())
+
+    def test_sign_ups_are_limited_per_address(self):
+        cache.clear()
+        for n in range(5):
+            self._register(username=f"user{n}", email=f"user{n}@example.com", REMOTE_ADDR="203.0.113.9")
+        response = self._register(username="user5", email="user5@example.com", REMOTE_ADDR="203.0.113.9")
+        self.assertEqual(response.status_code, 429)
+        self.assertFalse(User.objects.filter(username="user5").exists())
+
+    def test_changing_the_email_tells_the_old_address(self):
+        user = User.objects.create_user(username="finrod", email="old@example.com", password="pw")
+        api = APIClient()
+        api.force_authenticate(user)
+        api.patch("/api/v2/me/account/", {"email": "new@example.com"}, format="json")
+        self.assertEqual(mail.outbox[0].to, ["old@example.com"])
+        self.assertIn("new@example.com", mail.outbox[0].body)
