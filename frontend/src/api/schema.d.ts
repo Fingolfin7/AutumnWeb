@@ -2111,6 +2111,7 @@ export interface components {
             scheduled_reminders_enabled: boolean;
             commitment_checks_enabled: boolean;
             weekly_review_enabled: boolean;
+            weekly_review_email: boolean;
             /** Format: time */
             commitment_check_time: string;
             weekly_review_weekday: number;
@@ -2173,6 +2174,7 @@ export interface components {
             scheduled_reminders_enabled?: boolean;
             commitment_checks_enabled?: boolean;
             weekly_review_enabled?: boolean;
+            weekly_review_email?: boolean;
             /** Format: time */
             commitment_check_time?: string;
             weekly_review_weekday?: number;

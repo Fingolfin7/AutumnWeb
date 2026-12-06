@@ -114,6 +114,7 @@ Rotating `SECRET_KEY` will invalidate existing encrypted keys unless you migrate
 - `core/utils.py` (~20KB) - Helper functions, date parsing, data formatting
 - `users/models.py` - Profile model with encrypted API key get/set methods
 - `users/emails.py`, `users/throttle.py` - account email: sign-up stays inactive (`Profile.awaiting_email_confirmation`) until its emailed link is followed, and an unconfirmed sign-up gives up its email to the next sign-up with it (its username after 3 days); security notices (password reset, email change, Google/GitHub linked or removed, MCP authorized) and a new-account notice to superusers. Templates extend `users/templates/users/email/base.html`. Sign-ups are capped per IP (5/h) and site-wide (20/h, counted in the database); reset and resend requests per address
+- `core/services/weekly_email.py` - the opt-in weekly review email (`NotificationPreference.weekly_review_email`, under the weekly review switch): what changed against the previous 4 weeks, where you left off (a gpt-6-luna recap of the week's notes through the account's ChatGPT login first, its OpenAI key second, logged as `weekly-email` in RecommendationUsage; otherwise the end of each top project's latest note), commitments and plans coming up, and quiet projects. The weekly review event gets `email_due_at`; `run_dispatch_pass` sends it and retries up to 3 times. Preview with `python manage.py weekly_email <username> [--week YYYY-MM-DD] [--no-ai] [--html PATH] [--send]`
 
 ## Environment Variables
 

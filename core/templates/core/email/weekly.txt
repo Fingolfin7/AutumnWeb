@@ -1,0 +1,27 @@
+{% autoescape off %}YOUR WEEK · {{ span }}
+{% if tracked %}{{ total }} across {{ project_count }} project{{ project_count|pluralize }}, {{ session_count }} session{{ session_count|pluralize }}. {{ headline }}{% else %}Nothing was tracked, but a few things are coming up.{% endif %}
+{% if changes %}
+WHAT CHANGED
+{% for line in changes %}- {{ line }}
+{% endfor %}{% endif %}{% if recap %}
+FROM YOUR NOTES
+{% if recap.week %}{{ recap.week }}
+{% endif %}{% for row in recap.projects %}
+{{ row.project }}: {{ row.recap }}{% if row.open_threads %}
+  Still open: {{ row.open_threads|join:" · " }}{% endif %}
+{% endfor %}{% elif left_off %}
+WHERE YOU LEFT OFF
+{% for row in left_off %}
+{{ row.project }} ({{ row.when }}): {{ row.text }}
+{% endfor %}{% endif %}{% if commitments or plans %}
+COMING UP
+{% for row in commitments %}- {{ row.name }} needs {{ row.text }}
+{% endfor %}{% for row in plans %}- {{ row.name }} is {{ row.text }}
+{% endfor %}{% endif %}{% if quiet %}
+TIDY UP
+{{ quiet|length }} active project{{ quiet|length|pluralize:" has,s have" }} gone quiet for a month: {{ quiet|slice:":3"|join:", " }}{% if quiet|length > 3 %} and {{ quiet|length|add:"-3" }} more{% endif %}. Pause or finish {{ quiet|length|pluralize:"it,them" }} from Projects: {{ projects_url }}
+{% endif %}
+Open the weekly review: {{ action_url }}
+
+You get this because the weekly review email is on. Change it in Settings: {{ settings_url }}
+{% endautoescape %}

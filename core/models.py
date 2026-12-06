@@ -594,6 +594,11 @@ class NotificationPreference(models.Model):
         default=False,
         db_default=False,
     )
+    # Also email the review (core/services/weekly_email.py) on the same slot.
+    weekly_review_email = models.BooleanField(
+        default=False,
+        db_default=False,
+    )
     # These two values are interpreted in the user's profile timezone.  The
     # commitment slot is intentionally limited to the final daily action
     # window; see clean() and the matching database check below.
@@ -912,6 +917,10 @@ class NotificationEvent(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     delivered_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    # A weekly review's email, sent by the dispatcher pass once this is due.
+    email_due_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    email_attempts = models.PositiveSmallIntegerField(default=0, db_default=0)
+    email_sent_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["scheduled_at", "id"]

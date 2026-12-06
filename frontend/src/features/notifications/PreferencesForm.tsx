@@ -15,6 +15,7 @@ export function PreferencesForm({ preference }: { preference: NotificationPrefer
   const [reminders, setReminders] = useState(preference.scheduled_reminders_enabled);
   const [checks, setChecks] = useState(preference.commitment_checks_enabled);
   const [review, setReview] = useState(preference.weekly_review_enabled);
+  const [reviewEmail, setReviewEmail] = useState(preference.weekly_review_email);
   const [checkTime, setCheckTime] = useState(clockText(preference.commitment_check_time));
   const [weekday, setWeekday] = useState(String(preference.weekly_review_weekday));
   const [reviewTime, setReviewTime] = useState(clockText(preference.weekly_review_time));
@@ -28,6 +29,7 @@ export function PreferencesForm({ preference }: { preference: NotificationPrefer
         scheduled_reminders_enabled: reminders,
         commitment_checks_enabled: checks,
         weekly_review_enabled: review,
+        weekly_review_email: reviewEmail,
         commitment_check_time: checkTime,
         weekly_review_weekday: Number(weekday),
         weekly_review_time: reviewTime,
@@ -66,6 +68,21 @@ export function PreferencesForm({ preference }: { preference: NotificationPrefer
           <small>A summary of last week</small>
         </span>
         <input type="checkbox" checked={review} onChange={(event) => setReview(event.target.checked)} />
+      </label>
+      <label className="nx-switch">
+        <span>
+          <strong>Email the weekly review</strong>
+          <small>
+            What changed, where you left off, what's coming. With AI features on, your notes are recapped through
+            your ChatGPT login or OpenAI key.
+          </small>
+        </span>
+        <input
+          type="checkbox"
+          checked={review && reviewEmail}
+          disabled={!review}
+          onChange={(event) => setReviewEmail(event.target.checked)}
+        />
       </label>
       <div className="nx-schedule-fields">
         <div className="field">

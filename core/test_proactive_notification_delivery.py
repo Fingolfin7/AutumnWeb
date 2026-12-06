@@ -88,6 +88,8 @@ class DispatcherProactiveContractTests(SimpleTestCase):
             "core.services.reminders.claim_due_reminders", return_value=["timer"]
         ), mock.patch(
             "core.services.push.flush_outbox", return_value=0
+        ), mock.patch(
+            "core.services.weekly_email.send_due_weekly_emails", return_value=0
         ):
             self.assertEqual(run_dispatch_pass(limit=1), (0, ["timer"], 0))
         proactive_claim.assert_not_called()

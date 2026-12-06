@@ -5892,6 +5892,8 @@ components:
           type: boolean
         weekly_review_enabled:
           type: boolean
+        weekly_review_email:
+          type: boolean
         commitment_check_time:
           type: string
           format: time
@@ -5919,6 +5921,7 @@ components:
       - next_weekly_review_at
       - scheduled_reminders_enabled
       - version
+      - weekly_review_email
       - weekly_review_enabled
       - weekly_review_time
       - weekly_review_weekday
@@ -6046,6 +6049,8 @@ components:
         commitment_checks_enabled:
           type: boolean
         weekly_review_enabled:
+          type: boolean
+        weekly_review_email:
           type: boolean
         commitment_check_time:
           type: string

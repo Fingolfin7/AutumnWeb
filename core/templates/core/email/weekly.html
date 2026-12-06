@@ -1,0 +1,41 @@
+{% extends 'users/email/base.html' %}
+{% block title %}Your Autumn week{% endblock %}
+{% block preheader %}{% if tracked %}{{ total }} across {{ project_count }} project{{ project_count|pluralize }}. {% endif %}{{ headline }}{% endblock %}
+{% block eyebrow %}Your week · {{ span }}{% endblock %}
+{% block heading %}{% if tracked %}{{ total }} across {{ project_count }} project{{ project_count|pluralize }}{% else %}A quiet week{% endif %}{% endblock %}
+{% block message %}{% if tracked %}{{ session_count }} session{{ session_count|pluralize }}. {{ headline }}{% else %}Nothing was tracked, but a few things are coming up.{% endif %}{% endblock %}
+{% block content %}
+{% if changes %}
+<p style="margin:0 0 8px 0; font-size:11px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#8b948f;">What changed</p>
+{% for line in changes %}<p style="margin:0 0 6px 0; font-size:15px; line-height:1.5; color:#e4e8e5;">{{ line }}</p>{% endfor %}
+<div style="height:18px;"></div>
+{% endif %}
+{% if recap %}
+<p style="margin:0 0 8px 0; font-size:11px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#8b948f;">From your notes</p>
+{% if recap.week %}<p style="margin:0 0 14px 0; font-size:15px; line-height:1.6; color:#b9c1bc;">{{ recap.week }}</p>{% endif %}
+{% for row in recap.projects %}
+<p style="margin:0 0 4px 0; font-size:15px; font-weight:600; color:#e4e8e5;">{{ row.project }}</p>
+<p style="margin:0 0 {% if row.open_threads %}6{% else %}14{% endif %}px 0; font-size:15px; line-height:1.6; color:#b9c1bc;">{{ row.recap }}</p>
+{% if row.open_threads %}<p style="margin:0 0 14px 0; font-size:14px; line-height:1.6; color:#d18b4c;">Still open: {{ row.open_threads|join:" · " }}</p>{% endif %}
+{% endfor %}
+<div style="height:4px;"></div>
+{% elif left_off %}
+<p style="margin:0 0 8px 0; font-size:11px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#8b948f;">Where you left off</p>
+{% for row in left_off %}
+<p style="margin:0 0 4px 0; font-size:15px; font-weight:600; color:#e4e8e5;">{{ row.project }} <span style="font-weight:400; color:#8b948f;">· {{ row.when }}</span></p>
+<p style="margin:0 0 14px 0; padding-left:12px; border-left:2px solid #262a2d; font-size:14px; line-height:1.6; color:#b9c1bc;">{{ row.text }}</p>
+{% endfor %}
+<div style="height:4px;"></div>
+{% endif %}
+{% if commitments or plans %}
+<p style="margin:0 0 8px 0; font-size:11px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#8b948f;">Coming up</p>
+{% for row in commitments %}<p style="margin:0 0 6px 0; font-size:15px; line-height:1.5; color:#e4e8e5;">{{ row.name }} <span style="color:#b9c1bc;">needs {{ row.text }}</span></p>{% endfor %}
+{% for row in plans %}<p style="margin:0 0 6px 0; font-size:15px; line-height:1.5; color:#e4e8e5;">{{ row.name }} <span style="color:#b9c1bc;">is {{ row.text }}</span></p>{% endfor %}
+<div style="height:18px;"></div>
+{% endif %}
+{% if quiet %}
+<p style="margin:0 0 8px 0; font-size:11px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#8b948f;">Tidy up</p>
+<p style="margin:0 0 24px 0; font-size:15px; line-height:1.6; color:#b9c1bc;">{{ quiet|length }} active project{{ quiet|length|pluralize:" has,s have" }} gone quiet for a month: {{ quiet|slice:":3"|join:", " }}{% if quiet|length > 3 %} and {{ quiet|length|add:"-3" }} more{% endif %}. Pause or finish {{ quiet|length|pluralize:"it,them" }} from <a href="{{ projects_url }}" style="color:#d18b4c;">Projects</a>.</p>
+{% endif %}
+{% endblock %}
+{% block footnote %}You get this because the weekly review email is on. <a href="{{ settings_url }}" style="color:#8b948f;">Change it in Settings</a>.{% endblock %}

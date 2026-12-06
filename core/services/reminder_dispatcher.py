@@ -54,6 +54,7 @@ def run_dispatch_pass(*, limit=100, now=None):
     from core.services.proactive_notifications import claim_due_proactive_notifications
     from core.services.push import flush_outbox
     from core.services.reminders import claim_due_reminders
+    from core.services.weekly_email import send_due_weekly_emails
     from core.utils import stop_expired_timers
 
     now = now or timezone.now()
@@ -63,6 +64,7 @@ def run_dispatch_pass(*, limit=100, now=None):
     if remaining:
         claimed.extend(claim_due_proactive_notifications(now=now, limit=remaining))
     flushed = flush_outbox(limit=limit, now=now)
+    send_due_weekly_emails(now=now)
     claimed_count = len(claimed)
     if stopped or claimed_count or flushed:
         logger.info(
@@ -306,7 +308,10 @@ def next_dispatch_at(*, now=None):
         ),
         Coalesce("lease_until", instant),
     )
-    deadlines.extend((immediate_events, pending_deliveries, processing_deliveries))
+    weekly_emails = minimum(
+        NotificationEvent.objects.filter(email_due_at__isnull=False), F("email_due_at")
+    )
+    deadlines.extend((immediate_events, pending_deliveries, processing_deliveries, weekly_emails))
 
     combined = deadlines[0].union(*deadlines[1:], all=True).order_by("dispatch_at")
     row = combined.first()

@@ -853,6 +853,8 @@ def _weekly_review_event(preference, occurrence, summary):
             "user_id": preference.user_id,
             "payload": payload,
             "scheduled_at": occurrence,
+            # The dispatcher pass sends the email (core/services/weekly_email.py).
+            "email_due_at": occurrence if preference.weekly_review_email else None,
         },
     )
 

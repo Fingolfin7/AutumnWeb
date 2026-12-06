@@ -64,6 +64,7 @@ class NotificationPreferenceForm(forms.ModelForm):
             "scheduled_reminders_enabled",
             "commitment_checks_enabled",
             "weekly_review_enabled",
+            "weekly_review_email",
             "commitment_check_time",
             "weekly_review_weekday",
             "weekly_review_time",
