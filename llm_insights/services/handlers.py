@@ -3,20 +3,21 @@ from users.codex_auth import get_profile_access_token
 
 
 OPENAI_REASONING_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+OPENAI_MODELS = [
+    ("gpt-6-luna", "GPT-6 Luna"),
+    ("gpt-6.1-terra", "GPT-6.1 Terra"),
+    ("gpt-6.1-sol", "GPT-6.1 Sol"),
+    ("gpt-6.2-sol", "GPT-6.2 Sol"),
+    ("gpt-6-astra", "GPT-6 Astra"),
+    ("gpt-6.2-astra", "GPT-6.2 Astra"),
+]
 
 
 def provider_models(user):
     profile = getattr(user, "profile", None)
     models = {}
     if profile and (profile.openai_api_key_enc or profile.openai_chatgpt_token_enc):
-        models["openai"] = [
-            ("gpt-6-luna", "GPT-6 Luna"),
-            ("gpt-6.1-terra", "GPT-6.1 Terra"),
-            ("gpt-6.1-sol", "GPT-6.1 Sol"),
-            ("gpt-6.2-sol", "GPT-6.2 Sol"),
-            ("gpt-6-astra", "GPT-6 Astra"),
-            ("gpt-6.2-astra", "GPT-6.2 Astra"),
-        ]
+        models["openai"] = list(OPENAI_MODELS)
     if profile and profile.gemini_api_key_enc:
         models["gemini"] = [
             ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"),

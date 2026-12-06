@@ -2112,6 +2112,8 @@ export interface components {
             commitment_checks_enabled: boolean;
             weekly_review_enabled: boolean;
             weekly_review_email: boolean;
+            weekly_recap_model: string;
+            weekly_recap_effort: string;
             /** Format: time */
             commitment_check_time: string;
             weekly_review_weekday: number;
@@ -2175,6 +2177,18 @@ export interface components {
             commitment_checks_enabled?: boolean;
             weekly_review_enabled?: boolean;
             weekly_review_email?: boolean;
+            /**
+             * @description OpenAI model that writes the weekly email's note recap.
+             *
+             *     * `gpt-6-luna` - gpt-6-luna
+             *     * `gpt-6.1-terra` - gpt-6.1-terra
+             *     * `gpt-6.1-sol` - gpt-6.1-sol
+             *     * `gpt-6.2-sol` - gpt-6.2-sol
+             *     * `gpt-6-astra` - gpt-6-astra
+             *     * `gpt-6.2-astra` - gpt-6.2-astra
+             */
+            weekly_recap_model?: components["schemas"]["WeeklyRecapModelEnum"];
+            weekly_recap_effort?: components["schemas"]["LunaEffortEnum"];
             /** Format: time */
             commitment_check_time?: string;
             weekly_review_weekday?: number;
@@ -3095,6 +3109,16 @@ export interface components {
             total_minutes: number;
             session_count: number;
         };
+        /**
+         * @description * `gpt-6-luna` - gpt-6-luna
+         *     * `gpt-6.1-terra` - gpt-6.1-terra
+         *     * `gpt-6.1-sol` - gpt-6.1-sol
+         *     * `gpt-6.2-sol` - gpt-6.2-sol
+         *     * `gpt-6-astra` - gpt-6-astra
+         *     * `gpt-6.2-astra` - gpt-6.2-astra
+         * @enum {string}
+         */
+        WeeklyRecapModelEnum: "gpt-6-luna" | "gpt-6.1-terra" | "gpt-6.1-sol" | "gpt-6.2-sol" | "gpt-6-astra" | "gpt-6.2-astra";
         WeeklyReview: {
             /** Format: date-time */
             window_start: string;

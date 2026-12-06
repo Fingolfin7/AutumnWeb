@@ -599,6 +599,13 @@ class NotificationPreference(models.Model):
         default=False,
         db_default=False,
     )
+    # The OpenAI model and effort that write the email's note recap; the form
+    # limits the model to llm_insights.services.handlers.OPENAI_MODELS.
+    weekly_recap_model = models.CharField(max_length=40, default="gpt-6-luna", db_default="gpt-6-luna")
+    weekly_recap_effort = models.CharField(
+        max_length=6, default="medium", db_default="medium",
+        choices=[(effort, effort) for effort in ("low", "medium", "high", "xhigh", "max")],
+    )
     # These two values are interpreted in the user's profile timezone.  The
     # commitment slot is intentionally limited to the final daily action
     # window; see clean() and the matching database check below.

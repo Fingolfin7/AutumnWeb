@@ -5894,6 +5894,10 @@ components:
           type: boolean
         weekly_review_email:
           type: boolean
+        weekly_recap_model:
+          type: string
+        weekly_recap_effort:
+          type: string
         commitment_check_time:
           type: string
           format: time
@@ -5921,6 +5925,8 @@ components:
       - next_weekly_review_at
       - scheduled_reminders_enabled
       - version
+      - weekly_recap_effort
+      - weekly_recap_model
       - weekly_review_email
       - weekly_review_enabled
       - weekly_review_time
@@ -6052,6 +6058,20 @@ components:
           type: boolean
         weekly_review_email:
           type: boolean
+        weekly_recap_model:
+          allOf:
+          - $ref: '#/components/schemas/WeeklyRecapModelEnum'
+          description: |-
+            OpenAI model that writes the weekly email's note recap.
+
+            * `gpt-6-luna` - gpt-6-luna
+            * `gpt-6.1-terra` - gpt-6.1-terra
+            * `gpt-6.1-sol` - gpt-6.1-sol
+            * `gpt-6.2-sol` - gpt-6.2-sol
+            * `gpt-6-astra` - gpt-6-astra
+            * `gpt-6.2-astra` - gpt-6.2-astra
+        weekly_recap_effort:
+          $ref: '#/components/schemas/LunaEffortEnum'
         commitment_check_time:
           type: string
           format: time
@@ -8280,6 +8300,22 @@ components:
       - project_name
       - session_count
       - total_minutes
+    WeeklyRecapModelEnum:
+      enum:
+      - gpt-6-luna
+      - gpt-6.1-terra
+      - gpt-6.1-sol
+      - gpt-6.2-sol
+      - gpt-6-astra
+      - gpt-6.2-astra
+      type: string
+      description: |-
+        * `gpt-6-luna` - gpt-6-luna
+        * `gpt-6.1-terra` - gpt-6.1-terra
+        * `gpt-6.1-sol` - gpt-6.1-sol
+        * `gpt-6.2-sol` - gpt-6.2-sol
+        * `gpt-6-astra` - gpt-6-astra
+        * `gpt-6.2-astra` - gpt-6.2-astra
     WeeklyReview:
       type: object
       properties:

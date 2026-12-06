@@ -22,7 +22,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.commitments import commitment_remaining, get_commitment_evaluation
-from core.models import Commitment, NotificationEvent, Projects, Sessions
+from core.models import Commitment, NotificationEvent, NotificationPreference, Projects, Sessions
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +30,6 @@ BASELINE_WEEKS = 4
 QUIET_AFTER_DAYS = 30  # Same rule as the Projects page (frontend/src/features/projects/logic.ts).
 DUE_WITHIN_DAYS = 14
 MAX_ATTEMPTS = 3
-RECAP_MODEL = "gpt-6-luna"
-RECAP_EFFORT = "medium"
 RECAP_NOTE_CHARS = 4000  # Per note; long journal entries keep their opening.
 RECAP_TOTAL_CHARS = 60000
 
@@ -324,6 +322,10 @@ def ai_recap(user, sessions, zone):
     from core.models import RecommendationUsage
     from core.services.recommendation_usage import collect_attempts, provider_attempt
 
+    # The account picks the model and effort; an unsaved preference carries the defaults.
+    preference = NotificationPreference.objects.filter(user=user).first() or NotificationPreference(user=user)
+    model, effort = preference.weekly_recap_model, preference.weekly_recap_effort
+
     projects = sorted({entry["project"] for entry in entries})
     schema = {
         "type": "object", "additionalProperties": False, "required": ["week", "projects"],
@@ -344,8 +346,8 @@ def ai_recap(user, sessions, zone):
         try:
             for route, credential in credentials:
                 try:
-                    with provider_attempt("weekly-email", RECAP_MODEL, RECAP_EFFORT, route):
-                        return _recap_once(credential, route, entries, schema, projects)
+                    with provider_attempt("weekly-email", model, effort, route):
+                        return _recap_once(credential, route, entries, schema, projects, model, effort)
                 except Exception as exc:
                     logger.warning("Weekly recap via %s failed category=%s", route, type(exc).__name__)
             return None
@@ -355,7 +357,7 @@ def ai_recap(user, sessions, zone):
             )
 
 
-def _recap_once(credential, route, entries, schema, projects):
+def _recap_once(credential, route, entries, schema, projects, model, effort):
     from openai import OpenAI
 
     from core.services.recommendation_usage import capture_usage
@@ -367,7 +369,7 @@ def _recap_once(credential, route, entries, schema, projects):
     chunks, response = [], None
     with OpenAI(api_key=credential, timeout=timeout, max_retries=0, **connection) as client:
         events = client.responses.create(
-            model=RECAP_MODEL, reasoning={"effort": RECAP_EFFORT}, store=False, stream=True,
+            model=model, reasoning={"effort": effort}, store=False, stream=True,
             instructions=RECAP_INSTRUCTIONS,
             input=[{"role": "user", "content": [{"type": "input_text", "text": json.dumps(entries, ensure_ascii=False)}]}],
             text={"format": {"type": "json_schema", "name": "weekly_recap", "strict": True, "schema": schema}},

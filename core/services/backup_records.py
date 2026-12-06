@@ -89,6 +89,7 @@ SECTIONS = {
     ),
     "notification_preferences": Section(
         NotificationPreference, "scheduled_reminders_enabled commitment_checks_enabled weekly_review_enabled "
+        "weekly_review_email weekly_recap_model weekly_recap_effort "
         "commitment_check_time weekly_review_weekday weekly_review_time", singleton=True,
     ),
     "reminder_schedules": Section(

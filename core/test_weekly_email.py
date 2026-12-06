@@ -52,12 +52,13 @@ class WeeklyEmailTests(TestCase):
     def test_the_recap_tries_the_chatgpt_login_before_the_api_key(self):
         self.user.profile.ai_features_enabled = True
         self.user.profile.save()
+        NotificationPreference.objects.create(user=self.user, weekly_recap_model="gpt-6.1-sol", weekly_recap_effort="high")
         recap = {"week": "Mostly the thesis.", "projects": [
             {"project": "Thesis", "recap": "You rewrote the intro.", "open_threads": ["Email the supervisor"]}]}
         routes = []
 
-        def answer(credential, route, *args):
-            routes.append((route, credential))
+        def answer(credential, route, entries, schema, projects, model, effort):
+            routes.append((route, credential, model, effort))
             if route == "oauth":
                 raise RuntimeError("usage limit")
             return recap
@@ -66,7 +67,8 @@ class WeeklyEmailTests(TestCase):
                 patch("users.models.Profile.get_api_key", return_value="sk-test"), \
                 patch("core.services.weekly_email._recap_once", side_effect=answer):
             digest = build_weekly_digest(self.user, START, END, ZONE, now=NOW)
-        self.assertEqual(routes, [("oauth", "chatgpt-token"), ("api_key", "sk-test")])
+        self.assertEqual(routes, [("oauth", "chatgpt-token", "gpt-6.1-sol", "high"),
+                                  ("api_key", "sk-test", "gpt-6.1-sol", "high")])
         self.assertEqual(digest["recap"], recap)
         self.assertEqual(digest["left_off"], [])
         self.assertEqual(

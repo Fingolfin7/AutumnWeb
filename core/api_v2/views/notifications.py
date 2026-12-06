@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import QueryDict
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiResponse, extend_schema
+from llm_insights.services.handlers import OPENAI_MODELS, OPENAI_REASONING_EFFORTS
 from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -43,6 +44,8 @@ class NotificationPreferenceSerializer(serializers.Serializer):
     commitment_checks_enabled = serializers.BooleanField()
     weekly_review_enabled = serializers.BooleanField()
     weekly_review_email = serializers.BooleanField()
+    weekly_recap_model = serializers.CharField()
+    weekly_recap_effort = serializers.CharField()
     commitment_check_time = serializers.TimeField()
     weekly_review_weekday = serializers.IntegerField(min_value=0, max_value=6)
     weekly_review_time = serializers.TimeField()
@@ -56,6 +59,11 @@ class NotificationPreferencePatchSerializer(serializers.Serializer):
     commitment_checks_enabled = serializers.BooleanField(required=False)
     weekly_review_enabled = serializers.BooleanField(required=False)
     weekly_review_email = serializers.BooleanField(required=False)
+    weekly_recap_model = serializers.ChoiceField(
+        choices=[model for model, _ in OPENAI_MODELS], required=False,
+        help_text="OpenAI model that writes the weekly email's note recap.",
+    )
+    weekly_recap_effort = serializers.ChoiceField(choices=OPENAI_REASONING_EFFORTS, required=False)
     commitment_check_time = serializers.TimeField(required=False)
     weekly_review_weekday = serializers.IntegerField(required=False, min_value=0, max_value=6)
     weekly_review_time = serializers.TimeField(required=False)

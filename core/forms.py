@@ -65,6 +65,8 @@ class NotificationPreferenceForm(forms.ModelForm):
             "commitment_checks_enabled",
             "weekly_review_enabled",
             "weekly_review_email",
+            "weekly_recap_model",
+            "weekly_recap_effort",
             "commitment_check_time",
             "weekly_review_weekday",
             "weekly_review_time",
@@ -93,6 +95,9 @@ class NotificationPreferenceForm(forms.ModelForm):
             "Choose a local time from 18:00 through 23:59."
         )
         self.fields["weekly_review_time"].help_text = "This uses your profile timezone."
+        from llm_insights.services.handlers import OPENAI_MODELS
+
+        self.fields["weekly_recap_model"] = forms.ChoiceField(choices=OPENAI_MODELS, label="Recap model")
 
     def save(self, commit=True):
         obj = super().save(commit=False)

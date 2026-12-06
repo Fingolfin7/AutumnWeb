@@ -5,6 +5,23 @@ import { NO_ERRORS, parseFormErrors, type FormErrors } from "@/features/contexts
 import { useSavePreferences, type NotificationPreference } from "./api";
 import { clockText } from "./dates";
 
+/* Mirrors OPENAI_MODELS in llm_insights/services/handlers.py; the API rejects anything else. */
+const RECAP_MODELS = [
+  ["gpt-6-luna", "GPT-6 Luna"],
+  ["gpt-6.1-terra", "GPT-6.1 Terra"],
+  ["gpt-6.1-sol", "GPT-6.1 Sol"],
+  ["gpt-6.2-sol", "GPT-6.2 Sol"],
+  ["gpt-6-astra", "GPT-6 Astra"],
+  ["gpt-6.2-astra", "GPT-6.2 Astra"],
+] as const;
+const RECAP_EFFORTS = [
+  ["low", "Low"],
+  ["medium", "Medium"],
+  ["high", "High"],
+  ["xhigh", "xHigh"],
+  ["max", "Max"],
+] as const;
+
 export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 /* "Send me": the three delivery categories and their local slots. Mounted
@@ -16,6 +33,8 @@ export function PreferencesForm({ preference }: { preference: NotificationPrefer
   const [checks, setChecks] = useState(preference.commitment_checks_enabled);
   const [review, setReview] = useState(preference.weekly_review_enabled);
   const [reviewEmail, setReviewEmail] = useState(preference.weekly_review_email);
+  const [recapModel, setRecapModel] = useState(preference.weekly_recap_model);
+  const [recapEffort, setRecapEffort] = useState(preference.weekly_recap_effort);
   const [checkTime, setCheckTime] = useState(clockText(preference.commitment_check_time));
   const [weekday, setWeekday] = useState(String(preference.weekly_review_weekday));
   const [reviewTime, setReviewTime] = useState(clockText(preference.weekly_review_time));
@@ -30,6 +49,8 @@ export function PreferencesForm({ preference }: { preference: NotificationPrefer
         commitment_checks_enabled: checks,
         weekly_review_enabled: review,
         weekly_review_email: reviewEmail,
+        weekly_recap_model: recapModel as (typeof RECAP_MODELS)[number][0],
+        weekly_recap_effort: recapEffort as (typeof RECAP_EFFORTS)[number][0],
         commitment_check_time: checkTime,
         weekly_review_weekday: Number(weekday),
         weekly_review_time: reviewTime,
@@ -84,6 +105,33 @@ export function PreferencesForm({ preference }: { preference: NotificationPrefer
           onChange={(event) => setReviewEmail(event.target.checked)}
         />
       </label>
+      {review && reviewEmail ? (
+        <div className="nx-schedule-fields">
+          <div className="field">
+            <label htmlFor="id_weekly_recap_model">Recap model</label>
+            <select id="id_weekly_recap_model" value={recapModel} onChange={(event) => setRecapModel(event.target.value)}>
+              {RECAP_MODELS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <FieldErrors errors={errors.fields.weekly_recap_model} />
+          </div>
+          <div className="field">
+            <label htmlFor="id_weekly_recap_effort">Recap reasoning effort</label>
+            <select id="id_weekly_recap_effort" value={recapEffort} onChange={(event) => setRecapEffort(event.target.value)}>
+              {RECAP_EFFORTS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <small className="muted">Runs on your ChatGPT login first, then your OpenAI key.</small>
+            <FieldErrors errors={errors.fields.weekly_recap_effort} />
+          </div>
+        </div>
+      ) : null}
       <div className="nx-schedule-fields">
         <div className="field">
           <label htmlFor="id_commitment_check_time">Commitment check time</label>
