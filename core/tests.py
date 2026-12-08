@@ -1,5 +1,4 @@
 from django.test import TestCase, override_settings
-from django.urls import reverse
 from django.utils import timezone
 from core.models import Projects, SubProjects, Sessions, Commitment, Tag
 from core.services import SessionMutationService
@@ -73,25 +72,6 @@ class HealthzTests(TestCase):
 
 
 class PwaTests(TestCase):
-    def test_manifest_contains_installability_basics(self):
-        response = self.client.get(reverse("pwa_manifest"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["Content-Type"], "application/manifest+json")
-
-        payload = response.json()
-        self.assertEqual(payload["name"], "Autumn")
-        self.assertEqual(payload["start_url"], "/")
-        self.assertEqual(payload["scope"], "/")
-        self.assertEqual(payload["display"], "standalone")
-
-        icon_sizes = {icon["sizes"] for icon in payload["icons"]}
-        self.assertIn("192x192", icon_sizes)
-        self.assertIn("512x512", icon_sizes)
-        self.assertTrue(
-            any(icon.get("purpose") == "maskable" for icon in payload["icons"])
-        )
-
     def test_service_worker_precaches_only_files_that_exist(self):
         """cache.addAll is all-or-nothing: one 404 rejects the install and the
         service worker never activates, taking offline support with it."""

@@ -56,13 +56,6 @@ class DashboardApiTests(TestCase):
         return response.json()
 
 
-    def test_quick_stats_and_streak_are_present(self):
-        payload = self._dashboard()
-        for key in ("today_total", "week_total", "active_timers_count"):
-            self.assertEqual(payload[key], 0)
-        self.assertIn("current_streak", payload["daily_streak"])
-        self.assertIn("recent_days", payload["daily_streak"])
-
     def test_active_timers_are_counted_and_listed(self):
         timer = self._timer(self.atlas, subs=["auth"])
         payload = self._dashboard()

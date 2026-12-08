@@ -29,12 +29,9 @@ from django.utils import timezone
 from core.models import NotificationDelivery, NotificationEvent, PushSubscription
 
 try:  # Keep imports useful for migrations and environments before install.
-    from pywebpush import WebPushException, webpush
+    from pywebpush import webpush
 except ImportError:  # pragma: no cover - requirements install supplies this
     webpush = None
-
-    class WebPushException(Exception):
-        response = None
 
 
 try:  # Same guard: the private key is only validated when py_vapid is present.

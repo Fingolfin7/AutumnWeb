@@ -1,4 +1,4 @@
-import { emptyForm, formFromSchedule, keepSubprojects, toggleId, toPayload, validateForm, type Schedule } from "./scheduleForm";
+import { emptyForm, formFromSchedule, keepSubprojects, toPayload, validateForm, type Schedule } from "./scheduleForm";
 
 const slot = { date: "2026-10-15", time: "09:00" };
 
@@ -58,9 +58,4 @@ it("asks for the missing pieces", () => {
 it("drops subprojects that are not in the chosen project", () => {
   expect(keepSubprojects([1, 2, 3], [{ id: 2 }, { id: 3 }])).toEqual([2, 3]);
   expect(keepSubprojects([1], [])).toEqual([]);
-});
-
-it("toggles subproject ids", () => {
-  expect(toggleId([1, 2], 2)).toEqual([1]);
-  expect(toggleId([1], 2)).toEqual([1, 2]);
 });

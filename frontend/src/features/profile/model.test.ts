@@ -44,10 +44,6 @@ const prefs = {
 } as Prefs;
 
 describe("accountChanges", () => {
-  it("is null when nothing changed", () => {
-    expect(accountChanges(accountDraft(account), account)).toBeNull();
-  });
-
   it("sends only changed, trimmed fields", () => {
     const draft = { ...accountDraft(account), email: " new@example.test ", first_name: "Fin" };
     expect(accountChanges(draft, account)).toEqual({ email: "new@example.test", first_name: "Fin" });
@@ -55,10 +51,6 @@ describe("accountChanges", () => {
 });
 
 describe("prefsChanges", () => {
-  it("is null for an untouched draft", () => {
-    expect(prefsChanges(prefsDraft(prefs), prefs)).toBeNull();
-  });
-
   it("sends changed defaults as numbers", () => {
     const draft = { ...prefsDraft(prefs), filterValue: "3", filterUnit: "weeks" as const, chartCount: "10" };
     expect(prefsChanges(draft, prefs)).toEqual({

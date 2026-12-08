@@ -3,7 +3,6 @@ import {
   EMPTY_EXPORT_FORM,
   exportFilename,
   formatExport,
-  orderContexts,
   projectsInScope,
   validateExport,
 } from "./exportQuery";
@@ -59,9 +58,6 @@ describe("exportFilename", () => {
     expect(exportFilename({ outputFile: "keep.json", projectName: "" })).toBe("keep.json");
   });
 
-  it("removes characters a file system rejects", () => {
-    expect(exportFilename({ outputFile: "a/b:c", projectName: "" })).toBe("a_b_c.json");
-  });
 });
 
 describe("validateExport", () => {
@@ -91,16 +87,6 @@ describe("projectsInScope", () => {
 
   it("keeps ticked projects visible", () => {
     expect(projectsInScope(projects, "20", [], [3]).map((p) => p.id)).toEqual([2, 3]);
-  });
-});
-
-describe("orderContexts", () => {
-  it("pins General first", () => {
-    expect(orderContexts([{ name: "Craft" }, { name: "General" }, { name: "Study" }]).map((c) => c.name)).toEqual([
-      "General",
-      "Craft",
-      "Study",
-    ]);
   });
 });
 

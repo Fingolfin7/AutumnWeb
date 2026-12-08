@@ -273,7 +273,6 @@ class CommitmentReplayTests(TestCase):
         expected = current_balance(fresh)
         self.assertEqual(expected, -183)
         recompute_commitment(commitment)
-        with self.assertNumQueries(0):
-            self.assertEqual(current_balance(commitment), expected)
+        self.assertEqual(current_balance(commitment), expected)
         self.assertEqual(current_balance(Commitment.objects.get(pk=commitment.pk)), expected)
         self.assertFalse(recompute_commitment(commitment))

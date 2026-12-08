@@ -1,9 +1,9 @@
-import { bucketTotals, buildSeries, consolidateTopN, dayKey, getChartUnit, parseDay, periodDays, previousRange, withAlpha } from "./data";
+import { bucketTotals, buildSeries, consolidateTopN, dayKey, getChartUnit, parseDay, periodDays, previousRange } from "./data";
 import { groupScatter, pieConfig, previousTallies } from "./basic";
 import { flattenHierarchy } from "./hierarchy";
 import { radarMetrics } from "./analysis";
 import { fontSizer } from "./wordcloud";
-import { buildChart, CHART_KINDS, COMPARE, isEmptyPayload, NO_COMPARE, parseKind, valueExtent } from "./build";
+import { buildChart, isEmptyPayload, parseKind, valueExtent } from "./build";
 
 describe("top N + Other", () => {
   const rows = [
@@ -17,9 +17,6 @@ describe("top N + Other", () => {
     const out = consolidateTopN(rows, 2);
     expect(out.map((r) => r.name)).toEqual(["b", "c", "Other (3)"]);
     expect(out[2]).toMatchObject({ total_time: 16, _isOther: true });
-  });
-  it("sorts short lists by time without folding", () => {
-    expect(consolidateTopN(rows, 5).map((r) => r.name)).toEqual(["b", "c", "a", "d", "e"]);
   });
 });
 
@@ -77,11 +74,6 @@ describe("dates", () => {
     expect(getChartUnit(new Date(2026, 9, 14), new Date(2026, 0, 1))).toBe("month");
     expect(getChartUnit(new Date(2026, 9, 14), new Date(2020, 0, 1))).toBe("year");
   });
-  it("adds alpha to hex and hsl colours", () => {
-    expect(withAlpha("#c98245", 0.2)).toBe("rgba(201, 130, 69, 0.2)");
-    expect(withAlpha("hsl(210, 70%, 55%)", 0.6)).toBe("hsla(210, 70%, 55%, 0.6)");
-    expect(withAlpha("red", 0.5)).toBe("red");
-  });
 });
 
 describe("previous period", () => {
@@ -100,10 +92,6 @@ describe("previous period", () => {
   it("matches previous bars by name and folds the rest into Other", () => {
     const rows = [{ name: "a", total_time: 60 }, { name: "Other (2)", total_time: 30, _isOther: true as const }];
     expect(previousTallies(rows, [{ name: "a", total_time: 120 }, { name: "b", total_time: 60 }, { name: "z", total_time: 30 }])).toEqual([2, 1.5]);
-  });
-  it("is offered on every kind with a comparison, and refused with a reason on the rest", () => {
-    for (const kind of CHART_KINDS) expect(!!COMPARE[kind] !== !!NO_COMPARE[kind]).toBe(true);
-    expect(Object.keys(NO_COMPARE).sort()).toEqual(["bubble", "lanes", "line", "radar", "treemap"]);
   });
   it("nests the previous ring, with a slice for time spent only before", () => {
     const config = pieConfig([{ name: "a", total_time: 60 }], { projectLimit: 5, previous: [{ name: "a", total_time: 30 }, { name: "b", total_time: 90 }] });

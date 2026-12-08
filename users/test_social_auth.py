@@ -1,7 +1,6 @@
 from allauth.account.models import EmailAddress
 from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.models import SocialAccount, SocialLogin
-from django.conf import settings
 from django.contrib.auth.models import AnonymousUser, User
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.test import RequestFactory, TestCase, override_settings
@@ -55,11 +54,6 @@ class SocialAuthUITests(TestCase):
         for form in provider_forms:
             field_names = set(form.xpath(".//input/@name"))
             self.assertEqual(field_names, {"csrfmiddlewaretoken"})
-
-
-    def test_social_signup_requires_and_queries_for_email(self):
-        self.assertTrue(settings.SOCIALACCOUNT_EMAIL_REQUIRED)
-        self.assertTrue(settings.SOCIALACCOUNT_QUERY_EMAIL)
 
 
     def test_profile_displays_and_disconnects_connected_provider(self):

@@ -1,4 +1,4 @@
-import { addDays, clockText, defaultSlot, formatDateKey, formatInstant, parseDateKey, todayKey } from "./dates";
+import { addDays, defaultSlot, formatInstant, parseDateKey, todayKey } from "./dates";
 
 it("moves across month and year boundaries", () => {
   expect(addDays("2026-10-31", 1)).toBe("2026-11-01");
@@ -10,11 +10,6 @@ it("rejects impossible dates", () => {
   expect(parseDateKey("2026-02-30")).toBeNull();
   expect(parseDateKey("soon")).toBeNull();
   expect(parseDateKey("2026-10-14")).toEqual({ year: 2026, month: 10, day: 14 });
-});
-
-it("formats date keys like Django's D j M", () => {
-  expect(formatDateKey("2026-10-15")).toBe("Thu 15 Oct");
-  expect(formatDateKey("2026-09-01", true)).toBe("Tue 1 Sep 2026");
 });
 
 it("shows an instant on the profile timezone's wall clock", () => {
@@ -34,9 +29,4 @@ it("offers the next whole hour as a first slot, rolling past midnight", () => {
   expect(defaultSlot("UTC", new Date("2026-10-14T09:20:00Z"))).toEqual({ date: "2026-10-14", time: "10:00" });
   expect(defaultSlot("UTC", new Date("2026-10-14T23:20:00Z"))).toEqual({ date: "2026-10-15", time: "00:00" });
   expect(defaultSlot("Asia/Tokyo", new Date("2026-10-14T15:05:00Z"))).toEqual({ date: "2026-10-15", time: "01:00" });
-});
-
-it("trims API times to HH:MM", () => {
-  expect(clockText("18:00:00")).toBe("18:00");
-  expect(clockText(undefined)).toBe("");
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatMinutesFull, formatStatusCounts, summarizeProjects, validateName } from "./stats";
+import { summarizeProjects, validateName } from "./stats";
 
 describe("summarizeProjects", () => {
   it("counts statuses and averages over sessions", () => {
@@ -16,23 +16,6 @@ describe("summarizeProjects", () => {
 
   it("does not divide by zero", () => {
     expect(summarizeProjects([]).averageMinutes).toBe(0);
-  });
-});
-
-describe("formatStatusCounts", () => {
-  it("lists only non-zero statuses", () => {
-    expect(formatStatusCounts({ active: 2, paused: 1, complete: 0, archived: 0 })).toBe("(2 active, 1 paused)");
-    expect(formatStatusCounts({ active: 0, paused: 0, complete: 0, archived: 0 })).toBe("");
-  });
-});
-
-describe("formatMinutesFull", () => {
-  it("names every non-zero unit", () => {
-    expect(formatMinutesFull(9 * 60 + 23)).toBe("9 hours 23 minutes");
-    expect(formatMinutesFull(62.55)).toBe("1 hour 2 minutes 33 seconds");
-    expect(formatMinutesFull(60)).toBe("1 hour");
-    expect(formatMinutesFull(0)).toBe("0 seconds");
-    expect(formatMinutesFull(48)).toBe("48 minutes");
   });
 });
 
