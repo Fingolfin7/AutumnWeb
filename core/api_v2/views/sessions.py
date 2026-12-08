@@ -101,6 +101,7 @@ class SessionsView(V2APIView):
         if data["end"] < data["start"]:
             raise ValidationError({"end": ["End must be on or after start."]})
         _validate_not_future(data["end"], "end")
+        _check_session_reading(project, data.get("reading"))
 
         if "uuid" in data:
             existing = _session_queryset(request.user).filter(uuid=data["uuid"]).first()
@@ -129,7 +130,9 @@ class SessionsView(V2APIView):
         }
         if "uuid" in data:
             fields["uuid"] = data["uuid"]
-        session = SessionMutationService.create_session(**fields)
+        with transaction.atomic():
+            session = SessionMutationService.create_session(**fields)
+            _add_session_reading(session, data.get("reading"))
         return Response(_serialize(session), status=status.HTTP_201_CREATED)
 
 
@@ -273,23 +276,31 @@ class SessionDetailView(V2APIView):
             raise ValidationError({"end": ["End must be on or after start."]})
         if end_time is not None:
             _validate_not_future(end_time, "end")
+        if data.get("reading") is not None:
+            _check_session_reading(project, data["reading"])
+            if end_time is None:
+                raise ValidationError({"reading": ["Stop the timer to log a reading with it."]})
         history_unaffected = _commitment_history_unaffected(
             request.user,
             (session.start_time, session.end_time, start_time, end_time),
         )
         try:
-            session = SessionMutationService.mutate_session(
-                session.pk,
-                user=request.user,
-                project=project if "project_id" in data else UNSET,
-                start_time=data["start"] if "start" in data else UNSET,
-                end_time=data["end"] if "end" in data else UNSET,
-                is_active=False if "end" in data else UNSET,
-                auto_stop_at=None if "end" in data else UNSET,
-                note=data["note"] if "note" in data else UNSET,
-                allocations=allocations,
-                expected_version=expected_version,
-            )
+            with transaction.atomic():
+                session = SessionMutationService.mutate_session(
+                    session.pk,
+                    user=request.user,
+                    project=project if "project_id" in data else UNSET,
+                    start_time=data["start"] if "start" in data else UNSET,
+                    end_time=data["end"] if "end" in data else UNSET,
+                    is_active=False if "end" in data else UNSET,
+                    auto_stop_at=None if "end" in data else UNSET,
+                    note=data["note"] if "note" in data else UNSET,
+                    allocations=allocations,
+                    expected_version=expected_version,
+                )
+                if "reading" in data:
+                    _set_session_reading(session, data["reading"])
+                    session = _get_session(request.user, session.pk)
         except StaleVersionError as exc:
             return _version_conflict(exc.current)
         payload = _serialize(session)

@@ -1,3 +1,5 @@
+from datetime import datetime, timezone as dt_timezone
+
 from django.contrib.auth.models import User
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -47,3 +49,32 @@ class ProjectMetricsTests(TestCase):
         SessionMutationService.mutate_session(session.pk, user=self.user, project=other)
         reading.refresh_from_db()
         self.assertIsNone(reading.session_id)
+
+    def test_stopping_or_logging_a_session_can_log_a_reading(self):
+        timer = self.client.post('/api/v2/timers/', {'project_id': self.project.pk}, format='json').data
+        stopped = self.client.post(f"/api/v2/timers/{timer['id']}/stop/", {'reading': 64.5}, format='json')
+        self.assertEqual(stopped.status_code, 200)
+        self.assertEqual(stopped.data['reading']['value'], 64.5)
+        reading = ProjectReading.objects.get(session_id=timer['id'])
+        self.assertEqual(reading.recorded_at.isoformat(), stopped.data['end'])
+        listed = self.client.get('/api/v2/sessions/').data['sessions']
+        self.assertEqual(listed[0]['reading']['name'], 'Pages')
+
+        plain = Projects.objects.create(user=self.user, name='Plain')
+        logged = self.client.post('/api/v2/sessions/', {
+            'project_id': plain.pk, 'start': '2026-01-01T09:00:00Z', 'end': '2026-01-01T10:00:00Z', 'reading': 3,
+        }, format='json')
+        self.assertEqual(logged.status_code, 400)  # no metric to log it in
+        self.assertFalse(Sessions.objects.filter(project=plain).exists())
+
+    def test_editing_a_session_sets_changes_and_removes_its_reading(self):
+        session = SessionMutationService.create_session(
+            user=self.user, project=self.project, is_active=False,
+            start_time=datetime(2026, 1, 1, 9, tzinfo=dt_timezone.utc), end_time=datetime(2026, 1, 1, 10, tzinfo=dt_timezone.utc),
+        )
+        url = f'/api/v2/sessions/{session.pk}'
+        for value in (61, 62.5):
+            self.assertEqual(self.client.patch(url, {'reading': value}, format='json').data['reading']['value'], value)
+        self.assertEqual(ProjectReading.objects.get(session=session).recorded_at, session.end_time)
+        self.assertIsNone(self.client.patch(url, {'reading': None}, format='json').data['reading'])
+        self.assertFalse(ProjectReading.objects.exists())

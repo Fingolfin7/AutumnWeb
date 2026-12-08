@@ -6242,6 +6242,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SubprojectAllocationWrite'
+        reading:
+          type: number
+          format: double
+          nullable: true
+          description: Set the reading of the project's metric logged with this session;
+            null removes it.
     PatchedSubprojectPatchRequest:
       type: object
       properties:
@@ -7427,6 +7433,11 @@ components:
           - $ref: '#/components/schemas/Celebration'
           nullable: true
           readOnly: true
+        reading:
+          allOf:
+          - $ref: '#/components/schemas/SessionReading'
+          nullable: true
+          readOnly: true
         match_passage:
           type: string
           description: The closest fresh note passage for a related match, when available.
@@ -7447,6 +7458,7 @@ components:
       - id
       - notify_on_auto_stop
       - project
+      - reading
       - start
       - subproject_allocations
       - uuid
@@ -7466,6 +7478,24 @@ components:
       - count
       - sessions
       - total
+    SessionReading:
+      type: object
+      description: The reading logged with a session, in its project's metric.
+      properties:
+        id:
+          type: integer
+        value:
+          type: number
+          format: double
+        name:
+          type: string
+        unit:
+          type: string
+      required:
+      - id
+      - name
+      - unit
+      - value
     SessionResource:
       type: object
       properties:
@@ -7534,6 +7564,11 @@ components:
           - $ref: '#/components/schemas/Celebration'
           nullable: true
           readOnly: true
+        reading:
+          allOf:
+          - $ref: '#/components/schemas/SessionReading'
+          nullable: true
+          readOnly: true
       required:
       - active
       - auto_stop_at
@@ -7543,6 +7578,7 @@ components:
       - id
       - notify_on_auto_stop
       - project
+      - reading
       - start
       - subproject_allocations
       - uuid
@@ -7578,6 +7614,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SubprojectAllocationWrite'
+        reading:
+          type: number
+          format: double
+          nullable: true
+          description: A reading of the project's metric to log with the session,
+            dated at its end.
       required:
       - end
       - project_id
@@ -8151,6 +8193,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SubprojectAllocationWrite'
+        reading:
+          type: number
+          format: double
+          nullable: true
+          description: A reading of the project's metric to log with the session,
+            dated at its end.
     TimerSuggestion:
       type: object
       properties:

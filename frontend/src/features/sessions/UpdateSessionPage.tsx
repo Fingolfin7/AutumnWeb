@@ -6,6 +6,7 @@ import { Icon } from "@/components/Icon";
 import { LocalTimeNotice, useLocalTime } from "@/components/LocalTimeNotice";
 import { ProjectCombobox } from "@/components/ProjectCombobox";
 import { NoteEditor } from "@/components/NoteEditor";
+import { ReadingField, readingValue } from "@/features/projects/ReadingField";
 import { Empty, ErrorState, Skeleton } from "@/components/states";
 import { AppLink, urls } from "@/app/links";
 import { useToast } from "@/app/toasts";
@@ -63,6 +64,7 @@ interface FormState {
   end: string;
   note: string;
   subprojectIds: number[];
+  reading: string;
 }
 
 function initialState(session: SessionRow): FormState {
@@ -73,6 +75,7 @@ function initialState(session: SessionRow): FormState {
     end: toDateTimeLocal(session.end, true),
     note: session.note ?? "",
     subprojectIds: session.subproject_allocations.map((a) => a.subproject_id).sort((a, b) => a - b),
+    reading: session.reading ? String(session.reading.value) : "",
   };
 }
 
@@ -118,9 +121,11 @@ function SessionForm({ session }: { session: SessionRow }) {
     setForm((current) => {
       const id = project?.id ?? null;
       if (id === current.projectId) return { ...current, projectText: text };
-      /* A different project has different subprojects: nothing carried over,
-         except coming back to the project the session started on. */
-      return { ...current, projectText: text, projectId: id, subprojectIds: id === baseline.project.id ? baselineIds : [] };
+      /* A different project has different subprojects and its own tracked
+         number: nothing carried over, except coming back to the project the
+         session started on. */
+      const back = id === baseline.project.id;
+      return { ...current, projectText: text, projectId: id, subprojectIds: back ? baselineIds : [], reading: back ? initialState(baseline).reading : "" };
     });
   };
 
@@ -162,6 +167,11 @@ function SessionForm({ session }: { session: SessionRow }) {
     if (end && (form.end !== initial.end || moved(end, baseline.end))) body.end = end;
 
     if (form.note !== initial.note) body.note = form.note;
+    if (form.reading !== initial.reading) {
+      const reading = readingValue(form.reading);
+      if (Number.isNaN(reading)) errors.reading = ["Enter a number, or leave it blank."];
+      else body.reading = reading;
+    }
 
     const sameIds = form.subprojectIds.length === baselineIds.length && form.subprojectIds.every((id, i) => id === baselineIds[i]);
     const baselineSplit = baseline.subproject_allocations.map((a) => ({ subproject_id: a.subproject_id, allocation_bp: a.allocation_bp }));
@@ -305,6 +315,14 @@ function SessionForm({ session }: { session: SessionRow }) {
           </div>
 
           <NoteEditor rows={10} value={form.note} onChange={(note) => setForm((current) => ({ ...current, note }))} error={fieldErrors.note} />
+          {form.projectId !== null ? (
+            <ReadingField
+              projectId={form.projectId}
+              value={form.reading}
+              onChange={(reading) => setForm((current) => ({ ...current, reading }))}
+              error={fieldErrors.reading?.[0]}
+            />
+          ) : null}
         </section>
 
         <section className="slab slab-pad">
@@ -369,6 +387,7 @@ function mapFieldErrors(details: Record<string, unknown>): { fields: Record<stri
     note: "note",
     subproject_ids: "subprojects",
     subproject_allocations: "subprojects",
+    reading: "reading",
   };
   const fields: Record<string, string[]> = {};
   const rest: string[] = [];

@@ -169,6 +169,8 @@ export interface LogSessionInput {
   note?: string | null;
   subproject_ids?: number[];
   subproject_allocations?: { subproject_id: number; allocation_bp: number }[];
+  /** A reading of the project's tracked number, dated at the session's end. */
+  reading?: number;
 }
 
 const postSession = (body: LogSessionInput) => unwrap(api.POST("/api/v2/sessions/", { body })) as Promise<SessionRow>;
@@ -196,7 +198,7 @@ export function useLogSession() {
       }
     },
     onSuccess: (result) => {
-      if (result !== "queued") invalidate("sessions");
+      if (result !== "queued") invalidate("sessions", "projects");
     },
   });
 }
@@ -350,9 +352,9 @@ export function useUpdateSession() {
           body,
         }),
       ) as Promise<SessionRow>,
-    onSuccess: (session) => {
+    onSuccess: (session, { body }) => {
       writeSessionCache(client, session);
-      invalidate("sessions");
+      invalidate("sessions", ...("reading" in body ? (["projects"] as const) : []));
     },
   });
 }

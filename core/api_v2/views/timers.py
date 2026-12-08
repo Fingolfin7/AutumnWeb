@@ -196,6 +196,7 @@ class TimerStopView(V2APIView):
             raise ValidationError(
                 {"end": ["End must be on or after the session start."]}
             )
+        _check_session_reading(session.project, data.get("reading"))
         allocations = None
         if "subproject_allocations" in data:
             allocations = _explicit_allocation_pairs(
@@ -218,6 +219,7 @@ class TimerStopView(V2APIView):
                         user=request.user,
                         allocations=allocations,
                     )
+                _add_session_reading(session, data.get("reading"))
         except StaleVersionError as exc:
             return _version_conflict(exc.current)
         session.celebration = timer_stop_celebration(

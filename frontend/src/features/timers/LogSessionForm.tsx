@@ -4,6 +4,7 @@ import { faArrowLeft, faCheck } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { LocalTimeNotice, useLocalTime, type LocalTimeField } from "@/components/LocalTimeNotice";
 import { NoteEditor } from "@/components/NoteEditor";
+import { ReadingField, readingValue } from "@/features/projects/ReadingField";
 import { AllocationEditor } from "@/components/AllocationEditor";
 import { AppLink, urls } from "@/app/links";
 import { useToast } from "@/app/toasts";
@@ -51,6 +52,7 @@ export function LogSessionForm({ pick, autoFocus, prefill = null }: { pick: Proj
     prefill ? toDateTimeLocal(prefill.start, true) : toDateTimeLocal(new Date(Date.parse(end) - 60 * 60_000), false),
   );
   const [note, setNote] = useState("");
+  const [reading, setReading] = useState("");
   const [allocations, setAllocations] = useState<AllocationWrite[] | null>(null);
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS);
   const startTime = useLocalTime(start, prefill?.start);
@@ -75,6 +77,8 @@ export function LogSessionForm({ pick, autoFocus, prefill = null }: { pick: Proj
     if (!endAt) fields.end = [endTime.error ?? "Enter when it ended."];
     else if (Date.parse(endAt) > Date.now()) fields.end = ["The end can't be in the future."];
     else if (minutes !== null && minutes <= 0) fields.end = ["The end must be after the start."];
+    const readingNumber = readingValue(reading);
+    if (Number.isNaN(readingNumber)) fields.reading = ["Enter a number, or leave it blank."];
     setErrors({ fields, general: [] });
     if (!project || !startAt || !endAt || Object.keys(fields).length) return;
 
@@ -84,6 +88,7 @@ export function LogSessionForm({ pick, autoFocus, prefill = null }: { pick: Proj
       start: startAt,
       end: endAt,
       note: note.trim() ? note : null,
+      ...(readingNumber !== null ? { reading: readingNumber } : {}),
       ...(allocations ? { subproject_allocations: allocations } : { subproject_ids: chosen.map((s) => s.id) }),
     };
     log.mutate({ ...input, projectName: project.name, subprojects: chosen.map((s) => ({ id: s.id, name: s.name })) }, {
@@ -145,6 +150,7 @@ export function LogSessionForm({ pick, autoFocus, prefill = null }: { pick: Proj
           </div>
         </div>
         <NoteEditor id="log-note" value={note} onChange={setNote} rows={10} placeholder="Session Note..." error={errors.fields.note} />
+        {project ? <ReadingField projectId={project.id} value={reading} onChange={setReading} error={errors.fields.reading?.[0]} /> : null}
         <AllocationEditor items={chosen.map((s) => ({ id: s.id, name: s.name }))} onChange={setAllocations} collapsible />
       </section>
       <div className="form-actions">
