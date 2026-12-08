@@ -2266,6 +2266,11 @@ export interface components {
             subproject_ids?: number[];
             note?: string | null;
             subproject_allocations?: components["schemas"]["SubprojectAllocationWrite"][];
+            /**
+             * Format: double
+             * @description Set the reading of the project's metric logged with this session; null removes it.
+             */
+            reading?: number | null;
         };
         PatchedSubprojectPatchRequest: {
             /** Format: date-time */
@@ -2726,6 +2731,7 @@ export interface components {
             commitment_history_unaffected?: boolean;
             readonly active_reminders?: components["schemas"]["TimerReminder"][];
             readonly celebration?: components["schemas"]["Celebration"] | null;
+            readonly reading: components["schemas"]["SessionReading"] | null;
             /** @description The closest fresh note passage for a related match, when available. */
             match_passage?: string;
             /**
@@ -2740,6 +2746,14 @@ export interface components {
             count: number;
             total: number;
             sessions: components["schemas"]["SessionListItem"][];
+        };
+        /** @description The reading logged with a session, in its project's metric. */
+        SessionReading: {
+            id: number;
+            /** Format: double */
+            value: number;
+            name: string;
+            unit: string;
         };
         SessionResource: {
             id: number;
@@ -2774,6 +2788,7 @@ export interface components {
             commitment_history_unaffected?: boolean;
             readonly active_reminders?: components["schemas"]["TimerReminder"][];
             readonly celebration?: components["schemas"]["Celebration"] | null;
+            readonly reading: components["schemas"]["SessionReading"] | null;
         };
         SessionTrackRequest: {
             project_id: number;
@@ -2792,6 +2807,11 @@ export interface components {
             /** Format: uuid */
             uuid?: string;
             subproject_allocations?: components["schemas"]["SubprojectAllocationWrite"][];
+            /**
+             * Format: double
+             * @description A reading of the project's metric to log with the session, dated at its end.
+             */
+            reading?: number | null;
         };
         SnoozeRequest: {
             choice: components["schemas"]["ChoiceEnum"];
@@ -3046,6 +3066,11 @@ export interface components {
             end?: string;
             note?: string | null;
             subproject_allocations?: components["schemas"]["SubprojectAllocationWrite"][];
+            /**
+             * Format: double
+             * @description A reading of the project's metric to log with the session, dated at its end.
+             */
+            reading?: number | null;
         };
         TimerSuggestion: {
             kind: components["schemas"]["TimerSuggestionKindEnum"];

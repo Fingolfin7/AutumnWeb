@@ -4268,7 +4268,8 @@
       "subproject_ids",
       "note",
       "uuid",
-      "subproject_allocations"
+      "subproject_allocations",
+      "reading"
     ],
     "inputSchema": {
       "type": "object",
@@ -4329,6 +4330,17 @@
             ],
             "additionalProperties": false
           }
+        },
+        "reading": {
+          "anyOf": [
+            {
+              "type": "number",
+              "description": "A reading of the project's metric to log with the session, dated at its end."
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "account": {
           "type": "string",
@@ -4450,7 +4462,8 @@
       "end",
       "subproject_ids",
       "note",
-      "subproject_allocations"
+      "subproject_allocations",
+      "reading"
     ],
     "inputSchema": {
       "type": "object",
@@ -4514,6 +4527,17 @@
             ],
             "additionalProperties": false
           }
+        },
+        "reading": {
+          "anyOf": [
+            {
+              "type": "number",
+              "description": "Set the reading of the project's metric logged with this session; null removes it."
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "account": {
           "type": "string",
@@ -5374,7 +5398,8 @@
     "bodyKeys": [
       "end",
       "note",
-      "subproject_allocations"
+      "subproject_allocations",
+      "reading"
     ],
     "inputSchema": {
       "type": "object",
@@ -5422,6 +5447,17 @@
             ],
             "additionalProperties": false
           }
+        },
+        "reading": {
+          "anyOf": [
+            {
+              "type": "number",
+              "description": "A reading of the project's metric to log with the session, dated at its end."
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "account": {
           "type": "string",

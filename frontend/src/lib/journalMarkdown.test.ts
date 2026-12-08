@@ -9,7 +9,7 @@ function session({ id, name, date, note, match }: { id: number; name: string; da
     subproject_allocations: [],
     start: `${date}T23:00:00Z`, end: `${date}T23:30:00Z`,
     active: false, auto_stop_at: null, notify_on_auto_stop: false,
-    duration_minutes: 30, elapsed_minutes: 30, note, match,
+    duration_minutes: 30, elapsed_minutes: 30, note, match, reading: null,
   } as SessionRow;
 }
 

@@ -9,6 +9,7 @@ import { formatJournalDate, formatJournalDuration, formatShortDate, formatTime, 
 import { useStartTimer } from "@/features/timers/api";
 import { useToast } from "@/app/toasts";
 import { ApiError, errorMessage } from "@/api/errors";
+import { withUnit } from "@/features/projects/plan";
 import { useDeleteSession, useUpdateSession, type SessionRow } from "./api";
 
 /** A day of the journal: its heading shares the rows' duration column. */
@@ -122,6 +123,11 @@ export function SessionBand({ session, showDate, search }: { session: SessionRow
           ) : null}
           {showDate ? <span className="journal-time">{formatJournalDate(session.end ?? session.start)}</span> : null}
           <span className="journal-time">{formatTimeRange(session.start, session.end)}</span>
+          {session.reading ? (
+            <span className="journal-reading text-yellow" title={`${session.reading.name} logged with this session`}>
+              {withUnit(session.reading.value, session.reading.unit)}
+            </span>
+          ) : null}
           {crossesDst(session) ? <span className="badge-dst" title="Session crosses a daylight savings transition">DST</span> : null}
           {pending ? <span className="journal-time">Saved offline · waiting to sync</span> : overflow("journal-meta-overflow")}
         </div>

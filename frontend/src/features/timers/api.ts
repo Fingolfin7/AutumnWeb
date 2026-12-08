@@ -128,6 +128,7 @@ export function pendingTimer(op: QueuedStart): Timer {
         : null,
     duration_minutes: null,
     elapsed_minutes: 0,
+    reading: null,
     note: (op.body.note as string | null | undefined) ?? null,
     notify_on_auto_stop: op.body.notify_on_auto_stop === true,
     pending_sync: true,
@@ -179,6 +180,7 @@ export function useStartTimer() {
           auto_stop_at: input.stop_after_minutes ? new Date(Date.now() + input.stop_after_minutes * 60000).toISOString() : null,
           duration_minutes: null,
           elapsed_minutes: 0,
+          reading: null,
           note: input.note ?? null,
           notify_on_auto_stop: input.notify_on_auto_stop ?? false,
         };
@@ -207,6 +209,8 @@ export interface StopTimerInput {
   allocations?: { subproject_id: number; allocation_bp: number }[];
   /** ISO instant; defaults to now. */
   end?: string;
+  /** A reading of the project's tracked number, logged with the session. */
+  reading?: number;
 }
 
 export function useStopTimer() {
@@ -214,8 +218,9 @@ export function useStopTimer() {
   const invalidate = useInvalidate();
   return useMutation({
     networkMode: "always",
-    mutationFn: async ({ timer, note, allocations, end }: StopTimerInput): Promise<Timer> => {
+    mutationFn: async ({ timer, note, allocations, end, reading }: StopTimerInput): Promise<Timer> => {
       const at = end ?? toOffsetIso(new Date());
+      const extra = reading !== undefined ? { reading } : {};
       const queue = (target: { id: number } | { uuid: string }): Timer => {
         enqueue({
           kind: "stop",
@@ -223,6 +228,7 @@ export function useStopTimer() {
           end: at,
           ...(note !== undefined ? { note } : {}),
           ...(allocations ? { subproject_allocations: allocations } : {}),
+          ...extra,
         });
         return { ...timer, end: at, active: false, pending_sync: true };
       };
@@ -236,6 +242,7 @@ export function useStopTimer() {
               end: at,
               ...(note !== undefined ? { note } : {}),
               ...(allocations ? { subproject_allocations: allocations } : {}),
+              ...extra,
             },
           }),
         );

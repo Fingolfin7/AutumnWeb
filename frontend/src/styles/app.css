@@ -272,6 +272,7 @@
 .journal-subproject { overflow: hidden; color: var(--sub); white-space: nowrap; text-overflow: ellipsis; text-decoration: none; }
 .journal-subproject:not(:last-child)::after { content: ","; }
 .journal-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.journal-reading { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .journal-match-reason { margin: var(--s1) 0 0; color: var(--muted); font-size: var(--fs-xs); }
 
 /* Desktop actions float over the heading on hover; a phone uses "…". */
@@ -851,3 +852,9 @@
     box-shadow: 1px 0 0 var(--hairline), 0 1px 0 var(--hairline);
   }
 }
+
+/* ------------------------------------------------ reading beside a note */
+/* The project's tracked number on a stop, logged or edited session: a short
+   box under the note, the last reading as its hint. */
+.reading-field input { max-width: 12rem; font-variant-numeric: tabular-nums; }
+.reading-hint { margin: var(--s1) 0 0; font-size: var(--fs-sm); color: var(--muted); }

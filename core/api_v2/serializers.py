@@ -90,9 +90,26 @@ class OffsetDateTimeField(serializers.DateTimeField):
         return instant
 
 
+class FiniteFloatField(serializers.FloatField):
+    def to_internal_value(self, data):
+        import math
+        value = super().to_internal_value(data)
+        if not math.isfinite(value):
+            self.fail('invalid')
+        return value
+
+
 class ProjectSummarySerializer(serializers.Serializer):
     id = serializers.IntegerField()
     name = serializers.CharField()
+
+
+class SessionReadingSerializer(serializers.Serializer):
+    """The reading logged with a session, in its project's metric."""
+    id = serializers.IntegerField()
+    value = serializers.FloatField()
+    name = serializers.CharField()
+    unit = serializers.CharField()
 
 
 class SubprojectAllocationSerializer(serializers.Serializer):
@@ -152,6 +169,18 @@ class SessionResourceSerializer(serializers.Serializer):
     commitment_history_unaffected = serializers.BooleanField(required=False)
     active_reminders = serializers.SerializerMethodField(required=False)
     celebration = serializers.SerializerMethodField(required=False)
+    reading = serializers.SerializerMethodField()
+
+    @extend_schema_field(SessionReadingSerializer(allow_null=True))
+    def get_reading(self, session):
+        readings = getattr(session, "prefetched_readings", None)
+        if readings is None:
+            readings = session.readings.order_by("recorded_at", "id")[:1] if session.pk else []
+        reading = next(iter(readings), None)
+        if reading is None:
+            return None
+        project = session.project
+        return {"id": reading.id, "value": reading.value, "name": project.metric_name, "unit": project.metric_unit}
 
     @extend_schema_field(SubprojectAllocationSerializer(many=True))
     def get_subproject_allocations(self, session):
@@ -247,6 +276,11 @@ class TimerStopRequestSerializer(serializers.Serializer):
     subproject_allocations = SubprojectAllocationWriteSerializer(
         many=True, required=False
     )
+    reading = FiniteFloatField(
+        required=False,
+        allow_null=True,
+        help_text="A reading of the project's metric to log with the session, dated at its end.",
+    )
 
 
 class TimerNoteRequestSerializer(serializers.Serializer):
@@ -269,6 +303,11 @@ class SessionTrackRequestSerializer(serializers.Serializer):
     subproject_allocations = SubprojectAllocationWriteSerializer(
         many=True, required=False
     )
+    reading = FiniteFloatField(
+        required=False,
+        allow_null=True,
+        help_text="A reading of the project's metric to log with the session, dated at its end.",
+    )
 
 
 class SessionPatchRequestSerializer(serializers.Serializer):
@@ -281,6 +320,11 @@ class SessionPatchRequestSerializer(serializers.Serializer):
     note = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     subproject_allocations = SubprojectAllocationWriteSerializer(
         many=True, required=False
+    )
+    reading = FiniteFloatField(
+        required=False,
+        allow_null=True,
+        help_text="Set the reading of the project's metric logged with this session; null removes it.",
     )
 
 
@@ -800,15 +844,6 @@ class SubprojectResourceSerializer(serializers.Serializer):
     @extend_schema_field(serializers.FloatField())
     def get_total_minutes(self, subproject):
         return round(subproject.derived_total_time, 2)
-
-
-class FiniteFloatField(serializers.FloatField):
-    def to_internal_value(self, data):
-        import math
-        value = super().to_internal_value(data)
-        if not math.isfinite(value):
-            self.fail('invalid')
-        return value
 
 
 class ProjectMetricSerializer(serializers.Serializer):

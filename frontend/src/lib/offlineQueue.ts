@@ -37,6 +37,8 @@ export interface QueuedStop {
   end: string;
   note?: string | null;
   subproject_allocations?: { subproject_id: number; allocation_bp: number }[];
+  /** A reading of the project's tracked number, logged with the stop. */
+  reading?: number;
 }
 
 export interface QueuedProject {
@@ -429,6 +431,7 @@ async function send(op: QueuedOp, synced: Record<string, number>): Promise<Answe
         end: op.end,
         ...(op.note !== undefined ? { note: op.note } : {}),
         ...(op.subproject_allocations ? { subproject_allocations: op.subproject_allocations } : {}),
+        ...(op.reading !== undefined ? { reading: op.reading } : {}),
       });
     }
   }

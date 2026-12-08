@@ -57,7 +57,7 @@ from core.api_v2.serializers import (
     TimerStopRequestSerializer,
 )
 from core.commitments import mutation_affects_ledger
-from core.models import Commitment, Context, Projects, Sessions, SubProjects, Tag
+from core.models import Commitment, Context, ProjectReading, Projects, Sessions, SubProjects, Tag
 from core.search import DIRECT, RELATED, SESSION_ORDER, search_projects, with_extra
 from core.services.embedding_sync import request_sync_on_commit
 from core.services.semantic_search import (
@@ -108,8 +108,38 @@ def _session_queryset(user):
     return (
         Sessions.objects.filter(user=user)
         .select_related("project")
-        .prefetch_related("subproject_links__subproject")
+        .prefetch_related(
+            "subproject_links__subproject",
+            Prefetch("readings", queryset=ProjectReading.objects.order_by("recorded_at", "id"), to_attr="prefetched_readings"),
+        )
     )
+
+
+def _check_session_reading(project, value):
+    """A reading sent with a stop or a logged session needs a metric to go in."""
+    if value is not None and not project.metric_name:
+        raise ValidationError({"reading": ["This project doesn't track a number."]})
+
+
+def _set_session_reading(session, value):
+    """Change, add or (with None) remove the reading logged with a session."""
+    if value is None:
+        ProjectReading.objects.filter(session=session).delete()
+        return
+    reading = ProjectReading.objects.filter(session=session).order_by("recorded_at", "id").first()
+    if reading is None:
+        _add_session_reading(session, value)
+    else:
+        reading.value = value
+        reading.save(update_fields=["value"])
+
+
+def _add_session_reading(session, value):
+    """Log the reading against the session, dated at its end."""
+    if value is not None:
+        ProjectReading.objects.create(
+            project=session.project, session=session, value=value, recorded_at=session.end_time
+        )
 
 
 def _get_session(user, session_id):
