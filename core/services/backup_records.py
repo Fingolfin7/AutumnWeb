@@ -7,7 +7,7 @@ from uuid import UUID
 
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.utils.dateparse import parse_date, parse_datetime, parse_time
+from django.utils.dateparse import parse_date, parse_datetime
 
 from core.models import (
     Commitment, CommitmentAdjustment, CommitmentPeriod, CommitmentRevision,

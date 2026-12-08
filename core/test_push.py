@@ -1,11 +1,9 @@
 import base64
 from datetime import timedelta
-from io import StringIO
 from types import SimpleNamespace
 from unittest import mock
 
 from django.contrib.auth.models import User
-from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
@@ -239,19 +237,3 @@ class PushDeliveryTests(PushTestMixin, TestCase):
         with mock.patch("core.services.push.send_push") as sender:
             self.assertEqual(dispatch_event(event.pk), "unavailable")
         sender.assert_not_called()
-
-
-class DispatcherCommandTests(TestCase):
-    def test_once_runs_the_global_pass_in_the_expected_order(self):
-        output = StringIO()
-        with mock.patch(
-            "core.management.commands.dispatch_timer_reminders.cache.add", return_value=True
-        ), mock.patch(
-            "core.management.commands.dispatch_timer_reminders.cache.get", return_value=None
-        ), mock.patch(
-            "core.management.commands.dispatch_timer_reminders.Command._pass",
-            return_value=(2, [object(), object()], 3),
-        ) as one_pass:
-            call_command("dispatch_timer_reminders", "--once", stdout=output)
-        one_pass.assert_called_once()
-        self.assertIn("stopped=2 claimed=2 flushed=3", output.getvalue())

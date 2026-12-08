@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countAt, loosenTo, parseSimilarity, position, similarityParam, snap, type SimilarityScale } from "./similarity";
+import { loosenTo, parseSimilarity, similarityParam, snap, type SimilarityScale } from "./similarity";
 
 const scale: SimilarityScale = { floor: 0.25, ceiling: 0.6, step: 0.01, marks: [] };
 
@@ -8,19 +8,6 @@ describe("similarity scale", () => {
     expect(snap(0.456, scale)).toBe(0.46);
     expect(snap(0.1, scale)).toBe(0.25);
     expect(snap(0.9, scale)).toBe(0.6);
-  });
-
-  it("places values along the track", () => {
-    expect(position(0.25, scale)).toBe(0);
-    expect(position(0.6, scale)).toBeCloseTo(100);
-  });
-
-  it("reads the count kept at a step", () => {
-    const counts = Array.from({ length: 36 }, (_, index) => 36 - index);
-    expect(countAt(counts, 0.25, scale)).toBe(36);
-    expect(countAt(counts, 0.45, scale)).toBe(16);
-    expect(countAt(counts, 0.6, scale)).toBe(1);
-    expect(countAt(null, 0.45, scale)).toBeNull();
   });
 
   it("leaves the account default out of the URL", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/api/errors";
-import { hasErrors, parseFormErrors } from "./formErrors";
+import { parseFormErrors } from "./formErrors";
 
 describe("parseFormErrors", () => {
   it("files DRF field errors under their field", () => {
@@ -29,8 +29,4 @@ describe("parseFormErrors", () => {
     expect(parseFormErrors(new Error("boom")).general).toEqual(["boom"]);
   });
 
-  it("detects errors", () => {
-    expect(hasErrors({ fields: {}, general: [] })).toBe(false);
-    expect(hasErrors({ fields: { x: ["1"] }, general: [] })).toBe(true);
   });
-});

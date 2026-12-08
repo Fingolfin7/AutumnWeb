@@ -8,7 +8,6 @@ from core.models import Projects, Sessions, SubProjects
 from core.totals import (
     derived_project_last_updated,
     derived_project_totals,
-    derived_subproject_last_updated,
     derived_subproject_totals,
 )
 
@@ -94,22 +93,11 @@ class DerivedTotalsTests(TestCase):
             name="Empty Project",
             last_updated=self.stored_fallback,
         )
-        empty_subproject = SubProjects.objects.create(
-            user=self.user,
-            parent_project=empty_project,
-            name="Empty Subproject",
-            last_updated=self.stored_fallback,
-        )
 
         project_latest = derived_project_last_updated(self.user)
-        subproject_latest = derived_subproject_last_updated(self.user)
         self.assertNotEqual(earlier.end_time, latest.end_time)
         self.assertEqual(project_latest[self.project.pk], latest.end_time)
-        self.assertEqual(subproject_latest[self.subproject_a.pk], latest.end_time)
         self.assertEqual(project_latest[empty_project.pk], self.stored_fallback)
-        self.assertEqual(
-            subproject_latest[empty_subproject.pk], self.stored_fallback
-        )
         self.assertEqual(
             timezone.localdate(project_latest[self.project.pk]),
             timezone.localdate(latest.end_time),

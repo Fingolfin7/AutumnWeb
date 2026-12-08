@@ -9,6 +9,7 @@ from django.core import mail
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.urls import reverse
 from PIL import Image
 from rest_framework.test import APIClient
 
@@ -62,6 +63,12 @@ class CodexAuthTests(SimpleTestCase):
 
 
 class ProfileSaveTests(TestCase):
+    def test_anonymous_profile_redirects_to_login(self):
+        self.client.logout()
+        response = self.client.get(reverse("profile"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response.url)
+
     def setUp(self):
         self.media_root = tempfile.mkdtemp()
         self.override = override_settings(

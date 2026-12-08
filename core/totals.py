@@ -281,17 +281,3 @@ def derived_project_last_updated(user, project_ids=None):
             "pk", "derived_last_updated"
         )
     )
-
-
-def derived_subproject_last_updated(user, subproject_ids=None):
-    queryset = SubProjects.objects.filter(user=user)
-    if subproject_ids is not None:
-        subproject_ids = list(subproject_ids)
-        if not subproject_ids:
-            return {}
-        queryset = queryset.filter(pk__in=subproject_ids)
-    return dict(
-        annotate_subproject_totals(queryset).values_list(
-            "pk", "derived_last_updated"
-        )
-    )

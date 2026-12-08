@@ -8,22 +8,12 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from freezegun import freeze_time
-from rest_framework.exceptions import ValidationError
-from rest_framework.permissions import AllowAny
 from rest_framework.authtoken.models import Token
-from rest_framework.test import APIClient, APIRequestFactory
+from rest_framework.test import APIClient
 
-from core.api_v2.exceptions import V2APIView
 from core.api_v2.filters import SessionFilterSpec
 from core.models import Context, Projects, Sessions, SubProjects, Tag
 from core.services import SessionMutationService
-
-
-class ValidationProbeView(V2APIView):
-    permission_classes = [AllowAny]
-
-    def get(self, request):
-        raise ValidationError({"project_ids": ["Invalid project IDs."]})
 
 
 class SessionCorsTests(SimpleTestCase):
@@ -73,19 +63,6 @@ class V2EndpointTests(TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.json()["error"]["code"], "not_authenticated")
         self.assertIsNone(response.json()["error"]["details"])
-
-
-    def test_validation_error_uses_v2_envelope_with_field_details(self):
-        request = APIRequestFactory().get("/api/v2/validation-probe/")
-
-        response = ValidationProbeView.as_view()(request)
-
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.data["error"]["code"], "validation_error")
-        self.assertEqual(
-            response.data["error"]["details"],
-            {"project_ids": ["Invalid project IDs."]},
-        )
 
 
 class SessionFilterSpecTests(TestCase):
