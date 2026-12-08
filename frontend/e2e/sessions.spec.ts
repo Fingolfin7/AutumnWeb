@@ -45,7 +45,7 @@ test("editing a session note in place saves it", async ({ page }, testInfo) => {
   await first.getByRole("button", { name: "Session actions" }).click();
   await page.getByRole("dialog", { name: "Session actions" }).getByRole("button", { name: "Edit note" }).click();
   await first.getByRole("textbox").fill(note);
-  await first.getByRole("button", { name: "Save note" }).click();
+  await first.getByRole("button", { name: "Save", exact: true }).click();
   await expect(toasts(page).getByText("Note saved.")).toBeVisible();
   await expect(first.getByText(note)).toBeVisible();
 

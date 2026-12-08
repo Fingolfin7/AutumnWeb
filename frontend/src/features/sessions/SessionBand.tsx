@@ -10,6 +10,7 @@ import { useStartTimer } from "@/features/timers/api";
 import { useToast } from "@/app/toasts";
 import { ApiError, errorMessage } from "@/api/errors";
 import { withUnit } from "@/features/projects/plan";
+import { ReadingField, readingValue } from "@/features/projects/ReadingField";
 import { useDeleteSession, useUpdateSession, type SessionRow } from "./api";
 
 /** A day of the journal: its heading shares the rows' duration column. */
@@ -196,16 +197,28 @@ function InlineNoteWriter({ session, onDone }: { session: SessionRow; onDone: ()
   const update = useUpdateSession();
   const toast = useToast();
   const [value, setValue] = useState(session.note ?? "");
+  const savedReading = session.reading ? String(session.reading.value) : "";
+  const [reading, setReading] = useState(savedReading);
   const [error, setError] = useState<string | null>(null);
+  const [readingError, setReadingError] = useState<string | undefined>();
+  const changed = value !== (session.note ?? "") || reading !== savedReading;
   const save = (event: FormEvent) => {
     event.preventDefault();
-    if (value === (session.note ?? "")) return onDone();
+    if (!changed) return onDone();
+    const body: { note?: string; reading?: number | null } = {};
+    if (value !== (session.note ?? "")) body.note = value;
+    if (reading !== savedReading) {
+      const parsed = readingValue(reading);
+      if (Number.isNaN(parsed)) return setReadingError("Enter a number, or leave it blank.");
+      body.reading = parsed;
+    }
     setError(null);
+    setReadingError(undefined);
     update.mutate(
-      { session, body: { note: value } },
+      { session, body },
       {
         onSuccess: () => {
-          toast.success("Note saved.");
+          toast.success(body.note !== undefined ? "Note saved." : "Reading saved.");
           onDone();
         },
         onError: (failure) =>
@@ -220,9 +233,10 @@ function InlineNoteWriter({ session, onDone }: { session: SessionRow; onDone: ()
   return (
     <form className="journal-note-edit fields" onSubmit={save}>
       <NoteEditor id={`note-edit-${session.id}`} label={null} value={value} onChange={setValue} rows={5} autoFocus error={error} />
+      <ReadingField id={`reading-edit-${session.id}`} projectId={session.project.id} value={reading} onChange={setReading} error={readingError} />
       <div className="journal-edit-actions">
-        <button className="btn btn--primary" type="submit" aria-busy={update.isPending} disabled={update.isPending}>Save note</button>
-        <button className="btn btn--quiet" type="button" onClick={() => { if (value === (session.note ?? "") || window.confirm("Discard your changes to this note?")) onDone(); }}>Cancel</button>
+        <button className="btn btn--primary" type="submit" aria-busy={update.isPending} disabled={update.isPending}>Save</button>
+        <button className="btn btn--quiet" type="button" onClick={() => { if (!changed || window.confirm("Discard your changes?")) onDone(); }}>Cancel</button>
         <AppLink className="btn btn--quiet" href={urls.updateSession(session.id)}>Time &amp; allocation</AppLink>
       </div>
     </form>

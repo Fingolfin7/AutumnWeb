@@ -18,11 +18,13 @@ export function ReadingField({
   value,
   onChange,
   error,
+  id = "id_reading",
 }: {
   projectId: number;
   value: string;
   onChange: (next: string) => void;
   error?: string;
+  id?: string;
 }) {
   const project = useProject(projectId).data;
   const metric = project?.metric;
@@ -34,21 +36,21 @@ export function ReadingField({
       : `Optional${last !== null ? ` · last ${withUnit(last, metric.unit)}` : ""}`;
   return (
     <div className="field reading-field">
-      <label htmlFor="id_reading">
+      <label htmlFor={id}>
         {metric.name}
         {metric.unit ? <span className="muted"> ({metric.unit})</span> : null}
       </label>
       <input
-        id="id_reading"
+        id={id}
         type="text"
         inputMode="decimal"
         autoComplete="off"
         placeholder={last !== null && metric.kind === "latest" ? formatValue(last) : ""}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        aria-describedby="id_reading_hint"
+        aria-describedby={`${id}_hint`}
       />
-      <p className="reading-hint" id="id_reading_hint">
+      <p className="reading-hint" id={`${id}_hint`}>
         {hint}
       </p>
       <FieldError message={error} />
