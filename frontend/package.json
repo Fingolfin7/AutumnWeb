@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
+    "screenshots": "playwright test -c screenshots/playwright.config.ts",
     "gen:api": "openapi-typescript ../openapi-v2.yaml -o src/api/schema.d.ts --default-non-nullable false"
   },
   "dependencies": {
