@@ -70,7 +70,7 @@ class BestMatchTests(SemanticSearchTestCase):
             return OpenAI(**kwargs, http_client=httpx.Client(transport=httpx.MockTransport(handle)))
 
         url = reverse("api_v2:sessions-best-match-order")
-        with patch("core.services.rerank.OpenAI", side_effect=client):
+        with patch("core.services.rerank._decision_client", side_effect=client):
             response = self.client.get(url, params)
             self.assertEqual(response.status_code, 200, response.content)
             result = response.json()

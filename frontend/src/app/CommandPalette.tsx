@@ -33,7 +33,9 @@ export function CommandPalette() {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const navigate = useNavigate();
-  const projects = useAllProjects();
+  // The offline warm-up seeds this list. Don't compete with the current
+  // page for a full project fetch while the palette is closed.
+  const projects = useAllProjects(open);
   const timers = useTimers();
   const start = useStartTimer();
   const toast = useToast();
@@ -59,6 +61,7 @@ export function CommandPalette() {
   };
 
   const commands = useMemo<Command[]>(() => {
+    if (!open) return [];
     const q = query.trim().toLowerCase();
     const out: Command[] = [];
     for (const timer of (timers.data ?? []).filter((t) => t.id > 0 || t.pending_sync)) {
@@ -130,7 +133,7 @@ export function CommandPalette() {
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, projects.data, timers.data]);
+  }, [open, query, projects.data, timers.data]);
 
   useEffect(() => {
     list.current?.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });

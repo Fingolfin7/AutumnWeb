@@ -10,6 +10,7 @@ from core.services.celebrations import (
 )
 from core.services.reminders import create_timer_reminder
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import prefetch_related_objects
 
 
 def _has_whole_lines(text, part):
@@ -64,7 +65,11 @@ class TimersView(V2APIView):
         include = set(query.validated_data.get("include", []))
         stop_expired_timers(request.user)
         context_request = _context_request(request)
-        queryset = _session_queryset(request.user).filter(end_time__isnull=True)
+        queryset = (
+            Sessions.objects.filter(user=request.user, end_time__isnull=True)
+            .select_related("project")
+            .defer("project__description")
+        )
         if "reminders" in include:
             queryset = queryset.prefetch_related(
                 Prefetch(
@@ -110,18 +115,17 @@ class TimersView(V2APIView):
             response = Response(status=status.HTTP_304_NOT_MODIFIED)
             response["ETag"] = etag
             return response
+        # Unchanged polls need only the timer and reminder versions above.
+        prefetch_related_objects(timers, *_session_prefetches())
         response = Response(
             {
                 "count": len(timers),
                 "outside_context_count": outside_context_count,
-                "timers": [
-                    _serialize(
-                        timer,
-                        include_note_html="note_html" in include,
-                        include_reminders="reminders" in include,
-                    )
-                    for timer in timers
-                ],
+                "timers": _serialize(
+                    timers, many=True,
+                    include_note_html="note_html" in include,
+                    include_reminders="reminders" in include,
+                ),
             }
         )
         response["ETag"] = etag

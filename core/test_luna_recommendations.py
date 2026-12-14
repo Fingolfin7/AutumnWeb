@@ -15,7 +15,7 @@ class LunaServiceTests(SimpleTestCase):
     def call(self, rows, *, streamed=False, status="completed", effort="xhigh"):
         state = {"candidates": [{"id": "no_activity"}], "recent_completed_sessions": []}
         with mock.patch("core.services.luna_recommendations.build_recommendation_state", return_value=state), mock.patch(
-            "core.services.luna_recommendations.OpenAI"
+            "openai.OpenAI"
         ) as client:
             create = client.return_value.__enter__.return_value.responses.create
             text = json.dumps({"recommendations": rows})
@@ -37,7 +37,7 @@ class LunaServiceTests(SimpleTestCase):
 
 
     def test_invalid_effort_never_calls_provider(self):
-        with mock.patch("core.services.luna_recommendations.OpenAI") as client:
+        with mock.patch("openai.OpenAI") as client:
             with self.assertRaisesRegex(ValueError, "Unsupported"):
                 rank_luna_candidates({"openai_chatgpt": "token"}, [], {}, effort="invalid")
             client.assert_not_called()

@@ -5,7 +5,6 @@ import logging
 import math
 import time
 
-from openai import OpenAI
 from users.codex_auth import CODEX_CHATGPT_BASE_URL
 
 from .recommendation_state import build_recommendation_state, SCORE_RUBRIC, SCORE_THRESHOLD
@@ -41,6 +40,8 @@ def _rank_once(credential, candidates, context, *, oauth, effort=LUNA_EFFORT):
 
 
 def _rank_response(credential, candidates, context, *, oauth, effort=LUNA_EFFORT):
+    from openai import OpenAI
+
     state = build_recommendation_state(candidates, context)
     ids = [candidate["id"] for candidate in state["candidates"]]
     schema = {

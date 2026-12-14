@@ -9,11 +9,13 @@ from datetime import datetime, timedelta, timezone as datetime_timezone
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from freezegun import freeze_time
 
-from core.models import Commitment, Context, Projects, Sessions, SubProjects
+from core.models import Commitment, Context, ProjectReading, Projects, Sessions, SubProjects
 
 
 class DashboardApiTests(TestCase):
@@ -61,6 +63,34 @@ class DashboardApiTests(TestCase):
         payload = self._dashboard()
         self.assertEqual(payload["active_timers_count"], 1)
         self.assertEqual([row["id"] for row in payload["active_timers"]], [timer.pk])
+
+    def test_timer_count_can_exceed_the_five_visible_timers(self):
+        for i in range(7):
+            self._timer(Projects.objects.create(user=self.user, name=f"Project {i}"))
+        payload = self._dashboard()
+        self.assertEqual(payload["active_timers_count"], 7)
+        self.assertEqual(len(payload["active_timers"]), 5)
+
+    @freeze_time("2026-09-20 12:00:00+00:00")
+    def test_busy_day_does_not_add_queries_per_session(self):
+        first = self._session(self.atlas, 10, subs=["auth"])
+        ProjectReading.objects.create(
+            project=self.atlas, session=first, recorded_at=first.end_time, value=42
+        )
+        self._timer(self.autumn, subs=["ui"])
+        self._dashboard()
+        with CaptureQueriesContext(connection) as single:
+            self._dashboard()
+        count = len(single)
+        for offset in range(20, 140, 10):
+            self._session(self.atlas, offset, subs=["auth"])
+        with self.assertNumQueries(count):
+            payload = self._dashboard()
+        rows = payload["recent_sessions"][0]["sessions"]
+        self.assertEqual(len(rows), 13)
+        self.assertEqual(rows[0]["reading"]["value"], 42)
+        self.assertEqual(rows[-1]["subproject_allocations"][0]["name"], "auth")
+        self.assertEqual(payload["active_timers"][0]["subproject_allocations"][0]["name"], "ui")
 
     def test_commitments_come_with_progress_and_streak(self):
         Commitment.objects.create(

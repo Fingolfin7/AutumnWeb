@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Value
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
@@ -81,19 +82,8 @@ FILTER_MODELS = {
 
 
 def _commitment_queryset(user):
-    return (
-        Commitment.objects.filter(user=user)
-        .select_related("project", "subproject", "context", "tag")
-        .prefetch_related(
-            "include_projects",
-            "exclude_projects",
-            "include_subprojects",
-            "exclude_subprojects",
-            "include_contexts",
-            "exclude_contexts",
-            "include_tags",
-            "exclude_tags",
-        )
+    return Commitment.objects.filter(user=user).select_related(
+        "project", "subproject", "context", "tag"
     )
 
 
@@ -180,14 +170,18 @@ def _iso(value):
 
 
 def _filter_payload(commitment):
-    return {
-        api_field: list(
-            getattr(commitment, model_field)
-            .order_by("pk")
-            .values_list("pk", flat=True)
-        )
-        for api_field, (model_field, _) in FILTER_MODELS.items()
-    }
+    # Fetch all eight sets of IDs in one round trip. Loading model instances
+    # before reconciliation would also lose the prefetch on refresh_from_db().
+    result = {field: [] for field in FILTER_MODELS}
+    queries = [
+        getattr(commitment, relation).order_by().values_list("pk", Value(field))
+        for field, (relation, _) in FILTER_MODELS.items()
+    ]
+    for pk, field in queries[0].union(*queries[1:], all=True):
+        result[field].append(pk)
+    for ids in result.values():
+        ids.sort()
+    return result
 
 
 def _pending_payload(commitment, active_revision):
@@ -220,7 +214,7 @@ def _pending_payload(commitment, active_revision):
     }
 
 
-def _current_period_payload(commitment, revision):
+def _current_period_payload(commitment, revision, progress=None):
     zone = ZoneInfo(revision.timezone)
     now = timezone.now()
     with timezone.override(zone):
@@ -245,7 +239,8 @@ def _current_period_payload(commitment, revision):
     target = _unit_value(revision.commitment_type, revision.target_value)
     # percentage/status reuse the v1 progress semantics (five temporal
     # states) so client displays carry over unchanged.
-    progress = get_commitment_progress(commitment)
+    if progress is None:
+        progress = get_commitment_progress(commitment)
     return {
         "start": _iso(period_start),
         "end": _iso(period_end),
@@ -257,12 +252,12 @@ def _current_period_payload(commitment, revision):
     }
 
 
-def serialize_commitment(commitment, *, reconcile=True, include_streak=False):
+def serialize_commitment(commitment, *, reconcile=True, include_streak=False, progress=None):
     if reconcile:
         _prepare_for_read(commitment)
     revision = _active_revision(commitment)
     target = commitment.target_object
-    current_period = _current_period_payload(commitment, revision)
+    current_period = _current_period_payload(commitment, revision, progress)
     return {
         "id": commitment.pk,
         "version": commitment.version,
@@ -400,8 +395,11 @@ class CommitmentsView(V2APIView):
         query = CommitmentListQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         include_streak = query.validated_data.get("include") == "streak"
-        commitments = list(_commitment_queryset(request.user).order_by("pk"))
         applies_to = query.validated_data.get("applies_to")
+        queryset = _commitment_queryset(request.user).order_by("pk")
+        if applies_to is not None:
+            queryset = queryset.prefetch_related(*(relation for relation, _ in FILTER_MODELS.values()))
+        commitments = list(queryset)
         if applies_to is not None:
             kind, target_id = applies_to
             model = TARGET_MODELS[kind]

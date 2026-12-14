@@ -6,6 +6,7 @@ from django.urls import reverse
 from freezegun import freeze_time
 from rest_framework.test import APIClient
 
+from core.api_v2.commitments import _filter_payload
 from core.commitments import current_balance
 from core.models import (
     Commitment,
@@ -38,6 +39,20 @@ class V2CommitmentsTests(TestCase):
         )
         self.client = APIClient()
         self.client.force_authenticate(self.user)
+
+    def test_filter_ids_use_one_query_and_stay_in_the_right_lists(self):
+        commitment = Commitment.objects.create(
+            user=self.user, project=self.project, commitment_type="time", period="weekly", target=60
+        )
+        tag = Tag.objects.create(user=self.user, name="Reading")
+        commitment.include_projects.add(self.other_project, self.project)
+        commitment.exclude_tags.add(tag)
+        with self.assertNumQueries(1):
+            filters = _filter_payload(commitment)
+        self.assertEqual(filters["include_project_ids"], [self.project.pk, self.other_project.pk])
+        self.assertEqual(filters["exclude_tag_ids"], [tag.pk])
+        self.assertEqual(filters["include_tag_ids"], [])
+        self.assertEqual(len(filters), 8)
 
     def create_payload(self, project=None, **overrides):
         payload = {

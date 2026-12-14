@@ -8,7 +8,7 @@ from core.commitments import (
     get_commitment_progress,
     reconcile_commitment,
 )
-from core.models import Commitment, Projects, Sessions, TimerReminder
+from core.models import Commitment, Projects, Sessions, SubProjects
 from core.services.project_health import project_health
 from core.timeline import DEFAULT_RANGE, build_timeline
 from core.totals import session_minute_totals_since
@@ -80,7 +80,7 @@ def get_recent_dashboard_sessions(user):
     sessions = (
         Sessions.objects.filter(user=user, end_time__isnull=False)
         .select_related("project")
-        .prefetch_related("subprojects")
+        .defer("project__description")
         .order_by("-end_time", "-id")
     )
     return select_recent_dashboard_sessions(sessions.iterator(chunk_size=100))
@@ -130,37 +130,25 @@ def build_dashboard(user, *, context=None, now=None) -> dict:
         week_total=week_start,
     )
 
+    # Quick starts only need each subproject's identity and name.
+    subprojects = Prefetch("subprojects", queryset=SubProjects.objects.only("id", "name"))
     active_timers = (
         Sessions.objects.filter(user=user, end_time__isnull=True)
         .select_related("project")
-        .prefetch_related(
-            "subprojects",
-            Prefetch(
-                "reminders",
-                queryset=TimerReminder.objects.filter(active=True)
-                .only(
-                    "id",
-                    "session_id",
-                    "mode",
-                    "next_fire_at",
-                    "interval_seconds",
-                    "message",
-                    "last_fired_at",
-                )
-                .order_by("next_fire_at", "id"),
-                to_attr="active_reminders",
-            ),
-        )
+        .defer("project__description")
+        .prefetch_related(subprojects)
     )
     if context is not None:
         active_timers = filter_by_active_context(active_timers, context)
-    active_timers_count = active_timers.count()
-    active_timers = list(active_timers[:5])
+    visible_timers = list(active_timers[:6])
+    active_timers_count = active_timers.count() if len(visible_timers) > 5 else len(visible_timers)
+    active_timers = visible_timers[:5]
 
     quick_start_source = (
         Sessions.objects.filter(user=user, end_time__isnull=False)
         .select_related("project")
-        .prefetch_related("subprojects")
+        .only("project__name")
+        .prefetch_related(subprojects)
         .order_by("-end_time")[:QUICK_START_LOOKBACK]
     )
 

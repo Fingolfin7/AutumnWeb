@@ -63,6 +63,15 @@ class PassageSyncTests(SemanticSearchTestCase):
             SessionPassageEmbedding.objects.filter(session=session).order_by("position")
         )
 
+    def test_passage_scan_skips_short_notes_before_splitting(self):
+        short = self._session(self.garden, "á" * PASSAGE_CHARS)
+        long = self._session(self.garden, "á" * (PASSAGE_CHARS + 1))
+        sessions = Sessions.objects.filter(pk__in=[short.pk, long.pk])
+        with mock.patch.object(semantic_search, "split_passages", wraps=split_passages) as split:
+            sources = semantic_search.passage_sources(sessions)
+        split.assert_called_once_with(long.note)
+        self.assertEqual(list(sources), [long.pk])
+
     def test_only_long_notes_get_passages(self):
         self._sync()
         self.assertEqual(len(self._passages(self.long)), 2)

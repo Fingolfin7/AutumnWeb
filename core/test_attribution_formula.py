@@ -5,6 +5,7 @@ from django.test import TestCase
 
 from core.attribution import (
     hierarchy_child_credit,
+    report_attribution,
 )
 from core.models import Projects, Sessions, SessionSubproject, SubProjects
 
@@ -49,6 +50,21 @@ class AttributionFormulaTests(TestCase):
             allocation_bp=allocation_bp,
         )
 
+
+    def test_report_counts_split_sessions_once_and_keeps_unallocated_time(self):
+        split = self._session(0, 40)
+        self._link(split, self.sub_a, 2500)
+        self._link(split, self.sub_b, 5000)
+        plain = self._session(60, 10)
+        self._session(90, 30)
+        selected = Sessions.objects.filter(pk__in=[split.pk, plain.pk])
+        with self.assertNumQueries(1):
+            report = report_attribution(selected)[self.project.pk]
+        second = 1_000_000 * 10_000
+        self.assertEqual(report["total_numerator"], 50 * second)
+        self.assertEqual(report["residual_numerator"], 20 * second)
+        self.assertEqual(report["children"][self.sub_a.pk]["total_numerator"], 10 * second)
+        self.assertEqual(report["children"][self.sub_b.pk]["total_numerator"], 20 * second)
 
     def test_hierarchy_children_receive_link_credit_without_residual(self):
         session = self._session(0, 40)

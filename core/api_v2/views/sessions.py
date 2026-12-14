@@ -25,14 +25,15 @@ def _list_rows(request, rows, *, searching, include_note, include_note_html):
     if searching and (include_note or include_note_html):
         related = [session for session, match in rows if match == RELATED]
         passages = matching_passages(request.user, related, related_outcome(request).query_embedding)
-    out = []
-    for session, match in rows:
-        row = _serialize(session, include_note=include_note, include_note_html=include_note_html)
-        if searching:
+    out = _serialize(
+        [session for session, _ in rows], many=True,
+        include_note=include_note, include_note_html=include_note_html,
+    )
+    if searching:
+        for row, (session, match) in zip(out, rows):
             row["match"] = match
             if session.pk in passages:
                 row["match_passage"] = passages[session.pk]
-        out.append(row)
     return out
 
 class SessionsView(V2APIView):

@@ -28,7 +28,7 @@ class RerankTests(SimpleTestCase):
 
         client = OpenAI(api_key="fictional-test-key", max_retries=0,
                         http_client=httpx.Client(transport=httpx.MockTransport(handle)))
-        with patch("core.services.rerank.OpenAI", return_value=client):
+        with patch("core.services.rerank._decision_client", return_value=client):
             fn = decision_scores if strict else rerank
             result = fn("fictional search", candidates, api_key="fictional-test-key", **kwargs)
         return result, requests

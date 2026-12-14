@@ -186,9 +186,10 @@ class SessionResourceSerializer(serializers.Serializer):
     def get_subproject_allocations(self, session):
         # Sort in Python so a list-level prefetch_related is not defeated by
         # a fresh queryset (order_by would re-query per session).
-        links = sorted(
-            session.subproject_links.all(), key=lambda link: link.subproject_id
-        )
+        links = getattr(session, "prefetched_allocations", None)
+        if links is None:
+            links = session.subproject_links.all()
+        links = sorted(links, key=lambda link: link.subproject_id)
         return [
             {
                 "subproject_id": link.subproject_id,

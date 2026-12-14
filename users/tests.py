@@ -14,6 +14,20 @@ from PIL import Image
 from rest_framework.test import APIClient
 
 from users import codex_auth
+from users.auth_backends import EmailOrUsernameModelBackend
+
+
+class SessionUserTests(TestCase):
+    def test_timezone_is_loaded_with_the_session_user(self):
+        backend = EmailOrUsernameModelBackend()
+        user = User.objects.create_user(username="session-user")
+        expected = user.profile.timezone
+        with self.assertNumQueries(1):
+            self.assertEqual(backend.get_user(user.pk).profile.timezone, expected)
+        user.is_active = False
+        user.save()
+        self.assertIsNone(backend.get_user(user.pk))
+        self.assertIsNone(backend.get_user(-1))
 
 
 class CodexAuthTests(SimpleTestCase):

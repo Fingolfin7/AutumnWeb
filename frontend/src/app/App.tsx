@@ -1,7 +1,6 @@
 import { Suspense, lazy, useEffect, useState, type ComponentType } from "react";
 import { createBrowserRouter, Outlet, RouterProvider, useNavigation, type RouteObject } from "react-router";
-import { QueryClient, QueryClientProvider, useIsFetching, useIsMutating } from "@tanstack/react-query";
-import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { IsRestoringProvider, QueryClient, QueryClientProvider, useIsFetching, useIsMutating } from "@tanstack/react-query";
 import { ToastProvider } from "./toasts";
 import { ActiveContextProvider } from "./context";
 import { Shell } from "./Shell";
@@ -16,7 +15,7 @@ import { LiveTitle } from "./LiveTitle";
 import { CommandPalette } from "./CommandPalette";
 import { OfflineSync } from "./OfflineSync";
 import { UnsentStops } from "./UnsentStops";
-import { MAX_AGE, persistOptions } from "./persist";
+import { MAX_AGE, useSavedQueries } from "./persist";
 import { savedDataCache, useWarmSavedData } from "./savedData";
 
 export function makeQueryClient() {
@@ -106,17 +105,14 @@ export function App({ queryClient: provided }: { queryClient?: QueryClient }) {
   const [queryClient] = useState(() => provided ?? makeQueryClient());
   const [router] = useState(() => createBrowserRouter(buildRoutes()));
   /* Tests pass their own client and skip the device cache. */
-  const [persist] = useState(() => (provided ? null : persistOptions()));
-  const tree = (
-    <ToastProvider>
-      <RouterProvider router={router} />
-    </ToastProvider>
-  );
-  return persist ? (
-    <PersistQueryClientProvider client={queryClient} persistOptions={persist}>
-      {tree}
-    </PersistQueryClientProvider>
-  ) : (
-    <QueryClientProvider client={queryClient}>{tree}</QueryClientProvider>
+  const restoring = useSavedQueries(queryClient, !provided);
+  return (
+    <QueryClientProvider client={queryClient}>
+      <IsRestoringProvider value={restoring}>
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </IsRestoringProvider>
+    </QueryClientProvider>
   );
 }

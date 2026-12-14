@@ -7,8 +7,9 @@ their existing minutes/hours conversion.
 
 from __future__ import annotations
 
-from collections import defaultdict
 from datetime import timedelta, timezone as datetime_timezone
+from itertools import chain, groupby
+from operator import itemgetter
 
 from django.db.models import (
     BigIntegerField,
@@ -57,16 +58,6 @@ class _ElapsedMicroseconds(Func):
 
 def _elapsed_microseconds():
     return _ElapsedMicroseconds(F("end_time"), F("start_time"))
-
-
-def _duration_numerator(duration):
-    if duration is None:
-        return 0
-    microseconds = (
-        (duration.days * 86400 + duration.seconds) * 1000000
-        + duration.microseconds
-    )
-    return microseconds * BASIS_POINTS
 
 
 def duration_from_numerator(numerator):
@@ -259,48 +250,38 @@ def report_attribution(sessions_qs):
     """
 
     projects = {}
-    sessions = (
+    # A left join keeps unallocated sessions. Group the rows by session so
+    # its duration counts once even when several children share the time.
+    rows = (
         _reanchor(sessions_qs)
-        .select_related("project")
-        .prefetch_related("subproject_links__subproject")
+        .order_by("pk")
+        .values_list(
+            "pk", "project_id", "project__name", _elapsed_microseconds(),
+            "subproject_links__subproject_id", "subproject_links__subproject__name",
+            "subproject_links__allocation_bp",
+        )
     )
-    for session in sessions.iterator(chunk_size=500):
-        project = projects.setdefault(
-            session.project_id,
-            {
-                "id": session.project_id,
-                "name": session.project.name,
+    for _, links in groupby(rows.iterator(chunk_size=500), key=itemgetter(0)):
+        first = next(links)
+        _, project_id, name, elapsed, *_ = first
+        if project_id not in projects:
+            projects[project_id] = {
+                "id": project_id,
+                "name": name,
                 "total_numerator": 0,
-                "children": defaultdict(
-                    lambda: {"id": None, "name": None, "total_numerator": 0}
-                ),
+                "children": {},
                 "residual_numerator": 0,
-            },
-        )
-        duration_numerator = _duration_numerator(
-            session.end_time - session.start_time
-        )
-        project["total_numerator"] += duration_numerator
-
-        links = list(session.subproject_links.all())
-        allocation_total = sum(link.allocation_bp for link in links)
-        for link in links:
-            child = project["children"][link.subproject_id]
-            child["id"] = link.subproject_id
-            child["name"] = link.subproject.name
-            child["total_numerator"] += (
-                duration_numerator * link.allocation_bp // BASIS_POINTS
+            }
+        project = projects[project_id]
+        project["total_numerator"] += elapsed * BASIS_POINTS
+        remaining = BASIS_POINTS
+        for _, _, _, _, child_id, child_name, allocation in chain((first,), links):
+            if child_id is None:
+                continue
+            child = project["children"].setdefault(
+                child_id, {"id": child_id, "name": child_name, "total_numerator": 0}
             )
-
-        residual_bp = 0
-        if not links:
-            residual_bp = BASIS_POINTS
-        elif allocation_total < BASIS_POINTS:
-            residual_bp = BASIS_POINTS - allocation_total
-        project["residual_numerator"] += (
-            duration_numerator * residual_bp // BASIS_POINTS
-        )
-
-    for project in projects.values():
-        project["children"] = dict(project["children"])
+            child["total_numerator"] += elapsed * allocation
+            remaining -= allocation
+        project["residual_numerator"] += elapsed * max(0, remaining)
     return projects

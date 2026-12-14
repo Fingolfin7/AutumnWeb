@@ -58,7 +58,7 @@ export const contextsQuery = () =>
     staleTime: META_STALE,
   });
 
-export const useAllProjects = () => useQuery(allProjectsQuery());
+export const useAllProjects = (enabled = true) => useQuery({ ...allProjectsQuery(), enabled });
 export const useTags = () => useQuery(tagsQuery());
 export const useContexts = () => useQuery(contextsQuery());
 

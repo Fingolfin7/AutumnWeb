@@ -2,7 +2,9 @@ from datetime import datetime, timedelta, timezone as datetime_timezone
 from uuid import uuid4
 
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from freezegun import freeze_time
 from rest_framework.test import APIClient
@@ -63,6 +65,21 @@ class V2TimersSessionsTests(TestCase):
             note=note,
             is_active=False,
         )
+
+    def test_unchanged_timer_poll_skips_allocations_and_readings(self):
+        url = reverse("api_v2:timers")
+        response = self.client.post(url, {
+            "project_id": self.project.pk, "subproject_ids": [self.subproject_a.pk]
+        }, format="json")
+        self.assertEqual(response.status_code, 201)
+        initial = self.client.get(url, {"include": "reminders"})
+        self.assertEqual(initial.json()["timers"][0]["subproject_allocations"][0]["name"], "Alpha")
+        with CaptureQueriesContext(connection) as queries:
+            cached = self.client.get(url, {"include": "reminders"}, HTTP_IF_NONE_MATCH=initial["ETag"])
+        self.assertEqual(cached.status_code, 304)
+        sql = " ".join(query["sql"] for query in queries)
+        self.assertNotIn("core_sessions_subprojects", sql)
+        self.assertNotIn("core_projectreading", sql)
 
     @freeze_time("2026-07-16 12:00:00")
     def test_timer_start_restart_stop_and_active_delete_happy_paths(self):

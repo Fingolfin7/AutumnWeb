@@ -5,9 +5,6 @@ import logging
 import math
 from statistics import median
 
-import httpx
-from openai import OpenAI
-
 from core.services.recommendation_usage import capture_usage, provider_attempt
 
 logger = logging.getLogger(__name__)
@@ -47,6 +44,12 @@ def build_request(query, candidates, *, limit=LIMIT):
     }
 
 
+def _decision_client(**kwargs):
+    from openai import OpenAI
+
+    return OpenAI(**kwargs)
+
+
 def decision_scores(query, candidates, *, api_key, timeout=8) -> dict[int, float | None]:
     """Score every candidate, raising on provider failure or malformed answers.
 
@@ -58,7 +61,9 @@ def decision_scores(query, candidates, *, api_key, timeout=8) -> dict[int, float
         raise ValueError("too many candidates")
     if not candidates:
         return {}
-    with OpenAI(api_key=api_key, timeout=timeout, max_retries=0) as client:
+    import httpx
+
+    with _decision_client(api_key=api_key, timeout=timeout, max_retries=0) as client:
         response = client.post("/decisions", body=body, cast_to=httpx.Response)
         payload = response.json()
     tokens = payload["usage"]["input_tokens"]

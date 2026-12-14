@@ -57,7 +57,7 @@ from core.api_v2.serializers import (
     TimerStopRequestSerializer,
 )
 from core.commitments import mutation_affects_ledger
-from core.models import Commitment, Context, ProjectReading, Projects, Sessions, SubProjects, Tag
+from core.models import Commitment, Context, ProjectReading, Projects, Sessions, SessionSubproject, SubProjects, Tag
 from core.search import DIRECT, RELATED, SESSION_ORDER, search_projects, with_extra
 from core.services.embedding_sync import request_sync_on_commit
 from core.services.semantic_search import (
@@ -102,16 +102,31 @@ IF_MATCH_PARAMETER = OpenApiParameter(
 )
 
 
+def _session_prefetches():
+    # Only the name is rendered. Avoid a queryset and a full subproject
+    # (including its description) for every allocation in a list.
+    return (
+        Prefetch(
+            "subproject_links",
+            queryset=SessionSubproject.objects.select_related("subproject").only(
+                "session_id", "allocation_bp", "subproject__name"
+            ),
+            to_attr="prefetched_allocations",
+        ),
+        Prefetch(
+            "readings",
+            queryset=ProjectReading.objects.only("session_id", "value").order_by("recorded_at", "id"),
+            to_attr="prefetched_readings",
+        ),
+    )
+
+
 def _session_queryset(user):
-    # subproject_links prefetch keeps list serialization at O(1) queries
-    # (the serializer walks each session's allocations).
     return (
         Sessions.objects.filter(user=user)
         .select_related("project")
-        .prefetch_related(
-            "subproject_links__subproject",
-            Prefetch("readings", queryset=ProjectReading.objects.order_by("recorded_at", "id"), to_attr="prefetched_readings"),
-        )
+        .defer("project__description")
+        .prefetch_related(*_session_prefetches())
     )
 
 
@@ -152,10 +167,11 @@ def _get_session(user, session_id):
 
 
 def _serialize(
-    session, *, include_note=True, include_note_html=False, include_reminders=False
+    session, *, include_note=True, include_note_html=False, include_reminders=False, many=False
 ):
     return SessionResourceSerializer(
         session,
+        many=many,
         context={
             "include_note": include_note,
             "include_note_html": include_note_html,

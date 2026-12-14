@@ -24,7 +24,7 @@ import re
 from django.conf import settings
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.db.models.functions import Substr
+from django.db.models.functions import Length, Substr
 
 from core.models import (
     ProjectEmbedding,
@@ -223,6 +223,9 @@ def passage_digest(project_name, subproject_names, note):
 
 def passage_sources(sessions):
     """Map session id -> (digest, [passage texts]) for those with long notes."""
+    # The whole-session pass already read short notes. Don't transfer those
+    # notes or their subproject names a second time on each background sync.
+    sessions = sessions.alias(note_length=Length("note")).filter(note_length__gt=PASSAGE_CHARS)
     found = {}
     for pk, (project_name, names, note) in session_sources(
         sessions, note_chars=MAX_PASSAGE_NOTE_CHARS

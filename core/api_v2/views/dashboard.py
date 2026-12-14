@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from django.db.models import prefetch_related_objects
+
 from .base import *
 
 from core.api_v2.commitments import serialize_commitment
@@ -82,20 +84,16 @@ def _quick_start_payload(session):
 
 
 def _dashboard_payload(data):
+    prefetch_related_objects(
+        [*data["recent_sessions"], *data["active_timers"]], *_session_prefetches()
+    )
     recent_days = []
     for date_label, group in data["grouped_sessions"].items():
         recent_days.append(
             {
                 "date": datetime.strptime(date_label, "%m-%d-%Y").date(),
                 "total_minutes": round(group["total_duration"], 2),
-                "sessions": [
-                    _serialize(
-                        session,
-                        include_note=True,
-                        include_note_html=True,
-                    )
-                    for session in group["sessions"]
-                ],
+                "sessions": _serialize(group["sessions"], many=True, include_note_html=True),
             }
         )
     return {
@@ -103,7 +101,7 @@ def _dashboard_payload(data):
         "week_total": round(data["week_total"], 2),
         "active_timers_count": data["active_timers_count"],
         "daily_streak": data["daily_streak"],
-        "active_timers": [_serialize(timer) for timer in data["active_timers"]],
+        "active_timers": _serialize(data["active_timers"], many=True),
         "quick_starts": [
             _quick_start_payload(session) for session in data["quick_starts"]
         ],
@@ -111,7 +109,7 @@ def _dashboard_payload(data):
         "commitments": [
             {
                 "commitment": serialize_commitment(
-                    item["commitment"], reconcile=False
+                    item["commitment"], reconcile=False, progress=item["progress"]
                 ),
                 "progress": item["progress"],
                 "streak": item["streak"],
