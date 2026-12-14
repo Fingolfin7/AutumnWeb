@@ -7,6 +7,7 @@ from core.api_v2.views import (
     MeView,
     PreferencesView,
     ProjectDetailView,
+    ProjectMergePreviewView,
     ProjectMergeView,
     ProjectRelatedSummaryView,
     ProjectsView,
@@ -17,6 +18,7 @@ from core.api_v2.views import (
     SessionDetailView,
     SessionRelatedSummaryView,
     SessionBestMatchOrderView,
+    SessionSplitView,
     SessionsView,
     TimerDetailView,
     TimerReminderDetailView,
@@ -278,6 +280,11 @@ urlpatterns = [
         SessionDetailView.as_view(),
         name="session-detail",
     ),
+    path(
+        "sessions/<int:session_id>/split/",
+        SessionSplitView.as_view(),
+        name="session-split",
+    ),
     path("projects/", ProjectsView.as_view(), name="projects"),
     path(
         "projects/related-summary/",
@@ -285,6 +292,11 @@ urlpatterns = [
         name="projects-related-summary",
     ),
     path("projects/merge/", ProjectMergeView.as_view(), name="project-merge"),
+    path(
+        "projects/merge/preview/",
+        ProjectMergePreviewView.as_view(),
+        name="project-merge-preview",
+    ),
     path(
         "projects/<int:project_id>",
         ProjectDetailView.as_view(),

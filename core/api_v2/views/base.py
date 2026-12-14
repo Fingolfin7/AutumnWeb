@@ -135,8 +135,9 @@ def _set_session_reading(session, value):
 
 
 def _add_session_reading(session, value):
-    """Log the reading against the session, dated at its end."""
-    if value is not None:
+    """Log the reading against the session, dated at its end. A re-recorded
+    session that already took its reading back doesn't get it twice."""
+    if value is not None and not ProjectReading.objects.filter(session=session, value=value).exists():
         ProjectReading.objects.create(
             project=session.project, session=session, value=value, recorded_at=session.end_time
         )

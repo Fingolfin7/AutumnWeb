@@ -16,6 +16,7 @@ import type { Project, SessionPatch } from "@/api/types";
 import { sameAllocations, type AllocationItem, type AllocationWrite } from "@/lib/allocation";
 import { toDateTimeLocal } from "@/lib/format";
 import { parseSessionParam, useSession, useUpdateSession, type SessionRow } from "./api";
+import { SplitSession } from "./SplitSession";
 
 /* /update_session/<id or uuid>/ (update_session.html). Three slabs' worth of
    fields in two: what it was (project), when it ran, the note, then how the
@@ -363,6 +364,7 @@ function SessionForm({ session }: { session: SessionRow }) {
           </button>
         </div>
       </form>
+      <SplitSession key={`${baseline.id}-${baseline.version}`} session={baseline} projects={projects.data ?? []} onSplit={reset} />
     </>
   );
 }

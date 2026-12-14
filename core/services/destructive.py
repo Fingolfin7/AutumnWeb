@@ -2,6 +2,7 @@
 
 from django.db import transaction
 from django.db.models import Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 
 from core.models import (
@@ -36,17 +37,140 @@ def _mark_commitments_dirty(user):
     Commitment.objects.filter(user=user).update(needs_recompute=True)
 
 
+_KEEP = object()
+
+
+class MergeChoiceRequired(DestructiveOperationError):
+    """Two projects disagree on something only the user can settle."""
+
+    def __init__(self, field, message):
+        self.field = field
+        super().__init__(message)
+
+
+PLAN_FIELDS = ("due_date", "estimate_minutes", "metric_start", "metric_target")
+METRIC_FIELDS = ("metric_name", "metric_unit", "metric_kind", "metric_start", "metric_target")
+
+
+def _metric_signature(project, reading_count):
+    """What a project's readings measure, or None with no metric and no readings."""
+    if not project.metric_name and not reading_count:
+        return None
+    return (
+        project.metric_name.strip().casefold(),
+        project.metric_unit.strip().casefold(),
+        project.metric_kind,
+    )
+
+
+def _describe_metric(project):
+    if not project.metric_name:
+        return f"'{project.name}' has readings but no metric"
+    unit = f" {project.metric_unit}" if project.metric_unit else ""
+    return f"'{project.name}' tracks {project.metric_name}{unit} ({project.metric_kind})"
+
+
+def _unique_name(name, taken, suffix):
+    if name not in taken:
+        return name
+    candidate = f"{name} ({suffix})"
+    counter = 1
+    while candidate in taken:
+        candidate = f"{name} ({suffix}) {counter}"
+        counter += 1
+    return candidate
+
+
+def project_merge_preview(project1, project2):
+    """Everything a merge of the two would do, and what blocks or needs a choice.
+
+    Shared by the preview endpoint and the merge itself, so what is shown is
+    what happens.
+    """
+    readings = {
+        project.pk: project.readings.count() for project in (project1, project2)
+    }
+    blockers = []
+    for project in (project1, project2):
+        if Commitment.objects.filter(project=project).exists():
+            blockers.append(
+                f"A commitment targets project '{project.name}'. "
+                "Re-point or delete that commitment first."
+            )
+    signatures = [_metric_signature(p, readings[p.pk]) for p in (project1, project2)]
+    if all(signatures) and signatures[0] != signatures[1]:
+        blockers.append(
+            f"{_describe_metric(project1)} and {_describe_metric(project2)}. "
+            "Their readings can't be added together. Make both track the same "
+            "number, or remove one project's metric and readings, then merge."
+        )
+
+    plan_conflicts = [
+        field
+        for field in PLAN_FIELDS
+        if getattr(project1, field) is not None
+        and getattr(project2, field) is not None
+        and getattr(project1, field) != getattr(project2, field)
+    ]
+    taken = set()
+    renamed = []
+    for project in (project1, project2):
+        for subproject in project.subprojects.order_by("name", "id"):
+            new_name = _unique_name(subproject.name, taken, project.name)
+            taken.add(new_name)
+            if new_name != subproject.name:
+                renamed.append(
+                    {"project": project.name, "name": subproject.name, "new_name": new_name}
+                )
+    tags = sorted(
+        {tag.name for project in (project1, project2) for tag in project.tags.all()},
+        key=str.casefold,
+    )
+    return {
+        "session_count": Sessions.objects.filter(
+            project__in=(project1, project2)
+        ).count(),
+        "reading_count": sum(readings.values()),
+        "subproject_count": len(taken),
+        "renamed_subprojects": renamed,
+        "tags": tags,
+        "context_conflict": project1.context_id != project2.context_id,
+        "plan_conflicts": plan_conflicts,
+        "blockers": blockers,
+    }
+
+
 class DestructiveMutationService:
     """The single atomic write path for destructive project mutations."""
 
     @staticmethod
     @transaction.atomic
-    def merge_projects(*, user, project1_name, project2_name, new_project_name):
+    def merge_projects(
+        *, user, project1_name, project2_name, new_project_name,
+        context=_KEEP, plan_source_id=None,
+    ):
+        """Merge two projects into a new one.
+
+        ``context`` (a Context of the user's, or None) settles projects in
+        different contexts. ``plan_source_id`` names the source whose due date,
+        estimate and metric start/target win where both set different ones.
+        Without them a disagreement raises MergeChoiceRequired. Metrics whose
+        readings measure different things are refused outright.
+        """
         if project1_name == project2_name:
             raise DestructiveOperationError("Cannot merge a project with itself")
 
-        project1 = get_object_or_404(Projects, name=project1_name, user=user)
-        project2 = get_object_or_404(Projects, name=project2_name, user=user)
+        # Lock both sources in id order, so two merges of the same pair
+        # can't deadlock on PostgreSQL.
+        locked = {
+            p.name: p
+            for p in Projects.objects.select_for_update()
+            .filter(user=user, name__in=(project1_name, project2_name))
+            .order_by("pk")
+        }
+        if project1_name not in locked or project2_name not in locked:
+            raise Http404("No Projects matches the given query.")
+        project1, project2 = locked[project1_name], locked[project2_name]
         _ensure_unprotected(kind="project", target=project1)
         _ensure_unprotected(kind="project", target=project2)
 
@@ -54,6 +178,55 @@ class DestructiveMutationService:
             raise DestructiveOperationError(
                 f'Project with name "{new_project_name}" already exists'
             )
+
+        preview = project_merge_preview(project1, project2)
+        if preview["blockers"]:
+            raise DestructiveOperationError(" ".join(preview["blockers"]))
+        if context is _KEEP:
+            if preview["context_conflict"]:
+                names = [
+                    p.context.name if p.context_id else "no context"
+                    for p in (project1, project2)
+                ]
+                raise MergeChoiceRequired(
+                    "context_id",
+                    f"The projects are in different contexts ({names[0]} and "
+                    f"{names[1]}). Choose the merged project's context.",
+                )
+            context = project1.context
+        if preview["plan_conflicts"]:
+            if plan_source_id not in (project1.pk, project2.pk):
+                raise MergeChoiceRequired(
+                    "plan_source_id",
+                    "The projects have different plans ("
+                    + ", ".join(f.replace("_", " ") for f in preview["plan_conflicts"])
+                    + "). Choose whose plan to keep.",
+                )
+        preferred, other = (
+            (project2, project1) if plan_source_id == project2.pk else (project1, project2)
+        )
+        metric_owner = preferred if preferred.metric_name else other
+        plan = {
+            field: getattr(preferred, field)
+            if getattr(preferred, field) is not None
+            else getattr(other, field)
+            for field in ("due_date", "estimate_minutes")
+        }
+        plan.update(
+            {
+                field: getattr(metric_owner, field)
+                for field in ("metric_name", "metric_unit", "metric_kind")
+            }
+        )
+        if metric_owner.metric_name:
+            for field in ("metric_start", "metric_target"):
+                values = [
+                    getattr(p, field)
+                    for p in (preferred, other)
+                    if p.metric_name and getattr(p, field) is not None
+                ]
+                plan[field] = values[0] if values else None
+        tags = list(project1.tags.all()) + list(project2.tags.all())
 
         merged_description = (
             f"Merged from '{project1.name}' and '{project2.name}'\n\n"
@@ -75,11 +248,14 @@ class DestructiveMutationService:
             last_updated=max(project1.last_updated, project2.last_updated),
             status="active",
             description=merged_description,
-            due_date=project1.due_date or project2.due_date,
-            estimate_minutes=project1.estimate_minutes or project2.estimate_minutes,
-            **{field: getattr(project1 if project1.metric_name else project2, field) for field in
-               ('metric_name', 'metric_unit', 'metric_kind', 'metric_start', 'metric_target')},
+            context=context,
+            **plan,
         )
+        if context is None:
+            # save() files a project without one under General; keep the choice.
+            Projects.objects.filter(pk=merged_project.pk).update(context=None)
+            merged_project.context = None
+        merged_project.tags.set({tag.pk: tag for tag in tags}.values())
 
         project1.readings.update(project=merged_project)
         project2.readings.update(project=merged_project)

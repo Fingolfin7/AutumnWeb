@@ -231,7 +231,8 @@ export function pendingSessions(ops: QueuedOp[]): SessionRow[] {
 }
 
 /* Delete with undo: the toast's Undo re-records the same session (same uuid,
-   instants, note and allocations) through the track endpoint. */
+   instants, note and allocations) through the track endpoint. Its reading is
+   not resent: the server kept it on the project and relinks it by uuid. */
 export function useDeleteSession() {
   const client = useQueryClient();
   const invalidate = useInvalidate();
@@ -251,7 +252,7 @@ export function useDeleteSession() {
       }),
     onSuccess: () => toast.success("Session restored."),
     onError: (error) => toast.error(`Couldn't restore the session: ${errorMessage(error)}`),
-    onSettled: () => invalidate("sessions"),
+    onSettled: () => invalidate("sessions", "projects"),
   });
 
   return useMutation({
@@ -336,6 +337,36 @@ function writeSessionCache(client: ReturnType<typeof useQueryClient>, session: S
       ? { ...data, pages: data.pages.map((page) => ({ ...page, sessions: page.sessions.map((row) => (row.id === session.id ? { ...row, ...session, note_html: session.note_html ?? undefined } : row)) })) }
       : data,
   );
+}
+
+export interface SplitInput {
+  session: SessionRow;
+  /** ISO instant strictly inside the session. */
+  at: string;
+  note_to: "first" | "second" | "both";
+  firstProjectId?: number;
+  secondProjectId?: number;
+}
+
+/* Split a finished session in two at `at` (POST .../split/, If-Match). A half
+   moved to another project starts with no subprojects. */
+export function useSplitSession() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ session, at, note_to, firstProjectId, secondProjectId }: SplitInput) =>
+      unwrap(
+        api.POST("/api/v2/sessions/{session_id}/split/", {
+          params: { path: { session_id: session.id }, header: { "If-Match": session.version } },
+          body: {
+            at,
+            note_to,
+            ...(firstProjectId && firstProjectId !== session.project.id ? { first: { project_id: firstProjectId } } : {}),
+            ...(secondProjectId && secondProjectId !== session.project.id ? { second: { project_id: secondProjectId } } : {}),
+          },
+        }),
+      ),
+    onSuccess: () => invalidate("sessions", "projects"),
+  });
 }
 
 /* PATCH with the version the form was opened on (If-Match): the server

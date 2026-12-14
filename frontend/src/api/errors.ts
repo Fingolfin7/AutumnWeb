@@ -19,6 +19,8 @@ export class ApiError extends Error {
     if (!details || typeof details !== "object") return [];
     const lines: string[] = [];
     for (const [field, value] of Object.entries(details as Record<string, unknown>)) {
+      /* Conflicts carry records (current, unsaved) in details, not messages. */
+      if (!Array.isArray(value) && typeof value !== "string") continue;
       const text = Array.isArray(value) ? value.join(" ") : String(value);
       lines.push(field === "non_field_errors" ? text : `${field}: ${text}`);
     }

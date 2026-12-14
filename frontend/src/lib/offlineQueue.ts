@@ -1,6 +1,7 @@
 import { bootstrap } from "@/bootstrap";
 import { errorMessage, toApiError } from "@/api/errors";
 import { csrfToken } from "@/lib/csrf";
+import { alreadyStoppedUnsaved, keepUnsentStop } from "@/lib/unsentStops";
 
 /* What you do while Autumn can't be reached (no signal at the gym, the server
    waking from sleep) is kept here and replayed in order once it answers:
@@ -8,8 +9,10 @@ import { csrfToken } from "@/lib/csrf";
    carries its own instants, so the record is what you tapped, not when it
    synced, and each is safe to send twice: starts and sessions carry a client
    uuid the server deduplicates on, a create whose name already exists takes
-   the existing record, and a stop of an already-stopped timer is answered
-   404/409 and simply dropped.
+   the existing record, and a repeated stop is answered 200. A stop of a timer
+   stopped or deleted elsewhere (409/404) leaves the queue, but a note or
+   reading it carried that the server didn't save is kept for the user to
+   recover (lib/unsentStops), as is one from any stop the server refuses.
 
    An op can use what an earlier op creates before the server has it. A
    queued project or subproject gets a temporary negative id (a start has its
@@ -39,6 +42,8 @@ export interface QueuedStop {
   subproject_allocations?: { subproject_id: number; allocation_bp: number }[];
   /** A reading of the project's tracked number, logged with the stop. */
   reading?: number;
+  /** For messages about it (absent on stops queued before it was added). */
+  display?: { projectName: string };
 }
 
 export interface QueuedProject {
@@ -85,6 +90,9 @@ interface QueueState {
 export interface FlushReport {
   synced: number;
   dropped: { op: QueuedOp; status: number; message: string }[];
+  /** Stops whose note or reading the server didn't save, kept on this
+      device for the user to recover (lib/unsentStops). */
+  kept: number;
   /** Still waiting: the server couldn't be reached. */
   remaining: number;
 }
@@ -390,8 +398,10 @@ async function request(url: string, body?: unknown): Promise<Answer> {
 /* The server's reason, with its field details, as the forms show it. */
 const messageOf = (answer: Answer) => errorMessage(toApiError(answer.status, answer.data));
 
-const isNameTaken = (answer: Answer) =>
-  answer.status === 409 && (answer.data as { error?: { code?: string } } | undefined)?.error?.code === "conflict";
+const errorCode = (answer: Answer) => (answer.data as { error?: { code?: string } } | undefined)?.error?.code;
+const errorDetails = (answer: Answer) => (answer.data as { error?: { details?: unknown } } | undefined)?.error?.details;
+
+const isNameTaken = (answer: Answer) => answer.status === 409 && errorCode(answer) === "conflict";
 
 /* The server said a create's name is taken (unique per account; a
    subproject's per project): the record with that exact name is the result.
@@ -462,7 +472,20 @@ export function isFlushing(): boolean {
 export function flushQueue(): Promise<FlushReport> {
   if (!flushing) {
     const run = async (): Promise<FlushReport> => {
-      const report: FlushReport = { synced: 0, dropped: [], remaining: 0 };
+      const report: FlushReport = { synced: 0, dropped: [], kept: 0, remaining: 0 };
+      /* A stop the server answered without saving what it carried. */
+      const keepStop = (stop: QueuedOp, sessionId: number | null, answer: Answer | null, reason: string) => {
+        if (stop.kind !== "stop") return;
+        const unsaved = answer ? alreadyStoppedUnsaved(errorCode(answer), errorDetails(answer)) : null;
+        const kept = keepUnsentStop({
+          sessionId,
+          project: stop.display?.projectName ?? "a timer",
+          note: unsaved ? unsaved.note : (stop.note ?? undefined),
+          reading: unsaved ? unsaved.reading : stop.reading,
+          reason,
+        });
+        if (kept) report.kept += 1;
+      };
       /* Once per page load, forget ids nothing queued uses. Until then they
          serve screens still showing a temporary id or a pending timer. */
       if (!pruned) {
@@ -497,15 +520,24 @@ export function flushQueue(): Promise<FlushReport> {
           const id = (answer.data as { id?: number } | undefined)?.id;
           if (ref && id) synced[ref] = id;
           for (const listener of syncedListeners) listener(sent, answer.data);
-        } else if (answer && !(op.kind === "stop" && (answer.status === 404 || answer.status === 409))) {
+        } else if (answer && op.kind === "stop" && (answer.status === 404 || answer.status === 409)) {
+          /* Already stopped, or deleted, elsewhere. A plain repeat is answered
+             200, so a 409 here means the note or reading wasn't saved. */
+          const target = sent.kind === "stop" ? sent.target : op.target;
+          const id = "id" in target ? target.id : s.synced[target.uuid];
+          keepStop(op, answer.status === 404 ? null : (id ?? null), answer, messageOf(answer));
+        } else if (answer) {
           report.dropped.push({ op, status: answer.status, message: messageOf(answer) });
+          if (op.kind === "stop") {
+            const target = sent.kind === "stop" ? sent.target : op.target;
+            keepStop(op, "id" in target ? target.id : (s.synced[target.uuid] ?? null), null, messageOf(answer));
+          }
           const gone = withDependents(after.ops, op).filter((o) => o.key !== op.key);
           for (const dependent of gone) {
-            /* A stop goes with its start, which is already reported, unless
-               it carries a note the user would otherwise lose. */
-            if (dependent.kind !== "stop" || dependent.note) {
-              report.dropped.push({ op: dependent, status: 0, message: `it used the ${describeOp(op)}, which couldn't sync.` });
-            }
+            /* A stop goes with its start, which is already reported; what it
+               carried is kept for the user to recover. */
+            if (dependent.kind === "stop") keepStop(dependent, null, null, `its ${describeOp(op)} couldn't sync.`);
+            else report.dropped.push({ op: dependent, status: 0, message: `it used the ${describeOp(op)}, which couldn't sync.` });
           }
           const keys = new Set(gone.map((o) => o.key));
           ops = ops.filter((o) => !keys.has(o.key));

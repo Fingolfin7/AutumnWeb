@@ -1,4 +1,4 @@
-import { deadline, emptyPlan, metricProgress, planErrors, planPatch, planValues } from "./plan";
+import { deadline, emptyPlan, metricProgress, planErrors, planPatch, planValues, targetGap } from "./plan";
 
 describe("project plan", () => {
   it("sends only what changed, in API units, and clears with null", () => {
@@ -16,6 +16,14 @@ describe("project plan", () => {
     expect(metricProgress("latest", 80, 90, 70)).toBe(0.5); // losing weight counts
     expect(metricProgress("total", 12_000, 59, 50_000)).toBe(0.24); // totals fill from zero
     expect(metricProgress("latest", 63, 59, null)).toBeNull();
+  });
+
+  it("words overshoot as past the target, counting down for targets below the start", () => {
+    expect(targetGap("total", 1300, null, 1200, "pages").label).toBe("100 pages past the target 1200 pages");
+    expect(targetGap("total", 900, null, 1200, "pages").label).toBe("300 pages to go · target 1200 pages");
+    expect(targetGap("latest", 72, 80, 70, "kg").label).toBe("2 kg to go · target 70 kg");
+    expect(targetGap("latest", 68, 80, 70, "kg")).toEqual({ label: "2 kg past the target 70 kg", reached: true });
+    expect(targetGap("latest", 70, 80, 70, "kg").label).toBe("target reached");
   });
 
   it("words the deadline relative to today", () => {

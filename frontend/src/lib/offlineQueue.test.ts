@@ -11,6 +11,7 @@ import {
   resetQueueForTests,
   type QueuedStart,
 } from "./offlineQueue";
+import { resetUnsentStopsForTests, unsentStops } from "./unsentStops";
 
 type Call = { url: string; body: Record<string, unknown> };
 
@@ -40,6 +41,7 @@ const start = (uuid: string, projectName = "Gym") =>
 beforeEach(() => {
   window.localStorage.clear();
   resetQueueForTests();
+  resetUnsentStopsForTests();
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
@@ -82,6 +84,23 @@ describe("offline queue", () => {
     const report = await flushQueue();
     expect(report.dropped).toEqual([]);
     expect(queuedOps()).toEqual([]);
+  });
+
+  it("keeps the note and reading a late or refused stop couldn't save", async () => {
+    enqueue({ kind: "stop", target: { id: 9 }, end: "2026-10-14T08:00:00+02:00", note: "Hill repeats", reading: 5.2, display: { projectName: "Run" } });
+    server(() => ({
+      status: 409,
+      body: { error: { code: "already_stopped", message: "Already stopped.", details: { unsaved: { note: "Hill repeats", reading: 5.2 } } } },
+    }));
+    expect(await flushQueue()).toMatchObject({ kept: 1, dropped: [] });
+    expect(unsentStops()).toEqual([expect.objectContaining({ sessionId: 9, project: "Run", note: "Hill repeats", reading: 5.2 })]);
+
+    // A stop whose start the server refused keeps what it carried, with no session to add it to.
+    start("u-2");
+    enqueue({ kind: "stop", target: { uuid: "u-2" }, end: "2026-10-14T08:00:00+02:00", note: "Bench" });
+    server(() => ({ status: 400, body: { error: { code: "invalid", message: "Project is archived." } } }));
+    expect((await flushQueue()).kept).toBe(1);
+    expect(unsentStops()[1]).toMatchObject({ sessionId: null, note: "Bench" });
   });
 
   it("survives a reload", () => {
@@ -316,10 +335,10 @@ describe("ops that use what earlier ops create", () => {
       "project Bouldering: Unknown context.",
       "subproject Overhang of Bouldering: it used the project Bouldering, which couldn't sync.",
       "timer on Bouldering: it used the project Bouldering, which couldn't sync.",
-      /* Its stop carries a note, so it is named too and the note can be copied. */
-      "timer stop: it used the project Bouldering, which couldn't sync.",
       "logged session on Bouldering: it used the project Bouldering, which couldn't sync.",
     ]);
+    /* Its stop carries a note, kept on the device for the user to recover. */
+    expect(report.kept).toBe(1);
     expect(calls.map((c) => c.url)).toEqual(["/api/v2/projects/", "/api/v2/timers/"]);
     expect(report).toMatchObject({ synced: 1, remaining: 0 });
   });

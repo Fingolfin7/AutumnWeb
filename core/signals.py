@@ -19,6 +19,7 @@ from core.models import (
     NotificationDelivery,
     NotificationEvent,
     NotificationPreference,
+    ProjectReading,
     Projects,
     ScheduledReminder,
     Sessions,
@@ -100,6 +101,16 @@ def cancel_scheduled_reminder_events_before_delete(sender, instance, **kwargs):
 @receiver(pre_delete, sender=Commitment)
 def cancel_commitment_events_before_delete(sender, instance, **kwargs):
     _cancel_pending_source_events(commitment_id=instance.pk)
+
+
+@receiver(pre_delete, sender=Sessions)
+def remember_reading_sessions_before_delete(sender, instance, **kwargs):
+    """A deleted session's readings stay on the project (SET_NULL); remember
+    which session they came with, so re-recording it relinks them."""
+    if instance.uuid:
+        ProjectReading.objects.filter(session_id=instance.pk).update(
+            detached_session_uuid=instance.uuid
+        )
 
 
 # Search vectors: any edit that can change a record's embedded text queues a

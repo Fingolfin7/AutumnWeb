@@ -2034,6 +2034,31 @@ paths:
                 $ref: '#/components/schemas/ProjectResource'
           description: ''
       x-autumn-mcp: include
+  /api/v2/projects/merge/preview/:
+    get:
+      operationId: projects_merge_preview
+      parameters:
+      - in: query
+        name: source_ids
+        schema:
+          type: string
+          minLength: 1
+        description: Two comma-separated project IDs.
+        required: true
+      tags:
+      - projects
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMergePreview'
+          description: ''
+      x-autumn-mcp: exclude
   /api/v2/projects/related-summary/:
     get:
       operationId: projects_related_summary_retrieve
@@ -3092,6 +3117,46 @@ paths:
         '204':
           description: Session deleted.
       x-autumn-mcp: include
+  /api/v2/sessions/{session_id}/split/:
+    post:
+      operationId: sessions_split
+      parameters:
+      - in: header
+        name: If-Match
+        schema:
+          type: integer
+        description: Optional current integer session version.
+      - in: path
+        name: session_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - sessions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionSplitRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SessionSplitRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SessionSplitRequest'
+        required: true
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionSplitResponse'
+          description: ''
+      x-autumn-mcp: exclude
   /api/v2/sessions/best-match-order/:
     get:
       operationId: sessions_best_match_order_retrieve
@@ -5084,6 +5149,13 @@ components:
     DashboardResponse:
       type: object
       properties:
+        project_health:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectHealth'
+          description: Active projects (in the requested context) that are overdue
+            or due within 14 days, past their time budget, or whose metric's recent
+            pace won't reach its target by the due date. Most urgent first.
         today_total:
           type: number
           format: double
@@ -5117,6 +5189,7 @@ components:
       - active_timers_count
       - commitments
       - daily_streak
+      - project_health
       - quick_starts
       - recent_sessions
       - timeline
@@ -5770,6 +5843,14 @@ components:
           type: integer
         total:
           type: integer
+    KindE70Enum:
+      enum:
+      - total
+      - latest
+      type: string
+      description: |-
+        * `total` - total
+        * `latest` - latest
     LunaEffortEnum:
       enum:
       - low
@@ -5883,6 +5964,16 @@ components:
       required:
       - id
       - name
+    NoteToEnum:
+      enum:
+      - first
+      - second
+      - both
+      type: string
+      description: |-
+        * `first` - first
+        * `second` - second
+        * `both` - both
     NotificationPreference:
       type: object
       properties:
@@ -6295,6 +6386,18 @@ components:
         * `monthly` - monthly
         * `quarterly` - quarterly
         * `yearly` - yearly
+    PlanConflictsEnum:
+      enum:
+      - due_date
+      - estimate_minutes
+      - metric_start
+      - metric_target
+      type: string
+      description: |-
+        * `due_date` - due_date
+        * `estimate_minutes` - estimate_minutes
+        * `metric_start` - metric_start
+        * `metric_target` - metric_target
     PreferenceContext:
       type: object
       properties:
@@ -6512,6 +6615,30 @@ components:
       - subprojects
       - tags
       - total_minutes
+    ProjectHealth:
+      type: object
+      properties:
+        project:
+          $ref: '#/components/schemas/NamedResource'
+        context:
+          type: string
+          nullable: true
+        due_date:
+          type: string
+          format: date
+          nullable: true
+        severity:
+          $ref: '#/components/schemas/SeverityEnum'
+        reasons:
+          type: array
+          items:
+            type: string
+      required:
+      - context
+      - due_date
+      - project
+      - reasons
+      - severity
     ProjectListItem:
       type: object
       properties:
@@ -6607,6 +6734,43 @@ components:
       - count
       - projects
       - total
+    ProjectMergePreview:
+      type: object
+      properties:
+        session_count:
+          type: integer
+        reading_count:
+          type: integer
+        subproject_count:
+          type: integer
+        renamed_subprojects:
+          type: array
+          items:
+            $ref: '#/components/schemas/RenamedSubproject'
+        tags:
+          type: array
+          items:
+            type: string
+        context_conflict:
+          type: boolean
+        plan_conflicts:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanConflictsEnum'
+        blockers:
+          type: array
+          items:
+            type: string
+          description: Why the merge can't go ahead as things are. Empty when it can.
+      required:
+      - blockers
+      - context_conflict
+      - plan_conflicts
+      - reading_count
+      - renamed_subprojects
+      - session_count
+      - subproject_count
+      - tags
     ProjectMergeRequest:
       type: object
       properties:
@@ -6620,6 +6784,17 @@ components:
         new_name:
           type: string
           maxLength: 255
+        context_id:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: The merged project's context. Required when the sources' contexts
+            differ.
+        plan_source_id:
+          type: integer
+          minimum: 1
+          description: The source whose due date, estimate and metric start/target
+            win where both set different ones. Required when they do.
       required:
       - new_name
       - source_ids
@@ -6633,7 +6808,7 @@ components:
           type: string
           maxLength: 32
         kind:
-          $ref: '#/components/schemas/ProjectMetricKindEnum'
+          $ref: '#/components/schemas/KindE70Enum'
         start_value:
           type: number
           format: double
@@ -6648,14 +6823,6 @@ components:
       - start_value
       - target_value
       - unit
-    ProjectMetricKindEnum:
-      enum:
-      - total
-      - latest
-      type: string
-      description: |-
-        * `total` - total
-        * `latest` - latest
     ProjectMetricSummary:
       type: object
       properties:
@@ -7071,6 +7238,19 @@ components:
       required:
       - label
       - value
+    RenamedSubproject:
+      type: object
+      properties:
+        project:
+          type: string
+        name:
+          type: string
+        new_name:
+          type: string
+      required:
+      - name
+      - new_name
+      - project
     ReportHierarchy:
       type: object
       properties:
@@ -7583,6 +7763,56 @@ components:
       - subproject_allocations
       - uuid
       - version
+    SessionSplitHalf:
+      type: object
+      properties:
+        project_id:
+          type: integer
+          minimum: 1
+          description: Move this half to another project. Defaults to the session's.
+        subproject_allocations:
+          type: array
+          items:
+            $ref: '#/components/schemas/SubprojectAllocationWrite'
+          description: This half's subprojects. Defaults to the session's own while
+            the half stays on its project, none when it moves.
+    SessionSplitRequest:
+      type: object
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: Where to split; strictly inside the session.
+        note_to:
+          allOf:
+          - $ref: '#/components/schemas/NoteToEnum'
+          default: first
+          description: |-
+            Which half keeps the note.
+
+            * `first` - first
+            * `second` - second
+            * `both` - both
+        first:
+          $ref: '#/components/schemas/SessionSplitHalf'
+        second:
+          $ref: '#/components/schemas/SessionSplitHalf'
+      required:
+      - at
+    SessionSplitResponse:
+      type: object
+      properties:
+        first:
+          allOf:
+          - $ref: '#/components/schemas/SessionResource'
+          description: The original session, now ending at the split.
+        second:
+          allOf:
+          - $ref: '#/components/schemas/SessionResource'
+          description: A new session from the split to the old end.
+      required:
+      - first
+      - second
     SessionTrackRequest:
       type: object
       properties:
@@ -7624,6 +7854,16 @@ components:
       - end
       - project_id
       - start
+    SeverityEnum:
+      enum:
+      - late
+      - soon
+      - watch
+      type: string
+      description: |-
+        * `late` - late
+        * `soon` - soon
+        * `watch` - watch
     SnoozeRequest:
       type: object
       properties:
@@ -8298,6 +8538,94 @@ components:
       - period_count
       - periods
       - target_name
+    WeeklyMetric:
+      type: object
+      properties:
+        project:
+          $ref: '#/components/schemas/WeeklyMetricProject'
+        metric:
+          type: string
+        unit:
+          type: string
+        kind:
+          $ref: '#/components/schemas/KindE70Enum'
+        current:
+          type: number
+          format: double
+          nullable: true
+          description: As it stood at the end of the week.
+        target:
+          type: number
+          format: double
+          nullable: true
+        week_change:
+          type: number
+          format: double
+          nullable: true
+          description: Added in the week (total), or the change over it (latest).
+            Null without readings to tell.
+        usual_change:
+          type: number
+          format: double
+          nullable: true
+          description: Mean of previous_changes that are known.
+        previous_changes:
+          type: array
+          items:
+            type: number
+            format: double
+            nullable: true
+          description: The same for each of the four weeks before, most recent first.
+        readings_in_week:
+          type: integer
+        toward_target:
+          type: number
+          format: double
+          nullable: true
+          description: week_change signed so that moving toward the target is positive.
+        remaining:
+          type: number
+          format: double
+          nullable: true
+          description: Left to the target at the week's end; negative once past it.
+        needed_per_week:
+          type: number
+          format: double
+          nullable: true
+          description: What each week until the due date needs to reach the target.
+        minutes:
+          type: number
+          format: double
+        usual_minutes:
+          type: number
+          format: double
+          description: Weekly mean over the four weeks before.
+      required:
+      - current
+      - kind
+      - metric
+      - minutes
+      - needed_per_week
+      - previous_changes
+      - project
+      - readings_in_week
+      - remaining
+      - target
+      - toward_target
+      - unit
+      - usual_change
+      - usual_minutes
+      - week_change
+    WeeklyMetricProject:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+      required:
+      - id
+      - name
     WeeklyPeriod:
       type: object
       properties:
@@ -8402,11 +8730,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WeeklyCommitment'
+        metrics:
+          type: array
+          items:
+            $ref: '#/components/schemas/WeeklyMetric'
       required:
       - details
       - duration_label
       - eligible_count
       - met_count
+      - metrics
       - per_project
       - project_count
       - session_count

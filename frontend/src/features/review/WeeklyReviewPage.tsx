@@ -16,6 +16,7 @@ import { fetchAllSessionPages, mergeSessionPages, type SessionRow } from "@/feat
 import { formatJournalDuration } from "@/lib/format";
 import { sessionsByProject, weeklyReviewMarkdown } from "@/lib/journalMarkdown";
 import { QuietProjects } from "./QuietProjects";
+import { describeMetricWeek, type WeekMetric } from "./metrics";
 import { canGoNext, defaultStart, nextStart, selectedStart, sessionsLink, shiftWeek, weekParamFor } from "./weeks";
 import "./review.css";
 
@@ -155,10 +156,55 @@ export default function WeeklyReviewPage() {
               </div>
             </section>
           </div>
+          {data.metrics.length ? <MetricProgress metrics={data.metrics} /> : null}
           {start === latest ? <QuietProjects /> : null}
         </div>
       ) : null}
     </>
+  );
+}
+
+/* Each tracked number's week next to its usual week and its time. */
+function MetricProgress({ metrics }: { metrics: WeekMetric[] }) {
+  return (
+    <section className="slab nx-quiet" aria-labelledby="metrics-title">
+      <div className="slab-pad nx-section-head">
+        <h2 className="nx-title" id="metrics-title">
+          Tracked numbers
+        </h2>
+      </div>
+      <ul className="metric-week-list">
+        {metrics.map((row) => {
+          const words = describeMetricWeek(row);
+          return (
+            <li className="metric-week-row" key={row.project.id}>
+              <span>
+                <AppLink className="nx-review-project" href={urls.updateProject(row.project.id)}>
+                  {row.project.name}
+                </AppLink>{" "}
+                <span className="muted">{row.metric}</span>
+              </span>
+              <strong className="mono text-yellow">{words.change}</strong>
+              <span className="metric-week-sub">
+                {[
+                  words.usual,
+                  words.standing,
+                  `${formatJournalDuration(row.minutes)} tracked, usually ${formatJournalDuration(row.usual_minutes)}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                {words.pace ? (
+                  <>
+                    {" · "}
+                    <span className={words.pace.onPace ? "text-green" : "plan-tone--late"}>{words.pace.label}</span>
+                  </>
+                ) : null}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

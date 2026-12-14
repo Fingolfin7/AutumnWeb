@@ -23,12 +23,12 @@ from django.utils import timezone
 
 from core.commitments import commitment_remaining, get_commitment_evaluation
 from core.models import Commitment, NotificationEvent, NotificationPreference, Projects, Sessions
+from core.services.project_health import DUE_WITHIN_DAYS, metric_now, projected_at
 
 logger = logging.getLogger(__name__)
 
 BASELINE_WEEKS = 4
 QUIET_AFTER_DAYS = 30  # Same rule as the Projects page (frontend/src/features/projects/logic.ts).
-DUE_WITHIN_DAYS = 14
 MAX_ATTEMPTS = 3
 RECAP_NOTE_CHARS = 4000  # Per note; long journal entries keep their opening.
 RECAP_TOTAL_CHARS = 60000
@@ -151,11 +151,7 @@ def _commitments_coming(user, now, zone):
 
 
 def _metric_now(project, readings):
-    if not readings:
-        return None
-    if project.metric_kind == "total":
-        return sum(value for _, value in readings)
-    return readings[0][1]
+    return metric_now(project.metric_kind, readings)
 
 
 def _plans_coming(user, today, now):
@@ -189,31 +185,26 @@ def _plans_coming(user, today, now):
 
 
 def _metric_pace(project, readings, current, now, days_left):
-    """Where the last four weeks' rate lands by the due date."""
-    if project.metric_target is None or days_left <= 0:
+    """Where the last four weeks' rate lands by the due date (shared with Home's
+    project health, core/services/project_health.py)."""
+    if project.metric_target is None:
         return ""
-    since = now - timedelta(days=28)
-    recent = [(when, value) for when, value in readings if when >= since]
-    if project.metric_kind == "total":
-        moved = sum(value for _, value in recent)
-    else:
-        older = [value for when, value in readings if when < since]
-        if not older and len(recent) < 2:
-            return ""
-        moved = current - (older[0] if older else recent[-1][1])
-    if not moved:
+    projected = projected_at(project, readings, current, now, days_left)
+    if projected is None:
         return ""
-    projected = current + moved / 28 * days_left
     return f"at this pace about {_with_unit(projected, project.metric_unit)} by then"
 
 
-def _quiet_projects(user, now):
+def _quiet_projects(user, now, today):
+    """Same rule as the Projects page: idle 30+ days, no commitment of its own,
+    and not overdue or due within DUE_WITHIN_DAYS (those are listed under plans)."""
     committed = set(
         Commitment.objects.filter(user=user, active=True, project__isnull=False).values_list("project_id", flat=True)
     )
     cutoff = now - timedelta(days=QUIET_AFTER_DAYS)
     quiet = (
         Projects.objects.filter(user=user, status="active").exclude(pk__in=committed)
+        .exclude(due_date__lte=today + timedelta(days=DUE_WITHIN_DAYS))
         .annotate(last=Max("sessions__end_time"))
         .filter(Q(last__lt=cutoff) | Q(last__isnull=True, start_date__lt=cutoff))
         .order_by("last", "name")
@@ -245,7 +236,7 @@ def build_weekly_digest(user, start, end, zone, *, now=None, use_ai=True):
         "changes": _changes(week, usual, names),
         "commitments": _commitments_coming(user, now, zone),
         "plans": _plans_coming(user, today, now),
-        "quiet": _quiet_projects(user, now),
+        "quiet": _quiet_projects(user, now, today),
         "recap": None,
         "left_off": [],
     }

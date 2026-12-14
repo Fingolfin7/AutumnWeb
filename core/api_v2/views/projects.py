@@ -3,6 +3,8 @@ from django.db.models import F
 
 from core.celebrations import is_completion_transition
 from core.services.celebrations import project_completion_celebration
+from core.services.destructive import MergeChoiceRequired, project_merge_preview
+from core.api_v2.serializers import ProjectMergePreviewQuerySerializer, ProjectMergePreviewSerializer
 
 
 PROJECT_IF_MATCH_PARAMETER = OpenApiParameter(
@@ -345,6 +347,28 @@ class ProjectDetailView(V2APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class ProjectMergePreviewView(V2APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        operation_id="projects_merge_preview",
+        parameters=[ProjectMergePreviewQuerySerializer],
+        responses=ProjectMergePreviewSerializer,
+    )
+    def get(self, request):
+        ids = _parse_owned_filter_ids(
+            request.query_params.get("source_ids"),
+            field_name="source_ids",
+            model=Projects,
+            user=request.user,
+        )
+        order = [] if ids is None else request.query_params["source_ids"].split(",")
+        if len(order) != 2 or len(ids) != 2:
+            raise ValidationError({"source_ids": ["Choose two different projects."]})
+        first, second = (_resolve_project(request.user, int(part)) for part in order)
+        return Response(project_merge_preview(first, second))
+
+
 class ProjectMergeView(V2APIView):
     permission_classes = [IsAuthenticated]
 
@@ -361,13 +385,25 @@ class ProjectMergeView(V2APIView):
             _resolve_project(request.user, project_id)
             for project_id in data["source_ids"]
         ]
+        choices = {}
+        if "context_id" in data:
+            choices["context"] = _resolve_context(request.user, data["context_id"])
+        if "plan_source_id" in data:
+            if data["plan_source_id"] not in data["source_ids"]:
+                raise ValidationError(
+                    {"plan_source_id": ["Choose one of the projects being merged."]}
+                )
+            choices["plan_source_id"] = data["plan_source_id"]
         try:
             merged, _ = DestructiveMutationService.merge_projects(
                 user=request.user,
                 project1_name=sources[0].name,
                 project2_name=sources[1].name,
                 new_project_name=data["new_name"],
+                **choices,
             )
+        except MergeChoiceRequired as exc:
+            raise ValidationError({exc.field: [str(exc)]}) from exc
         except DestructiveOperationError as exc:
             return _conflict(exc)
         merged = _get_project(request.user, merged.pk)

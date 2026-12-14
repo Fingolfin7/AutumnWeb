@@ -15,6 +15,7 @@ import { setPageTitle } from "./title";
 import { LiveTitle } from "./LiveTitle";
 import { CommandPalette } from "./CommandPalette";
 import { OfflineSync } from "./OfflineSync";
+import { UnsentStops } from "./UnsentStops";
 import { MAX_AGE, persistOptions } from "./persist";
 import { savedDataCache, useWarmSavedData } from "./savedData";
 
@@ -63,6 +64,7 @@ function Layout() {
       <CommandPalette />
       <OfflineSync />
       <Shell>
+        <UnsentStops />
         <Suspense fallback={<Skeleton lines={5} />}>
           <Outlet />
         </Suspense>

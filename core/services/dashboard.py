@@ -8,7 +8,8 @@ from core.commitments import (
     get_commitment_progress,
     reconcile_commitment,
 )
-from core.models import Commitment, Sessions, TimerReminder
+from core.models import Commitment, Projects, Sessions, TimerReminder
+from core.services.project_health import project_health
 from core.timeline import DEFAULT_RANGE, build_timeline
 from core.totals import session_minute_totals_since
 from core.utils import (
@@ -163,7 +164,12 @@ def build_dashboard(user, *, context=None, now=None) -> dict:
         .order_by("-end_time")[:QUICK_START_LOOKBACK]
     )
 
+    health_projects = Projects.objects.filter(user=user)
+    if context is not None:
+        health_projects = filter_by_active_context(health_projects, context)
+
     return {
+        "project_health": project_health(health_projects, today=local_today, now=now),
         "daily_streak": calculate_daily_activity_streak(user, days=30),
         "commitments_data": commitments_data,
         "recent_sessions": recent_sessions,

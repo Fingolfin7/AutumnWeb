@@ -993,6 +993,75 @@ class ProjectMergeRequestSerializer(serializers.Serializer):
         child=serializers.IntegerField(min_value=1), min_length=2, max_length=2
     )
     new_name = serializers.CharField(max_length=255, allow_blank=False)
+    context_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1,
+        help_text="The merged project's context. Required when the sources' contexts differ.",
+    )
+    plan_source_id = serializers.IntegerField(
+        required=False,
+        min_value=1,
+        help_text=(
+            "The source whose due date, estimate and metric start/target win "
+            "where both set different ones. Required when they do."
+        ),
+    )
+
+
+class SessionSplitHalfSerializer(serializers.Serializer):
+    project_id = serializers.IntegerField(
+        required=False, min_value=1, help_text="Move this half to another project. Defaults to the session's."
+    )
+    subproject_allocations = SubprojectAllocationWriteSerializer(
+        many=True,
+        required=False,
+        help_text=(
+            "This half's subprojects. Defaults to the session's own while the half "
+            "stays on its project, none when it moves."
+        ),
+    )
+
+
+class SessionSplitRequestSerializer(serializers.Serializer):
+    at = UTCDateTimeField(help_text="Where to split; strictly inside the session.")
+    note_to = serializers.ChoiceField(
+        choices=("first", "second", "both"), required=False, default="first",
+        help_text="Which half keeps the note.",
+    )
+    first = SessionSplitHalfSerializer(required=False)
+    second = SessionSplitHalfSerializer(required=False)
+
+
+class SessionSplitResponseSerializer(serializers.Serializer):
+    first = SessionResourceSerializer(help_text="The original session, now ending at the split.")
+    second = SessionResourceSerializer(help_text="A new session from the split to the old end.")
+
+
+class ProjectMergePreviewQuerySerializer(serializers.Serializer):
+    source_ids = serializers.CharField(help_text="Two comma-separated project IDs.")
+
+
+class RenamedSubprojectSerializer(serializers.Serializer):
+    project = serializers.CharField()
+    name = serializers.CharField()
+    new_name = serializers.CharField()
+
+
+class ProjectMergePreviewSerializer(serializers.Serializer):
+    session_count = serializers.IntegerField()
+    reading_count = serializers.IntegerField()
+    subproject_count = serializers.IntegerField()
+    renamed_subprojects = RenamedSubprojectSerializer(many=True)
+    tags = serializers.ListField(child=serializers.CharField())
+    context_conflict = serializers.BooleanField()
+    plan_conflicts = serializers.ListField(
+        child=serializers.ChoiceField(choices=("due_date", "estimate_minutes", "metric_start", "metric_target"))
+    )
+    blockers = serializers.ListField(
+        child=serializers.CharField(),
+        help_text="Why the merge can't go ahead as things are. Empty when it can.",
+    )
 
 
 class ProjectListQuerySerializer(serializers.Serializer):
@@ -1576,7 +1645,23 @@ class DashboardCommitmentSerializer(serializers.Serializer):
     streak = DashboardCommitmentStreakSerializer()
 
 
+class ProjectHealthSerializer(serializers.Serializer):
+    project = NamedResourceSerializer()
+    context = serializers.CharField(allow_null=True)
+    due_date = serializers.DateField(allow_null=True)
+    severity = serializers.ChoiceField(choices=("late", "soon", "watch"))
+    reasons = serializers.ListField(child=serializers.CharField())
+
+
 class DashboardResponseSerializer(serializers.Serializer):
+    project_health = ProjectHealthSerializer(
+        many=True,
+        help_text=(
+            "Active projects (in the requested context) that are overdue or due "
+            "within 14 days, past their time budget, or whose metric's recent pace "
+            "won't reach its target by the due date. Most urgent first."
+        ),
+    )
     today_total = serializers.FloatField()
     week_total = serializers.FloatField()
     active_timers_count = serializers.IntegerField()

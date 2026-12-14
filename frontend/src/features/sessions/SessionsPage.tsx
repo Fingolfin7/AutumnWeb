@@ -18,6 +18,7 @@ import { JournalDay, SessionBand } from "./SessionBand";
 import { fetchAllSessionPages, mergeSessionPages, readSessionOrder, saveSessionOrder, useBestMatchOrder, pendingSessions, useSessionList, useSessionTotals, type SessionFilters } from "./api";
 import { semanticSearchAvailable } from "@/features/charts/api";
 import { RelatedSlider } from "@/features/search/RelatedSlider";
+import { SavedViews } from "@/features/search/SavedViewsBar";
 import { useRelatedSummary } from "@/features/search/api";
 import { fixed2, parseSimilarity, similarityScale } from "@/features/search/similarity";
 import { bootstrap } from "@/bootstrap";
@@ -225,6 +226,14 @@ export default function SessionsPage() {
             }}
           />
         </div>
+        <SavedViews
+          page="sessions"
+          current={writeFilters(applied)}
+          onApply={(next) => {
+            setSearchText(next.get("search") ?? "");
+            setParams(next);
+          }}
+        />
 
         {filtered ? (
           <div className="journal-filter-line">

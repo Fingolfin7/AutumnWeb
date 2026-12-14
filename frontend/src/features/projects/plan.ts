@@ -130,6 +130,24 @@ export function metricProgress(
   return Math.min(1, Math.max(0, (current - from) / (target - from)));
 }
 
+/* Where the metric stands against its target, in words. The target's side
+   comes from the start (zero for a total): a target below the start counts
+   down, so 68 kg against a 70 kg target from 80 is past it, not "2 kg to go". */
+export function targetGap(
+  kind: MetricKind,
+  current: number,
+  start: number | null,
+  target: number,
+  unit: string,
+): { label: string; reached: boolean } {
+  const from = kind === "total" ? 0 : (start ?? current);
+  const left = target < from ? current - target : target - current;
+  const goal = `target ${withUnit(target, unit)}`;
+  if (Math.abs(left) < 1e-9) return { label: "target reached", reached: true };
+  if (left < 0) return { label: `${withUnit(-left, unit)} past the ${goal}`, reached: true };
+  return { label: `${withUnit(left, unit)} to go · ${goal}`, reached: false };
+}
+
 /** 63.4, 1200, 0.25: at most two decimals, no trailing zeros. */
 export function formatValue(value: number): string {
   return String(Math.round(value * 100) / 100);

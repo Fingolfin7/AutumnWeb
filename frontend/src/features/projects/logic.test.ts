@@ -132,12 +132,16 @@ describe("list shaping", () => {
         project({ id: 5, status: "complete", last_activity: "2025-03-01", total_minutes: 60 }),
         project({ id: 6, status: "archived", last_activity: "2025-01-01", total_minutes: 30 }),
         project({ id: 7, status: "complete", last_activity: "2026-02-01" }),
+        // Idle, but overdue or due within 14 days: still in play.
+        project({ id: 8, last_activity: "2026-08-01", due_date: "2026-11-20" }),
+        project({ id: 9, last_activity: "2026-08-01", due_date: "2026-12-17" }),
+        project({ id: 10, last_activity: "2026-08-01", due_date: "2026-12-18" }),
       ],
       new Set([3]),
       today,
     );
-    expect(sections.current.map((p) => p.id)).toEqual([1, 3]);
-    expect(sections.quiet.map((p) => p.id)).toEqual([2]);
+    expect(sections.current.map((p) => p.id)).toEqual([1, 3, 8, 9]);
+    expect(sections.quiet.map((p) => p.id)).toEqual([2, 10]);
     expect(sections.paused.map((p) => p.id)).toEqual([4]);
     expect(sections.past.map((y) => [y.year, y.projects.map((p) => p.id), y.minutes])).toEqual([
       [2026, [7], 0],

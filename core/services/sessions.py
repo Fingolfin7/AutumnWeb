@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db import OperationalError, transaction
 from django.db.models import F
 
-from core.models import Commitment, Sessions, SessionSubproject
+from core.models import Commitment, ProjectReading, Sessions, SessionSubproject
 UNSET = object()
 
 
@@ -96,6 +96,19 @@ def _validate_allocations(session, allocations):
         raise ValidationError("Session allocations must not exceed 10000 basis points.")
 
 
+def _relink_detached_readings(session):
+    """Re-recording a deleted session (same uuid, same project and account)
+    takes back the readings that were logged with it."""
+    if not session.uuid:
+        return
+    ProjectReading.objects.filter(
+        project_id=session.project_id,
+        project__user_id=session.user_id,
+        session__isnull=True,
+        detached_session_uuid=session.uuid,
+    ).update(session=session, detached_session_uuid=None)
+
+
 class SessionMutationService:
     """The single atomic write path for session rows."""
 
@@ -122,6 +135,7 @@ class SessionMutationService:
             split = even_split_bps(subproject.pk for subproject in subprojects)
             allocations = [(subproject, split[subproject.pk]) for subproject in subprojects]
         _set_allocations(session, allocations)
+        _relink_detached_readings(session)
         _mark_commitments_dirty(session.user_id)
         return session
 
@@ -297,6 +311,98 @@ class SessionMutationService:
         session.delete()
         _mark_commitments_dirty(user_id)
         return deleted_id
+
+    @staticmethod
+    @transaction.atomic
+    def split_session(
+        session_id,
+        *,
+        user,
+        at,
+        first_project=UNSET,
+        second_project=UNSET,
+        first_allocations=UNSET,
+        second_allocations=UNSET,
+        note_to="first",
+        expected_version=None,
+    ):
+        """Split a completed session at ``at`` into two back to back.
+
+        The row keeps its id and uuid as the first half (start to ``at``); the
+        second half (``at`` to the old end) is a new session. Either half can
+        move to another of the user's projects. A half that stays on its
+        project keeps the allocations unless new ones are given; one that moves
+        has none unless given. The note goes to ``note_to`` ("first", "second"
+        or "both"). The session's readings are dated at its end, so they go
+        with the second half while it stays on their project, else with the
+        first half if that does, else they stay on the project unlinked.
+        """
+        # of=self locks only the session row, not the joined project.
+        session = (
+            Sessions.objects.select_for_update(of=("self",))
+            .select_related("project")
+            .get(pk=session_id, user=user)
+        )
+        if expected_version is not None and (session.version or 1) != expected_version:
+            raise StaleVersionError(session)
+        if session.end_time is None:
+            raise ValidationError({"at": "Stop the timer before splitting it."})
+        at = _floor_instant(at)
+        if not session.start_time < at < session.end_time:
+            raise ValidationError({"at": "Choose a time inside the session."})
+        if note_to not in ("first", "second", "both"):
+            raise ValidationError({"note_to": "Choose first, second or both."})
+
+        original_project = session.project
+        original = [
+            (link.subproject, link.allocation_bp)
+            for link in session.subproject_links.select_related("subproject")
+        ]
+
+        def plan(project, allocations):
+            project = original_project if project is UNSET else project
+            if project.user_id != user.pk:
+                raise ValidationError({"project_id": "Unknown project."})
+            if allocations is UNSET:
+                allocations = original if project.pk == original_project.pk else []
+            return project, list(allocations)
+
+        first_project, first_allocations = plan(first_project, first_allocations)
+        second_project, second_allocations = plan(second_project, second_allocations)
+        note = session.note
+        end = session.end_time
+
+        session.project = first_project
+        session.end_time = at
+        session.note = note if note_to in ("first", "both") else None
+        _validate_buckets(session, [sub for sub, _ in first_allocations])
+        _validate_allocations(session, first_allocations)
+        session.version = (session.version or 1) + 1
+        session.full_clean()
+        session.save()
+        _set_allocations(session, first_allocations)
+
+        second = Sessions(
+            user=user,
+            project=second_project,
+            start_time=at,
+            end_time=end,
+            note=note if note_to in ("second", "both") else None,
+        )
+        _validate_buckets(second, [sub for sub, _ in second_allocations])
+        _validate_allocations(second, second_allocations)
+        second.full_clean()
+        second.save()
+        _set_allocations(second, second_allocations)
+
+        readings = ProjectReading.objects.filter(session=session)
+        if second_project.pk == original_project.pk:
+            readings.update(session=second)
+        elif first_project.pk != original_project.pk:
+            readings.update(session=None)
+
+        _mark_commitments_dirty(user.pk)
+        return session, second
 
     @staticmethod
     @transaction.atomic

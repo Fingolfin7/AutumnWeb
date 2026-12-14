@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
-import { ApiError, toApiError } from "@/api/errors";
+import { ApiError, errorMessage, toApiError } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { useInvalidate } from "@/api/sync";
 import type { Timer } from "@/api/types";
 import { csrfToken } from "@/lib/csrf";
 import { toOffsetIso } from "@/lib/format";
 import { discard, enqueue, isNetworkFailure, overlayTimers, resolveRefs, type QueuedStart } from "@/lib/offlineQueue";
+import { alreadyStoppedUnsaved, keepUnsentStop } from "@/lib/unsentStops";
 import { useActiveContext } from "@/app/context";
 
 /* Running timers are the one piece of data other clients (CLI, MCP, another
@@ -229,6 +230,7 @@ export function useStopTimer() {
           ...(note !== undefined ? { note } : {}),
           ...(allocations ? { subproject_allocations: allocations } : {}),
           ...extra,
+          display: { projectName: timer.project.name },
         });
         return { ...timer, end: at, active: false, pending_sync: true };
       };
@@ -247,7 +249,21 @@ export function useStopTimer() {
           }),
         );
       } catch (error) {
-        if (!isOffline(error)) throw error;
+        if (!isOffline(error)) {
+          /* Stopped (or deleted) elsewhere first: what this stop carried is
+             kept on the device for the user to add or copy (app/UnsentStops). */
+          const unsaved = error instanceof ApiError ? alreadyStoppedUnsaved(error.code, error.details) : null;
+          if (unsaved || (error instanceof ApiError && error.status === 404)) {
+            keepUnsentStop({
+              sessionId: unsaved ? timer.id : null,
+              project: timer.project.name,
+              note: unsaved ? unsaved.note : (note ?? undefined),
+              reading: unsaved ? unsaved.reading : reading,
+              reason: errorMessage(error),
+            });
+          }
+          throw error;
+        }
         return queue({ id: timer.id });
       }
     },

@@ -858,3 +858,56 @@
    box under the note, the last reading as its hint. */
 .reading-field input { max-width: 12rem; font-variant-numeric: tabular-nums; }
 .reading-hint { margin: var(--s1) 0 0; font-size: var(--fs-sm); color: var(--muted); }
+
+/* ------------------------------------ stops whose note didn't save */
+/* A note or reading a stop carried that the server didn't keep, held on the
+   device until it is added to the session, copied or discarded. */
+.unsent-stops { margin-bottom: var(--s4); border-left: 2px solid var(--status-warning); }
+.unsent-list { margin: var(--s2) 0 0; padding: 0; list-style: none; display: grid; gap: var(--s3); }
+.unsent-item p { margin: 0; font-size: var(--fs-sm); }
+.unsent-note {
+  margin: var(--s2) 0; padding: var(--s2) var(--s3); border-left: 2px solid var(--hairline-2);
+  color: var(--ink-2); font-size: var(--fs-sm); white-space: pre-wrap; max-height: 10rem; overflow: auto;
+}
+.unsent-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+.unsent-actions .btn { min-height: 2.25rem; padding: .3rem .85rem; font-size: var(--fs-sm); }
+
+/* ------------------------------------------------- merge preview */
+.merge-preview { display: grid; gap: var(--s2); margin-top: var(--s4); font-size: var(--fs-sm); }
+.merge-preview ul { margin: 0; padding-left: 1.1rem; }
+.merge-blocker { color: var(--status-behind); }
+
+/* ---------------------------------------------- Home: project health */
+.health-list { margin: 0; padding: 0; list-style: none; }
+.health-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--s3);
+  padding: var(--s2) var(--s4); border-top: 1px solid var(--hairline); font-size: var(--fs-sm);
+}
+.health-row a { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.health-why { color: var(--muted); font-size: var(--fs-xs); text-align: right; }
+
+/* ---------------------------------------- Weekly review: metric progress */
+.metric-week-list { margin: 0; padding: 0; list-style: none; }
+.metric-week-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem var(--s3); align-items: baseline;
+  padding: var(--s3) var(--s4); border-top: 1px solid var(--hairline); font-size: var(--fs-sm);
+}
+.metric-week-row .mono { font-variant-numeric: tabular-nums; }
+.metric-week-sub { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-xs); }
+
+/* ------------------------------------------------- saved filter views */
+.saved-views { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0 0 var(--s3); }
+.saved-views .chip-btn {
+  display: inline-flex; align-items: center; gap: .35rem; min-height: 2rem; padding: .2rem .7rem;
+  border-radius: var(--r-pill); border: 0; background: var(--raised); color: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--hairline-2); font-size: var(--fs-xs); cursor: pointer;
+}
+.saved-views .chip-btn:hover { color: var(--ink); }
+.saved-views .chip-btn.is-active { box-shadow: inset 0 0 0 1px var(--brand); color: var(--ink); }
+.saved-views .chip-x { color: var(--muted); padding: 0 .1rem; }
+@media (pointer: coarse) { .saved-views .chip-btn { min-height: 44px; } }
+
+/* --------------------------------------------------- split a session */
+.split-session { display: grid; gap: var(--s3); }
+.split-halves { display: grid; gap: var(--s3); }
+@media (min-width: 700px) { .split-halves { grid-template-columns: 1fr 1fr; } }

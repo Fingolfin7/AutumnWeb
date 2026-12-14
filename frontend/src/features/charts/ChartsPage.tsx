@@ -17,6 +17,7 @@ import { CompareSummary, rangeLabel, totalHours } from "./CompareSummary";
 import { periodDays, previousRange } from "./data";
 import { buildChartQuery, describeFilters, EMPTY_FILTERS, readFilters, writeFilters, type ChartFilters, type ChartQuery } from "./filters";
 import { SimilaritySlider } from "@/features/search/SimilaritySlider";
+import { SavedViews } from "@/features/search/SavedViewsBar";
 import { accountSimilarity, sameCutoff, similarityScale } from "@/features/search/similarity";
 
 export default function ChartsPage() {
@@ -174,6 +175,12 @@ export default function ChartsPage() {
             </button>
           </p>
         ) : null}
+        <SavedViews
+          page="charts"
+          current={writeFilters(applied)}
+          /* A view sets the filters; the chart type and comparison stay. */
+          onApply={(next) => setParams(writeFilters({ ...readFilters(next), chart_type: applied.chart_type, compare: applied.compare }))}
+        />
 
         <div className="chart-bar">
           <div className="field">

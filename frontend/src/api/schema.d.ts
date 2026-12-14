@@ -723,6 +723,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/projects/merge/preview/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_merge_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/projects/related-summary/": {
         parameters: {
             query?: never;
@@ -977,6 +993,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["sessions_partial_update"];
+        trace?: never;
+    };
+    "/api/v2/sessions/{session_id}/split/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sessions_split"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v2/sessions/best-match-order/": {
@@ -1766,6 +1798,8 @@ export interface components {
             sessions: components["schemas"]["SessionResource"][];
         };
         DashboardResponse: {
+            /** @description Active projects (in the requested context) that are overdue or due within 14 days, past their time budget, or whose metric's recent pace won't reach its target by the due date. Most urgent first. */
+            project_health: components["schemas"]["ProjectHealth"][];
             /** Format: double */
             today_total: number;
             /** Format: double */
@@ -2055,6 +2089,12 @@ export interface components {
             total?: number;
         };
         /**
+         * @description * `total` - total
+         *     * `latest` - latest
+         * @enum {string}
+         */
+        KindE70Enum: "total" | "latest";
+        /**
          * @description * `low` - low
          *     * `medium` - medium
          *     * `high` - high
@@ -2107,6 +2147,13 @@ export interface components {
             id: number;
             name: string;
         };
+        /**
+         * @description * `first` - first
+         *     * `second` - second
+         *     * `both` - both
+         * @enum {string}
+         */
+        NoteToEnum: "first" | "second" | "both";
         NotificationPreference: {
             scheduled_reminders_enabled: boolean;
             commitment_checks_enabled: boolean;
@@ -2297,6 +2344,14 @@ export interface components {
          * @enum {string}
          */
         PeriodEnum: "daily" | "weekly" | "fortnightly" | "monthly" | "quarterly" | "yearly";
+        /**
+         * @description * `due_date` - due_date
+         *     * `estimate_minutes` - estimate_minutes
+         *     * `metric_start` - metric_start
+         *     * `metric_target` - metric_target
+         * @enum {string}
+         */
+        PlanConflictsEnum: "due_date" | "estimate_minutes" | "metric_start" | "metric_target";
         PreferenceContext: {
             id: number;
             name: string;
@@ -2367,6 +2422,14 @@ export interface components {
             readonly celebration?: components["schemas"]["Celebration"] | null;
             readonly subprojects: components["schemas"]["SubprojectResource"][];
         };
+        ProjectHealth: {
+            project: components["schemas"]["NamedResource"];
+            context: string | null;
+            /** Format: date */
+            due_date: string | null;
+            severity: components["schemas"]["SeverityEnum"];
+            reasons: string[];
+        };
         ProjectListItem: {
             id: number;
             version?: number;
@@ -2395,25 +2458,34 @@ export interface components {
             total: number;
             projects: components["schemas"]["ProjectListItem"][];
         };
+        ProjectMergePreview: {
+            session_count: number;
+            reading_count: number;
+            subproject_count: number;
+            renamed_subprojects: components["schemas"]["RenamedSubproject"][];
+            tags: string[];
+            context_conflict: boolean;
+            plan_conflicts: components["schemas"]["PlanConflictsEnum"][];
+            /** @description Why the merge can't go ahead as things are. Empty when it can. */
+            blockers: string[];
+        };
         ProjectMergeRequest: {
             source_ids: number[];
             new_name: string;
+            /** @description The merged project's context. Required when the sources' contexts differ. */
+            context_id?: number | null;
+            /** @description The source whose due date, estimate and metric start/target win where both set different ones. Required when they do. */
+            plan_source_id?: number;
         };
         ProjectMetric: {
             name: string;
             unit: string;
-            kind: components["schemas"]["ProjectMetricKindEnum"];
+            kind: components["schemas"]["KindE70Enum"];
             /** Format: double */
             start_value: number | null;
             /** Format: double */
             target_value: number | null;
         };
-        /**
-         * @description * `total` - total
-         *     * `latest` - latest
-         * @enum {string}
-         */
-        ProjectMetricKindEnum: "total" | "latest";
         ProjectMetricSummary: {
             /** Format: double */
             current: number | null;
@@ -2571,6 +2643,11 @@ export interface components {
             label: string;
             /** Format: double */
             value: number;
+        };
+        RenamedSubproject: {
+            project: string;
+            name: string;
+            new_name: string;
         };
         ReportHierarchy: {
             projects: components["schemas"]["ReportHierarchyProject"][];
@@ -2790,6 +2867,36 @@ export interface components {
             readonly celebration?: components["schemas"]["Celebration"] | null;
             readonly reading: components["schemas"]["SessionReading"] | null;
         };
+        SessionSplitHalf: {
+            /** @description Move this half to another project. Defaults to the session's. */
+            project_id?: number;
+            /** @description This half's subprojects. Defaults to the session's own while the half stays on its project, none when it moves. */
+            subproject_allocations?: components["schemas"]["SubprojectAllocationWrite"][];
+        };
+        SessionSplitRequest: {
+            /**
+             * Format: date-time
+             * @description Where to split; strictly inside the session.
+             */
+            at: string;
+            /**
+             * @description Which half keeps the note.
+             *
+             *     * `first` - first
+             *     * `second` - second
+             *     * `both` - both
+             * @default first
+             */
+            note_to?: components["schemas"]["NoteToEnum"];
+            first?: components["schemas"]["SessionSplitHalf"];
+            second?: components["schemas"]["SessionSplitHalf"];
+        };
+        SessionSplitResponse: {
+            /** @description The original session, now ending at the split. */
+            first: components["schemas"]["SessionResource"];
+            /** @description A new session from the split to the old end. */
+            second: components["schemas"]["SessionResource"];
+        };
         SessionTrackRequest: {
             project_id: number;
             /**
@@ -2813,6 +2920,13 @@ export interface components {
              */
             reading?: number | null;
         };
+        /**
+         * @description * `late` - late
+         *     * `soon` - soon
+         *     * `watch` - watch
+         * @enum {string}
+         */
+        SeverityEnum: "late" | "soon" | "watch";
         SnoozeRequest: {
             choice: components["schemas"]["ChoiceEnum"];
             version: number;
@@ -3112,6 +3226,58 @@ export interface components {
             met: boolean;
             periods: components["schemas"]["WeeklyPeriod"][];
         };
+        WeeklyMetric: {
+            project: components["schemas"]["WeeklyMetricProject"];
+            metric: string;
+            unit: string;
+            kind: components["schemas"]["KindE70Enum"];
+            /**
+             * Format: double
+             * @description As it stood at the end of the week.
+             */
+            current: number | null;
+            /** Format: double */
+            target: number | null;
+            /**
+             * Format: double
+             * @description Added in the week (total), or the change over it (latest). Null without readings to tell.
+             */
+            week_change: number | null;
+            /**
+             * Format: double
+             * @description Mean of previous_changes that are known.
+             */
+            usual_change: number | null;
+            /** @description The same for each of the four weeks before, most recent first. */
+            previous_changes: (number | null)[];
+            readings_in_week: number;
+            /**
+             * Format: double
+             * @description week_change signed so that moving toward the target is positive.
+             */
+            toward_target: number | null;
+            /**
+             * Format: double
+             * @description Left to the target at the week's end; negative once past it.
+             */
+            remaining: number | null;
+            /**
+             * Format: double
+             * @description What each week until the due date needs to reach the target.
+             */
+            needed_per_week: number | null;
+            /** Format: double */
+            minutes: number;
+            /**
+             * Format: double
+             * @description Weekly mean over the four weeks before.
+             */
+            usual_minutes: number;
+        };
+        WeeklyMetricProject: {
+            id: number;
+            name: string;
+        };
         WeeklyPeriod: {
             /** Format: double */
             actual: number;
@@ -3163,6 +3329,7 @@ export interface components {
             met_count: number;
             eligible_count: number;
             details: components["schemas"]["WeeklyCommitment"][];
+            metrics: components["schemas"]["WeeklyMetric"][];
         };
     };
     responses: never;
@@ -4804,6 +4971,28 @@ export interface operations {
             };
         };
     };
+    projects_merge_preview: {
+        parameters: {
+            query: {
+                /** @description Two comma-separated project IDs. */
+                source_ids: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMergePreview"];
+                };
+            };
+        };
+    };
     projects_related_summary_retrieve: {
         parameters: {
             query?: {
@@ -5445,6 +5634,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionResource"];
+                };
+            };
+        };
+    };
+    sessions_split: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional current integer session version. */
+                "If-Match"?: number;
+            };
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionSplitRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["SessionSplitRequest"];
+                "multipart/form-data": components["schemas"]["SessionSplitRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionSplitResponse"];
                 };
             };
         };

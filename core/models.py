@@ -405,6 +405,10 @@ class ProjectReading(models.Model):
     value = models.FloatField()
     note = models.TextField(blank=True, default='', db_default='')
     session = models.ForeignKey(Sessions, on_delete=models.SET_NULL, null=True, blank=True, related_name='readings')
+    # The uuid of the session this reading was logged with, kept when that
+    # session is deleted (core.signals), so re-recording the same session
+    # (the delete toast's Undo) takes its reading back.
+    detached_session_uuid = models.UUIDField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

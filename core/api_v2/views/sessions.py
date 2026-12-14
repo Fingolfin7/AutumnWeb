@@ -2,7 +2,14 @@ import logging
 from statistics import median
 
 from .base import *
-from core.api_v2.serializers import SessionBestMatchOrderQuerySerializer, SessionBestMatchOrderResponseSerializer
+from django.core.exceptions import ValidationError as DjangoValidationError
+
+from core.api_v2.serializers import (
+    SessionBestMatchOrderQuerySerializer,
+    SessionBestMatchOrderResponseSerializer,
+    SessionSplitRequestSerializer,
+    SessionSplitResponseSerializer,
+)
 from core.models import RecommendationUsage
 from core.services import rerank
 from core.services.recommendation_usage import collect_attempts, provider_attempt
@@ -212,6 +219,58 @@ class SessionRelatedSummaryView(V2APIView):
             related=True,
         )
         return Response(_related_summary(request.user, outcome, spec.similarity))
+
+
+class SessionSplitView(V2APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        operation_id="sessions_split",
+        request=SessionSplitRequestSerializer,
+        parameters=[IF_MATCH_PARAMETER],
+        responses={200: SessionSplitResponseSerializer},
+    )
+    def post(self, request, session_id):
+        session = _get_session(request.user, session_id)
+        expected_version = _parse_if_match(request)
+        serializer = SessionSplitRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        halves = {}
+        for half in ("first", "second"):
+            given = data.get(half) or {}
+            project = (
+                _resolve_project(request.user, given["project_id"])
+                if "project_id" in given
+                else session.project
+            )
+            halves[f"{half}_project"] = project
+            if "subproject_allocations" in given:
+                halves[f"{half}_allocations"] = _explicit_allocation_pairs(
+                    request.user, project, given["subproject_allocations"]
+                )
+        try:
+            first, second = SessionMutationService.split_session(
+                session.pk,
+                user=request.user,
+                at=data["at"],
+                note_to=data["note_to"],
+                expected_version=expected_version,
+                **halves,
+            )
+        except StaleVersionError as exc:
+            return _version_conflict(exc.current)
+        except DjangoValidationError as exc:
+            raise ValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else {"non_field_errors": exc.messages}
+            ) from exc
+        return Response(
+            {
+                "first": _serialize(_get_session(request.user, first.pk)),
+                "second": _serialize(_get_session(request.user, second.pk)),
+            }
+        )
 
 
 class SessionDetailView(V2APIView):

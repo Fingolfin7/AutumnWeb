@@ -12,6 +12,39 @@ from core.services.reminders import create_timer_reminder
 from django.core.exceptions import ValidationError as DjangoValidationError
 
 
+def _has_whole_lines(text, part):
+    """Whether part stands in text as whole lines. "ok" inside "it's ok" is
+    not saved, so it is still returned as unsaved."""
+    text, part = text.strip(), part.strip()
+    start = text.find(part)
+    while start != -1:
+        end = start + len(part)
+        if (start == 0 or text[start - 1] == "\n") and (end == len(text) or text[end] == "\n"):
+            return True
+        start = text.find(part, start + 1)
+    return False
+
+
+def _unsaved_stop_content(session, payload):
+    """What a stop of an already stopped session carries that the session
+    doesn't have: a note not in its note, a reading it wasn't logged with.
+    Empty for a plain repeat (a replay whose first answer was lost)."""
+    unsaved = {}
+    note = payload.get("note") if hasattr(payload, "get") else None
+    if isinstance(note, str) and note.strip() and not _has_whole_lines(session.note or "", note):
+        unsaved["note"] = note
+    raw = payload.get("reading") if hasattr(payload, "get") else None
+    try:
+        reading = None if raw is None or isinstance(raw, bool) else float(raw)
+    except (TypeError, ValueError):
+        reading = None
+    if reading is not None and not any(
+        abs(existing.value - reading) < 1e-9 for existing in session.readings.all()
+    ):
+        unsaved["reading"] = reading
+    return unsaved
+
+
 class TimersView(V2APIView):
     permission_classes = [IsAuthenticated]
 
@@ -172,6 +205,19 @@ class TimerStopView(V2APIView):
     def post(self, request, session_id):
         session = _get_session(request.user, session_id)
         if session.end_time is not None:
+            unsaved = _unsaved_stop_content(session, request.data)
+            if unsaved:
+                # Stopped elsewhere first: say so, rather than answer 200 and
+                # quietly drop the note or reading this stop carried.
+                return Response(
+                    _envelope(
+                        "already_stopped",
+                        "This timer was already stopped elsewhere, so what this stop "
+                        "carried wasn't saved.",
+                        {"current": _serialize(session), "unsaved": unsaved},
+                    ),
+                    status=status.HTTP_409_CONFLICT,
+                )
             return Response(_serialize(session), status=status.HTTP_200_OK)
         # One clock reading for the default end and the celebration's
         # before/after snapshots: a second read could land past a second

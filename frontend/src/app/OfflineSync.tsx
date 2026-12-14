@@ -47,14 +47,17 @@ export function OfflineSync() {
       void flushQueue()
         .then((report) => {
           if (!mounted.current) return;
-          if (report.synced || report.dropped.length) {
+          if (report.synced || report.dropped.length || report.kept) {
             invalidate("timers", "sessions", "projects");
             if (report.synced && !report.remaining) toast.success(`Synced ${pluralize(report.synced, "offline change")}.`);
           }
+          if (report.kept) {
+            toast.info(`${pluralize(report.kept, "stopped timer")} had a note or reading Autumn didn't save. It's kept on this device for you to add or copy.`);
+          }
           for (const drop of report.dropped) {
             /* What was typed must not go with it: the message stays up and
-               offers the note. */
-            const note = (drop.op.kind === "stop" ? drop.op.note : drop.op.kind === "session" ? (drop.op.body.note as string | null | undefined) : null)?.trim();
+               offers the note (a stop's is kept in UnsentStops instead). */
+            const note = (drop.op.kind === "session" ? (drop.op.body.note as string | null | undefined) : null)?.trim();
             toast.error(
               `Couldn't sync the offline ${describeOp(drop.op)}: ${drop.message}`,
               note ? { duration: 0, action: { label: "Copy its note", run: () => void navigator.clipboard?.writeText(note) } } : undefined,

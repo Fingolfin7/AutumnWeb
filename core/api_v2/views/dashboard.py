@@ -119,6 +119,7 @@ def _dashboard_payload(data):
             for item in data["commitments_data"]
         ],
         "timeline": _serialize_timeline(data["timeline"]),
+        "project_health": data["project_health"],
     }
 
 

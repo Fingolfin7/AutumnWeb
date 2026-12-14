@@ -102,6 +102,8 @@ MCP_EXCLUDED_OPERATION_IDS = {
     "push_subscriptions_destroy",
     "push_test_create",
     "projects_related_summary_retrieve",
+    "projects_merge_preview",
+    "sessions_split",
     "recommendations_luna_refresh_create",
     "recommendations_usage_create",
     "timers_reminders_destroy",

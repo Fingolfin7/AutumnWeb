@@ -13,6 +13,7 @@ import { ApiError } from "@/api/errors";
 import { bootstrap } from "@/bootstrap";
 import { formatDayDate } from "@/lib/format";
 import { semanticSearchAvailable } from "@/features/charts/api";
+import { SavedViews } from "@/features/search/SavedViewsBar";
 import { useBranchChat, useDeleteChat, useInsightChat, useInsightChats, useInsightOptions, useInsightSelection } from "./api";
 import { filesFrom, useAttachmentDrafts } from "./attachments";
 import { Composer } from "./Composer";
@@ -32,6 +33,7 @@ import {
   readSelection,
   resolveSelection,
   selectionFromChat,
+  selectionParams,
   selectionQuery,
   selectionRequest,
   splitChatModel,
@@ -412,6 +414,7 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
             </button>
           </p>
         ) : null}
+        <SavedViews page="insights" current={selectionParams(selection)} onApply={(next) => select(readSelection(next, defaults))} />
       </form>
 
       <FilterSheet

@@ -72,6 +72,22 @@ export function readSelection(params: URLSearchParams, defaults: { start: string
   };
 }
 
+/* The selection as the shared filter parameters readSelection reads (and
+   Sessions and Charts read too), for saved views. */
+export function selectionParams(filters: SelectionFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const key of ["search", "project_name", "start_date", "end_date", "note_snippet", "context"] as const) {
+    if (filters[key]) params.set(key, filters[key]);
+  }
+  if (filters.search && filters.related) {
+    params.set("related", "on");
+    if (filters.similarity !== null) params.set("similarity", fixed2(filters.similarity));
+  }
+  if (filters.tags.length) params.set("tags", filters.tags.join(","));
+  if (filters.projects.length) params.set(filters.projectMode === "include" ? "include_projects" : "exclude_projects", filters.projects.join(","));
+  return params;
+}
+
 /* The filters a chat was grounded in, as the server stored them. */
 export function selectionFromChat(stored: ChatFiltersStored | undefined, defaults: { start: string; end: string }): SelectionFilters {
   const f = (stored ?? {}) as Record<string, unknown>;

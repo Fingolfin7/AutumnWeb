@@ -13,6 +13,7 @@ from rest_framework.response import Response
 from core.api_v2.exceptions import V2APIView
 from core.forms import NotificationPreferenceForm, ScheduledReminderForm
 from core.models import Commitment, ScheduledReminder
+from core.services.project_health import weekly_metric_progress
 from core.services.proactive_notifications import (
     cancel_scheduled_reminder,
     create_scheduled_reminder,
@@ -382,6 +383,39 @@ class WeeklyCommitmentSerializer(serializers.Serializer):
     periods = WeeklyPeriodSerializer(many=True)
 
 
+class WeeklyMetricProjectSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+
+
+class WeeklyMetricSerializer(serializers.Serializer):
+    project = WeeklyMetricProjectSerializer()
+    metric = serializers.CharField()
+    unit = serializers.CharField(allow_blank=True)
+    kind = serializers.ChoiceField(choices=("total", "latest"))
+    current = serializers.FloatField(allow_null=True, help_text="As it stood at the end of the week.")
+    target = serializers.FloatField(allow_null=True)
+    week_change = serializers.FloatField(
+        allow_null=True,
+        help_text="Added in the week (total), or the change over it (latest). Null without readings to tell.",
+    )
+    usual_change = serializers.FloatField(allow_null=True, help_text="Mean of previous_changes that are known.")
+    previous_changes = serializers.ListField(
+        child=serializers.FloatField(allow_null=True),
+        help_text="The same for each of the four weeks before, most recent first.",
+    )
+    readings_in_week = serializers.IntegerField()
+    toward_target = serializers.FloatField(
+        allow_null=True, help_text="week_change signed so that moving toward the target is positive."
+    )
+    remaining = serializers.FloatField(allow_null=True, help_text="Left to the target at the week's end; negative once past it.")
+    needed_per_week = serializers.FloatField(
+        allow_null=True, help_text="What each week until the due date needs to reach the target."
+    )
+    minutes = serializers.FloatField()
+    usual_minutes = serializers.FloatField(help_text="Weekly mean over the four weeks before.")
+
+
 class WeeklyReviewSerializer(serializers.Serializer):
     window_start = serializers.DateTimeField()
     window_end = serializers.DateTimeField()
@@ -396,6 +430,7 @@ class WeeklyReviewSerializer(serializers.Serializer):
     met_count = serializers.IntegerField()
     eligible_count = serializers.IntegerField()
     details = WeeklyCommitmentSerializer(many=True)
+    metrics = WeeklyMetricSerializer(many=True)
 
 
 class WeeklyReviewQuerySerializer(serializers.Serializer):
@@ -456,5 +491,8 @@ class WeeklyReviewView(V2APIView):
                 "week_end": week_start + timedelta(days=6),
                 "duration_label": duration_label,
                 "details": details,
+                "metrics": weekly_metric_progress(
+                    request.user, summary["window_start"], summary["window_end"], zone
+                ),
             }
         )

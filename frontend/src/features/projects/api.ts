@@ -230,12 +230,31 @@ export function useDeleteProject() {
   });
 }
 
+export interface MergeProjectsInput {
+  source_ids: number[];
+  new_name: string;
+  /** Needed when the two are in different contexts. */
+  context_id?: number | null;
+  /** Whose plan wins where both set different values. */
+  plan_source_id?: number;
+}
+
 export function useMergeProjects() {
   const { invalidate } = useMutationEffects();
   return useMutation({
-    mutationFn: (input: { source_ids: number[]; new_name: string }) =>
-      unwrap(api.POST("/api/v2/projects/merge/", { body: input })),
+    mutationFn: (input: MergeProjectsInput) => unwrap(api.POST("/api/v2/projects/merge/", { body: input })),
     onSuccess: () => invalidate("projects", "commitments"),
+  });
+}
+
+/** What merging the two would do, and what blocks it or needs a choice. */
+export function useMergePreview(firstId: number | undefined, secondId: number | undefined) {
+  const ready = !!firstId && !!secondId && firstId !== secondId && firstId > 0 && secondId > 0;
+  return useQuery({
+    queryKey: [...keys.projects(), "merge-preview", firstId, secondId] as const,
+    enabled: ready,
+    queryFn: () =>
+      unwrap(api.GET("/api/v2/projects/merge/preview/", { params: { query: { source_ids: `${firstId},${secondId}` } } })),
   });
 }
 

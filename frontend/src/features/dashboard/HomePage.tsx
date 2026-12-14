@@ -14,6 +14,7 @@ import { useNow, useStartTimer, useTimers } from "@/features/timers/api";
 import { SessionBand } from "@/features/sessions/SessionBand";
 import { CommitmentsPanel } from "./CommitmentsPanel";
 import { DayTimeline } from "./DayTimeline";
+import { ProjectHealth } from "./ProjectHealth";
 import { useDashboard, useRefreshOnRunningChange, useTimeline, type Dashboard, type TimelineRange } from "./api";
 
 /* Home (dashboard.html): quick stats, the focus deck of running timers plus
@@ -125,6 +126,7 @@ function HomeContent({ data }: { data: Dashboard }) {
         </div>
 
         <aside className="desk-side">
+          <ProjectHealth items={data.project_health} />
           <CommitmentsPanel items={data.commitments} />
           <ActivityPanel streak={data.daily_streak} />
         </aside>

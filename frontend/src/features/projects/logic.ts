@@ -110,10 +110,28 @@ export function daysIdle(project: Pick<Project, "last_activity" | "start_date">,
   return Math.max(0, Math.floor((now - then) / 86_400_000));
 }
 
+/** A deadline this close (or already passed) keeps a project in play. */
+export const DUE_WITHIN_DAYS = 14;
+
+/** Due within DUE_WITHIN_DAYS days, or overdue. */
+export function isDueSoon(project: Pick<Project, "due_date">, today = new Date()): boolean {
+  if (!project.due_date) return false;
+  const [y = 1970, m = 1, d = 1] = project.due_date.split("-").map(Number);
+  const now = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return (Date.UTC(y, m - 1, d) - now) / 86_400_000 <= DUE_WITHIN_DAYS;
+}
+
 /* An active project nobody has touched in QUIET_AFTER_DAYS. A project with its
-   own active commitment is never quiet: its commitment already tracks it. */
+   own active commitment is never quiet (its commitment already tracks it), and
+   neither is one overdue or due within DUE_WITHIN_DAYS, so it isn't tidied away
+   with the rest. The weekly email applies the same rule (core/services/weekly_email.py). */
 export function isQuiet(project: Project, committedIds: Set<number>, today = new Date()): boolean {
-  return project.status === "active" && !committedIds.has(project.id) && daysIdle(project, today) >= QUIET_AFTER_DAYS;
+  return (
+    project.status === "active" &&
+    !committedIds.has(project.id) &&
+    !isDueSoon(project, today) &&
+    daysIdle(project, today) >= QUIET_AFTER_DAYS
+  );
 }
 
 export interface PastYear {

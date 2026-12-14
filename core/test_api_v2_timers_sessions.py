@@ -148,13 +148,22 @@ class V2TimersSessionsTests(TestCase):
         )
         response = self.client.post(
             reverse("api_v2:timer-stop", args=[stopped.id]),
-            {"end": "not-an-instant", "note": "ignored"},
+            {"end": "not-an-instant"},
             format="json",
             HTTP_IF_MATCH="0",
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], 1)
         self.assertIsNone(response.json()["note"])
+        # A note it can't save is reported, not dropped.
+        response = self.client.post(
+            reverse("api_v2:timer-stop", args=[stopped.id]),
+            {"note": "not saved"},
+            format="json",
+            HTTP_IF_MATCH="0",
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"]["details"]["unsaved"], {"note": "not saved"})
 
         active = SessionMutationService.create_session(
             user=self.user,

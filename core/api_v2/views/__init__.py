@@ -4,6 +4,7 @@ from .dashboard import DashboardAPIView, TimelineAPIView
 from .me import MeView, PreferencesView
 from .projects import (
     ProjectDetailView,
+    ProjectMergePreviewView,
     ProjectMergeView,
     ProjectRelatedSummaryView,
     ProjectsView,
@@ -17,7 +18,7 @@ from .recommendations import (
     RecommendationUsageView,
     TimerRecommendationsView,
 )
-from .sessions import SessionBestMatchOrderView, SessionDetailView, SessionRelatedSummaryView, SessionsView
+from .sessions import SessionBestMatchOrderView, SessionDetailView, SessionRelatedSummaryView, SessionSplitView, SessionsView
 from .timers import (
     TimerDetailView,
     TimerReminderDetailView,

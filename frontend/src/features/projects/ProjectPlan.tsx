@@ -5,7 +5,7 @@ import { useToast } from "@/app/toasts";
 import { formatJournalDuration, formatShortDate } from "@/lib/format";
 import type { ProjectDetail } from "@/api/types";
 import { failure, useDeleteReading, useLogReading, useReadings } from "./api";
-import { budgetUsed, deadline, formatValue, metricProgress, withUnit, type MetricKind } from "./plan";
+import { budgetUsed, deadline, formatValue, metricProgress, targetGap, withUnit, type MetricKind } from "./plan";
 
 type Reading = NonNullable<ReturnType<typeof useReadings>["data"]>[number];
 
@@ -103,8 +103,7 @@ function MetricTile({ project }: { project: ProjectDetail }) {
 
   let detail: string | null = null;
   if (current !== null && metric.target_value !== null) {
-    const gap = metric.target_value - current;
-    detail = Math.abs(gap) < 1e-9 ? "target reached" : `${withUnit(Math.abs(gap), metric.unit)} to go · target ${withUnit(metric.target_value, metric.unit)}`;
+    detail = targetGap(kind, current, start, metric.target_value, metric.unit).label;
   } else if (metric.target_value !== null) {
     detail = `target ${withUnit(metric.target_value, metric.unit)}`;
   }
