@@ -2233,6 +2233,7 @@ export interface components {
              *     * `gpt-6.2-sol` - gpt-6.2-sol
              *     * `gpt-6-astra` - gpt-6-astra
              *     * `gpt-6.2-astra` - gpt-6.2-astra
+             *     * `gpt-6.3-astra` - gpt-6.3-astra
              */
             weekly_recap_model?: components["schemas"]["WeeklyRecapModelEnum"];
             weekly_recap_effort?: components["schemas"]["LunaEffortEnum"];
@@ -3307,9 +3308,10 @@ export interface components {
          *     * `gpt-6.2-sol` - gpt-6.2-sol
          *     * `gpt-6-astra` - gpt-6-astra
          *     * `gpt-6.2-astra` - gpt-6.2-astra
+         *     * `gpt-6.3-astra` - gpt-6.3-astra
          * @enum {string}
          */
-        WeeklyRecapModelEnum: "gpt-6-luna" | "gpt-6.1-terra" | "gpt-6.1-sol" | "gpt-6.2-sol" | "gpt-6-astra" | "gpt-6.2-astra";
+        WeeklyRecapModelEnum: "gpt-6-luna" | "gpt-6.1-terra" | "gpt-6.1-sol" | "gpt-6.2-sol" | "gpt-6-astra" | "gpt-6.2-astra" | "gpt-6.3-astra";
         WeeklyReview: {
             /** Format: date-time */
             window_start: string;

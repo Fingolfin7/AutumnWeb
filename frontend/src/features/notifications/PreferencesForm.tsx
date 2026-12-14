@@ -3,6 +3,7 @@ import { useToast } from "@/app/toasts";
 import { FieldErrors, FormLevelErrors } from "@/features/contexts-tags/ui";
 import { NO_ERRORS, parseFormErrors, type FormErrors } from "@/features/contexts-tags/formErrors";
 import { useSavePreferences, type NotificationPreference } from "./api";
+import { effortLabel } from "@/lib/effort";
 import { clockText } from "./dates";
 
 /* Mirrors OPENAI_MODELS in llm_insights/services/handlers.py; the API rejects anything else. */
@@ -13,14 +14,9 @@ const RECAP_MODELS = [
   ["gpt-6.2-sol", "GPT-6.2 Sol"],
   ["gpt-6-astra", "GPT-6 Astra"],
   ["gpt-6.2-astra", "GPT-6.2 Astra"],
+  ["gpt-6.3-astra", "GPT-6.3 Astra"],
 ] as const;
-const RECAP_EFFORTS = [
-  ["low", "Low"],
-  ["medium", "Medium"],
-  ["high", "High"],
-  ["xhigh", "xHigh"],
-  ["max", "Max"],
-] as const;
+const RECAP_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -50,7 +46,7 @@ export function PreferencesForm({ preference }: { preference: NotificationPrefer
         weekly_review_enabled: review,
         weekly_review_email: reviewEmail,
         weekly_recap_model: recapModel as (typeof RECAP_MODELS)[number][0],
-        weekly_recap_effort: recapEffort as (typeof RECAP_EFFORTS)[number][0],
+        weekly_recap_effort: recapEffort as (typeof RECAP_EFFORTS)[number],
         commitment_check_time: checkTime,
         weekly_review_weekday: Number(weekday),
         weekly_review_time: reviewTime,
@@ -121,9 +117,9 @@ export function PreferencesForm({ preference }: { preference: NotificationPrefer
           <div className="field">
             <label htmlFor="id_weekly_recap_effort">Recap reasoning effort</label>
             <select id="id_weekly_recap_effort" value={recapEffort} onChange={(event) => setRecapEffort(event.target.value)}>
-              {RECAP_EFFORTS.map(([value, label]) => (
+              {RECAP_EFFORTS.map((value) => (
                 <option key={value} value={value}>
-                  {label}
+                  {effortLabel(value)}
                 </option>
               ))}
             </select>

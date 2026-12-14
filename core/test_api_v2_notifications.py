@@ -116,6 +116,15 @@ class PreferencesTests(NotificationsApiTestCase):
         self.assertIsNotNone(response.json()["next_commitment_check_at"])
         self.assertIsNotNone(response.json()["next_weekly_review_at"])
 
+    def test_the_weekly_recap_takes_gpt_6_3_astra(self):
+        self.assertEqual(self.client.get(PREFERENCES).json()["weekly_recap_model"], "gpt-6-luna")
+        response = self.client.patch(
+            PREFERENCES, {"weekly_recap_model": "gpt-6.3-astra", "weekly_recap_effort": "max"}, format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        preference = NotificationPreference.objects.get(user=self.user)
+        self.assertEqual((preference.weekly_recap_model, preference.weekly_recap_effort), ("gpt-6.3-astra", "max"))
+
 
 class ScheduleTests(NotificationsApiTestCase):
 

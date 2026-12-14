@@ -1,8 +1,9 @@
 # Luna timer recommendations
 
 Luna is the sole external recommendation provider, using `gpt-6-luna`.
-The timer Suggestions panel offers High or xHigh reasoning beside Apply & refresh.
-The choice is saved per account, defaults to xHigh, and does not affect Insights.
+The timer Suggestions panel offers Low, Medium, High, Extra high or Max reasoning
+beside Apply & refresh. The choice is saved per account, defaults to Extra high,
+and does not affect Insights.
 Changing effort requires a CSRF-protected POST and expires only that account's
 Luna cache. Effort is also in the cache fingerprint and usage ledger. An active
 generation retains its lease; the next request generates with the new effort

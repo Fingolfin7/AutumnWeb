@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, type ClipboardEvent, type FormEvent
 import { faPaperclip, faPaperPlane, faStop } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { AppLink, urls } from "@/app/links";
-import { effortLabel, effortsFor, openaiConnectionNote, pickEffort, providerLabel, type ModelSelection } from "./logic";
+import { effortLabel } from "@/lib/effort";
+import { effortsFor, openaiConnectionNote, pickEffort, providerLabel, type ModelSelection } from "./logic";
 import type { InsightOptions } from "./types";
 import { AttachmentTray } from "./AttachmentList";
 import { ACCEPT, MAX_FILES, type Draft } from "./attachments";

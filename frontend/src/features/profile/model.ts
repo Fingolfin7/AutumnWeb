@@ -1,4 +1,5 @@
 import type { components } from "@/api/schema";
+import { effortLabel } from "@/lib/effort";
 
 type S = components["schemas"];
 export type Account = S["Account"];
@@ -20,13 +21,9 @@ export const FILTER_UNITS: { value: FilterUnit; label: string }[] = [
   { value: "year_to_date", label: "Year to date" },
 ];
 
-export const LUNA_EFFORTS: { value: LunaEffort; label: string }[] = [
-  { value: "low", label: "Quick" },
-  { value: "medium", label: "Balanced" },
-  { value: "high", label: "Thorough" },
-  { value: "xhigh", label: "Very thorough" },
-  { value: "max", label: "Most thorough" },
-];
+export const LUNA_EFFORTS: { value: LunaEffort; label: string }[] = (
+  ["low", "medium", "high", "xhigh", "max"] as const
+).map((value) => ({ value, label: effortLabel(value) }));
 
 export const DIM_MAX = 85;
 

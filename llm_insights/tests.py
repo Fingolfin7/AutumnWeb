@@ -65,6 +65,7 @@ class InsightsViewProviderModelsTests(TestCase):
                 ("gpt-6.2-sol", "GPT-6.2 Sol"),
                 ("gpt-6-astra", "GPT-6 Astra"),
                 ("gpt-6.2-astra", "GPT-6.2 Astra"),
+                ("gpt-6.3-astra", "GPT-6.3 Astra"),
             ],
         )
 
@@ -125,6 +126,8 @@ class InsightsViewProviderModelsTests(TestCase):
             with self.subTest(model=old):
                 self.assertEqual(insight_handlers.validate_selection(models, provider, old), (provider, new))
         self.assertEqual(insight_handlers.validate_reasoning_effort("openai", "max", "gpt-6.2-astra"), "max")
+        self.assertEqual(insight_handlers.validate_selection(models, "openai", "gpt-6.3-astra"), ("openai", "gpt-6.3-astra"))
+        self.assertEqual(insight_handlers.validate_reasoning_effort("openai", "max", "gpt-6.3-astra"), "max")
         self.assertEqual(insight_handlers.validate_reasoning_effort("openai", "max", "gpt-5.5"), "high")
 
 

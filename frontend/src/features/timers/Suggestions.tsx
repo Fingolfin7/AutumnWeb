@@ -19,19 +19,16 @@ import { errorMessage } from "@/api/errors";
 import { useToast } from "@/app/toasts";
 import { useActiveContext } from "@/app/context";
 import { bootstrap } from "@/bootstrap";
+import { effortLabel } from "@/lib/effort";
 import { useStartTimer } from "./api";
 
 type Suggestion = components["schemas"]["TimerSuggestion"];
 type Luna = components["schemas"]["LunaRecommendations"];
 
 const LUNA_DEADLINE_MS = 195_000;
-const EFFORTS = [
-  ["low", "Low effort"],
-  ["medium", "Medium effort"],
-  ["high", "High effort"],
-  ["xhigh", "xHigh effort"],
-  ["max", "Max effort"],
-] as const;
+const EFFORTS = (["low", "medium", "high", "xhigh", "max"] as const).map(
+  (value) => [value, `${effortLabel(value)} effort`] as const,
+);
 
 /* Luna answers 202 while it is still thinking; poll every 5 s up to the old
    195 s budget. */

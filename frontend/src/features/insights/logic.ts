@@ -262,11 +262,6 @@ export function splitChatModel(value: string | undefined): { provider: string | 
   return at === -1 ? { provider: null, model: value } : { provider: value.slice(0, at), model: value.slice(at + 1) };
 }
 
-export function effortLabel(effort: string): string {
-  if (effort === "xhigh") return "Extra high";
-  return effort.charAt(0).toUpperCase() + effort.slice(1);
-}
-
 const PROVIDER_LABELS: Record<string, string> = { openai: "OpenAI", gemini: "Gemini", claude: "Claude" };
 
 export function providerLabel(provider: string): string {

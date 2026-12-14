@@ -10,6 +10,7 @@ OPENAI_MODELS = [
     ("gpt-6.2-sol", "GPT-6.2 Sol"),
     ("gpt-6-astra", "GPT-6 Astra"),
     ("gpt-6.2-astra", "GPT-6.2 Astra"),
+    ("gpt-6.3-astra", "GPT-6.3 Astra"),
 ]
 
 

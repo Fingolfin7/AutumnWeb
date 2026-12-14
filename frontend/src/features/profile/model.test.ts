@@ -7,6 +7,7 @@ import {
   detailsOf,
   hasCustomAvatar,
   keyActions,
+  LUNA_EFFORTS,
   prefsChanges,
   prefsDraft,
   validatePrefs,
@@ -87,6 +88,16 @@ describe("prefsChanges", () => {
     expect(prefsChanges(draft, prefs)).toBeNull();
     const ai = { ...prefs, ai_features_enabled: true } as Prefs;
     expect(prefsChanges({ ...prefsDraft(ai), luna: "low" }, ai)).toEqual({ luna_recommendation_effort: "low" });
+  });
+
+  it("names Luna's efforts the way Insights does", () => {
+    expect(LUNA_EFFORTS.map((option) => [option.value, option.label])).toEqual([
+      ["low", "Low"],
+      ["medium", "Medium"],
+      ["high", "High"],
+      ["xhigh", "Extra high"],
+      ["max", "Max"],
+    ]);
   });
 
   it("stores the related cutoff, and null at the server default", () => {
