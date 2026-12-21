@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
-import { faArrowLeft, faCheckCircle, faExclamationTriangle } from "@fortawesome/free-solid-svg-icons";
+import { faCheckCircle, faExclamationTriangle } from "@fortawesome/free-solid-svg-icons";
 import { AllocationEditor } from "@/components/AllocationEditor";
 import { Icon } from "@/components/Icon";
 import { LocalTimeNotice, useLocalTime } from "@/components/LocalTimeNotice";
@@ -8,7 +8,8 @@ import { ProjectCombobox } from "@/components/ProjectCombobox";
 import { NoteEditor } from "@/components/NoteEditor";
 import { ReadingField, readingValue } from "@/features/projects/ReadingField";
 import { Empty, ErrorState, Skeleton } from "@/components/states";
-import { AppLink, urls } from "@/app/links";
+import { urls } from "@/app/links";
+import { BackLink } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { useAllProjects, useSubprojects } from "@/api/meta";
 import { ApiError, errorMessage } from "@/api/errors";
@@ -50,9 +51,7 @@ function Missing() {
       </div>
       <Empty>That session no longer exists. It may have been deleted.</Empty>
       <div className="form-actions">
-        <AppLink className="btn btn--ghost" href={urls.sessions()}>
-          <Icon icon={faArrowLeft} /> Back
-        </AppLink>
+        <BackLink fallback={urls.sessions()} />
       </div>
     </>
   );
@@ -356,9 +355,7 @@ function SessionForm({ session }: { session: SessionRow }) {
         </section>
 
         <div className="form-actions">
-          <AppLink className="btn btn--ghost" href={urls.sessions()}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={urls.sessions()} />
           <button className="btn btn--primary btn--spacer" type="submit" disabled={update.isPending}>
             <Icon icon={faCheckCircle} /> {update.isPending ? "Saving..." : "Save changes"}
           </button>

@@ -1,7 +1,5 @@
 import { useId, useMemo, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
 import {
-  faArrowLeft,
   faArrowRight,
   faChartLine,
   faChevronDown,
@@ -14,6 +12,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { AppLink, urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { bootstrap } from "@/bootstrap";
 import { ApiError } from "@/api/errors";
@@ -73,7 +72,7 @@ export interface CommitmentFormProps {
    update_commitment.html). The scope metadata the old pages had injected is
    derived from the projects, subprojects, contexts and tags lists. */
 export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProps) {
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const projects = useAllProjects();
   const contexts = useContexts();
@@ -200,7 +199,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
       create.mutate(createPayload(current), {
         onSuccess: (created) => {
           toast.success("Commitment added successfully");
-          navigate(redirectFor(created));
+          finish(redirectFor(created));
         },
         onError: onFailure,
       });
@@ -224,7 +223,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
               ? `Commitment updated. Changes to ${changes.nextPeriod.join(", ")} apply from ${monthDayYear(queued.effective_from)}.`
               : "Commitment updated successfully",
           );
-          navigate(redirectFor(saved));
+          finish(redirectFor(saved));
         },
         onError: onFailure,
       },
@@ -240,7 +239,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
           toast.success(
             `Commitment restarted. ${keepBalance ? "The existing bank balance was carried forward." : "The bank balance was reset to zero."}`,
           );
-          navigate(redirectFor(saved));
+          finish(redirectFor(saved));
         },
         onError: onFailure,
       },
@@ -501,9 +500,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
               ) : null}
 
               <div className="form-actions">
-                <AppLink className="btn btn--ghost" href={urls.home()}>
-                  <Icon icon={faArrowLeft} /> {commitment ? "Back" : "Cancel"}
-                </AppLink>
+                <BackLink fallback={urls.home()} label={commitment ? "Back" : "Cancel"} />
                 {commitment ? (
                   <AppLink className="btn btn--stop" href={urls.deleteCommitment(commitment.id)}>
                     <Icon icon={faTrash} /> Delete

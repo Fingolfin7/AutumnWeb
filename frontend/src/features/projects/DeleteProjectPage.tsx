@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
-import { faArrowLeft, faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { useParams } from "react-router";
+import { faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
-import { AppLink, urls } from "@/app/links";
+import { urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { formatDate, formatDurationWords } from "@/lib/format";
 import type { ProjectDetail } from "@/api/types";
@@ -26,7 +27,7 @@ export default function DeleteProjectPage() {
 }
 
 function ConfirmDelete({ project, setDeleting }: { project: ProjectDetail; setDeleting: (deleting: boolean) => void }) {
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const remove = useDeleteProject();
   /* What the user was shown (or last chose to load): the delete only goes
@@ -43,7 +44,7 @@ function ConfirmDelete({ project, setDeleting }: { project: ProjectDetail; setDe
       {
         onSuccess: () => {
           toast.success("Project deleted successfully");
-          navigate(urls.projects());
+          finish(urls.projects());
         },
         onError: (error) => {
           setDeleting(false);
@@ -87,9 +88,7 @@ function ConfirmDelete({ project, setDeleting }: { project: ProjectDetail; setDe
       </p>
 
       <div className="form-actions">
-        <AppLink className="btn btn--ghost" href={urls.projects()}>
-          <Icon icon={faArrowLeft} /> Back
-        </AppLink>
+        <BackLink fallback={urls.projects()} />
         <button className="btn btn--stop btn--spacer" type="button" onClick={onDelete} disabled={remove.isPending}>
           <Icon icon={faTrash} /> Delete project
         </button>

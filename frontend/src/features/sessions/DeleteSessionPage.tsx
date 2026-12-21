@@ -1,9 +1,10 @@
 import { Fragment } from "react";
-import { Navigate, useNavigate, useParams } from "react-router";
-import { faArrowLeft, faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { Navigate, useParams } from "react-router";
+import { faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { Empty, ErrorState, Skeleton } from "@/components/states";
 import { AppLink, urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { ApiError } from "@/api/errors";
 import { formatDuration, formatTime } from "@/lib/format";
 import { parseSessionParam, useDeleteSession, useSession, type SessionRow } from "./api";
@@ -16,7 +17,7 @@ import { parseSessionParam, useDeleteSession, useSession, type SessionRow } from
 export default function DeleteSessionPage() {
   const { sessionId } = useParams();
   const query = useSession(sessionId);
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const remove = useDeleteSession();
 
   if (parseSessionParam(sessionId).kind === "invalid") return <Gone />;
@@ -43,7 +44,7 @@ export default function DeleteSessionPage() {
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          remove.mutate(session, { onSuccess: () => navigate(urls.sessions()) });
+          remove.mutate(session, { onSuccess: () => finish(urls.sessions()) });
         }}
       >
         <section className="slab session-list">
@@ -57,9 +58,7 @@ export default function DeleteSessionPage() {
         </p>
 
         <div className="form-actions">
-          <AppLink className="btn btn--ghost" href={urls.sessions()}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={urls.sessions()} />
           <button className="btn btn--stop btn--spacer" type="submit" disabled={remove.isPending}>
             <Icon icon={faTrash} /> {remove.isPending ? "Deleting..." : "Delete session"}
           </button>
@@ -77,9 +76,7 @@ function Gone() {
       </div>
       <Empty>That session no longer exists. It may already have been deleted.</Empty>
       <div className="form-actions">
-        <AppLink className="btn btn--ghost" href={urls.sessions()}>
-          <Icon icon={faArrowLeft} /> Back
-        </AppLink>
+        <BackLink fallback={urls.sessions()} />
       </div>
     </>
   );

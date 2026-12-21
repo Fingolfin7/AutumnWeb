@@ -1,8 +1,7 @@
 import { useParams } from "react-router";
-import { faArrowLeft } from "@fortawesome/free-solid-svg-icons";
-import { Icon } from "@/components/Icon";
 import { Empty, ErrorState, Skeleton } from "@/components/states";
-import { AppLink, urls } from "@/app/links";
+import { urls } from "@/app/links";
+import { BackLink } from "@/app/PageHistory";
 import { ApiError } from "@/api/errors";
 import { DeskHead } from "@/features/contexts-tags/ui";
 import { useCommitment } from "./api";
@@ -30,9 +29,7 @@ export default function UpdateCommitmentPage() {
         <DeskHead title="Commitment not found" />
         <section className="slab slab-pad">
           <Empty>That commitment no longer exists.</Empty>
-          <AppLink className="btn btn--ghost" href={urls.home()}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={urls.home()} />
         </section>
       </>
     );

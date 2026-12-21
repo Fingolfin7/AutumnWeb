@@ -1,9 +1,10 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { useNavigate, useParams } from "react-router";
-import { faArrowLeft, faCheckCircle, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { useParams } from "react-router";
+import { faCheckCircle, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { Empty, ErrorState, Skeleton } from "@/components/states";
 import { AppLink, urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { useAllProjects } from "@/api/meta";
 import { RelatedCommitments } from "@/features/commitments/RelatedCommitments";
@@ -36,9 +37,7 @@ export default function UpdateContextPage() {
         <DeskHead title="Context not found" />
         <section className="slab slab-pad">
           <Empty>That context no longer exists.</Empty>
-          <AppLink className="btn btn--ghost" href={urls.contexts()}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={urls.contexts()} />
         </section>
       </>
     );
@@ -48,7 +47,7 @@ export default function UpdateContextPage() {
 
 /* Mounted once the record exists, so the fields start from its values. */
 function ContextEditor({ item, all }: { item: Context; all: Context[] }) {
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const projects = useAllProjects();
   const update = useUpdateContext(item.id);
@@ -74,7 +73,7 @@ function ContextEditor({ item, all }: { item: Context; all: Context[] }) {
       {
         onSuccess: () => {
           toast.success("Context updated successfully");
-          navigate(urls.contexts());
+          finish(urls.contexts());
         },
         onError: (error) => setErrors(parseFormErrors(error, { conflictField: "name" })),
       },
@@ -106,9 +105,7 @@ onChange={(event) => setName(event.target.value)}
               <FieldErrors errors={errors.fields.description} />
             </div>
             <div className="form-actions">
-              <AppLink className="btn btn--ghost" href={urls.contexts()}>
-                <Icon icon={faArrowLeft} /> Back
-              </AppLink>
+              <BackLink fallback={urls.contexts()} />
               <button type="submit" className="btn btn--primary" disabled={update.isPending}>
                 <Icon icon={faCheckCircle} /> Save changes
               </button>

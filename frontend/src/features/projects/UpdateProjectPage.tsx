@@ -4,6 +4,7 @@ import { faCheckCircle, faCodeBranch, faPen, faPlus, faSitemap, faTrash } from "
 import { Icon } from "@/components/Icon";
 import { Disclose } from "@/components/Disclose";
 import { AppLink, urls } from "@/app/links";
+import { BackLink } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { formatJournalDuration, formatShortDate } from "@/lib/format";
 import type { Project, ProjectDetail } from "@/api/types";
@@ -116,6 +117,7 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
 
   return (
     <>
+      <BackLink fallback={urls.projects()} />
       <header className="desk-head project-head">
         <div className="project-head-title">
           <p className="page-eyebrow">

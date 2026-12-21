@@ -4,6 +4,7 @@ import { IsRestoringProvider, QueryClient, QueryClientProvider, useIsFetching, u
 import { ToastProvider } from "./toasts";
 import { ActiveContextProvider } from "./context";
 import { Shell } from "./Shell";
+import { PageHistory } from "./PageHistory";
 import { pages } from "./routePatterns";
 import { Skeleton } from "@/components/states";
 import { NotFound } from "./NotFound";
@@ -62,12 +63,14 @@ function Layout() {
       <LiveTitle />
       <CommandPalette />
       <OfflineSync />
-      <Shell>
-        <UnsentStops />
-        <Suspense fallback={<Skeleton lines={5} />}>
-          <Outlet />
-        </Suspense>
-      </Shell>
+      <PageHistory>
+        <Shell>
+          <UnsentStops />
+          <Suspense fallback={<Skeleton lines={5} />}>
+            <Outlet />
+          </Suspense>
+        </Shell>
+      </PageHistory>
     </ActiveContextProvider>
   );
 }

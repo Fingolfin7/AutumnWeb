@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate, useParams } from "react-router";
-import { faArrowLeft, faCheckCircle } from "@fortawesome/free-solid-svg-icons";
+import { useParams } from "react-router";
+import { faCheckCircle } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { AppLink, urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { usePickerProjects, useTags } from "@/api/meta";
 import type { Project } from "@/api/types";
@@ -23,7 +24,7 @@ export default function CreateSubprojectPage() {
 }
 
 function CreateSubprojectForm({ project }: { project: Project }) {
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const tags = useTags();
   const create = useCreateSubproject(project);
@@ -42,7 +43,7 @@ function CreateSubprojectForm({ project }: { project: Project }) {
         onSuccess: (result) => {
           if (result === "queued") toast.info(`Saved ${name.trim()} on this device. It syncs when Autumn can be reached.`);
           else toast.success("Subproject created successfully");
-          navigate(urls.projects());
+          finish(back);
         },
         onError: (error) => {
           if (splitErrors(error, ["name", "description"], "name").general.length) toast.error(failure("create the subproject", error));
@@ -95,9 +96,7 @@ function CreateSubprojectForm({ project }: { project: Project }) {
         </section>
 
         <div className="form-actions">
-          <AppLink className="btn btn--ghost" href={back}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={back} />
           <button className="btn btn--primary btn--spacer" type="submit" id="create-subproject" disabled={create.isPending}>
             <Icon icon={faCheckCircle} /> Create subproject
           </button>

@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
-import { faArrowLeft, faCheck } from "@fortawesome/free-solid-svg-icons";
+import { faCheck } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { LocalTimeNotice, useLocalTime, type LocalTimeField } from "@/components/LocalTimeNotice";
 import { NoteEditor } from "@/components/NoteEditor";
 import { ReadingField, readingValue } from "@/features/projects/ReadingField";
 import { AllocationEditor } from "@/components/AllocationEditor";
-import { AppLink, urls } from "@/app/links";
+import { urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { FieldErrors, FormLevelErrors } from "@/features/contexts-tags/ui";
 import { NO_ERRORS, parseFormErrors, type FormErrors } from "@/features/contexts-tags/formErrors";
@@ -42,7 +42,7 @@ export function exactInstant(field: LocalTimeField, original: string | undefined
    tap; the length buttons move the start and keep the end. A prefill opens
    it on an exact stretch instead, to the second. */
 export function LogSessionForm({ pick, autoFocus, prefill = null }: { pick: ProjectPick; autoFocus: boolean; prefill?: LogPrefill | null }) {
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const log = useLogSession();
   const [uuid] = useState(() => crypto.randomUUID());
@@ -95,16 +95,16 @@ export function LogSessionForm({ pick, autoFocus, prefill = null }: { pick: Proj
       onSuccess: (result) => {
         if (result === "queued") {
           toast.info(`Saved ${formatDurationWords(minutes)} of ${project.name} on this device. It syncs when Autumn can be reached.`);
-          navigate(prefill?.next ?? urls.timers());
+          finish(prefill?.next ?? urls.timers());
           return;
         }
         toast.success(`Logged ${formatDurationWords(minutes)} of ${project.name}.`);
         if (prefill?.next) {
-          navigate(prefill.next);
+          finish(prefill.next);
           return;
         }
         const day = (iso: string) => localDateKey(new Date(iso));
-        navigate(`${urls.sessions()}?start_date=${day(input.start)}&end_date=${day(input.end)}`);
+        finish(`${urls.sessions()}?start_date=${day(input.start)}&end_date=${day(input.end)}`);
       },
       onError: (error) => setErrors(parseFormErrors(error, { fieldMap: { subproject_ids: "project_id", subproject_allocations: "form" } })),
     });
@@ -154,9 +154,7 @@ export function LogSessionForm({ pick, autoFocus, prefill = null }: { pick: Proj
         <AllocationEditor items={chosen.map((s) => ({ id: s.id, name: s.name }))} onChange={setAllocations} collapsible />
       </section>
       <div className="form-actions">
-        <AppLink className="btn btn--ghost" href={prefill?.next ?? urls.timers()}>
-          <Icon icon={faArrowLeft} /> Back
-        </AppLink>
+        <BackLink fallback={urls.timers()} to={prefill?.next} />
         <button type="submit" id="log-session" className="btn btn--primary btn--lg btn--spacer" disabled={log.isPending}>
           <Icon icon={faCheck} /> Log session
         </button>

@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
-import { faArrowLeft, faCheckCircle } from "@fortawesome/free-solid-svg-icons";
+import { faCheckCircle } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
-import { AppLink, urls } from "@/app/links";
+import { urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { useContexts } from "@/api/meta";
 import { failure, useCreateProject } from "./api";
@@ -15,7 +15,7 @@ import { emptyPlan, planErrors, planPatch, type PlanValues } from "./plan";
 const FIELDS = ["name", "description", "context_id", "tag_ids", "status", "due_date", "estimate_minutes", "metric"];
 
 export default function CreateProjectPage() {
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const contexts = useContexts();
   const create = useCreateProject();
@@ -44,7 +44,7 @@ export default function CreateProjectPage() {
         onSuccess: (result) => {
           if (result === "queued") toast.info(`Saved ${values.name.trim()} on this device. It syncs when Autumn can be reached.`);
           else toast.success("Project created successfully");
-          navigate(urls.projects());
+          finish(urls.projects());
         },
         onError: (error) => {
           if (!splitErrors(error, FIELDS, "name").general.length) return;
@@ -72,9 +72,7 @@ export default function CreateProjectPage() {
           <PlanFields values={plan} onChange={setPlan} errors={{ ...errors.fields, ...planProblems }} />
         </section>
         <div className="form-actions">
-          <AppLink className="btn btn--ghost" href={urls.projects()}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={urls.projects()} />
           <button className="btn btn--primary btn--spacer" type="submit" id="create-project" disabled={create.isPending}>
             <Icon icon={faCheckCircle} /> Create project
           </button>

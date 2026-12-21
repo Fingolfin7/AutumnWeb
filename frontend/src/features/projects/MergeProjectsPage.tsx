@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
-import { faArrowLeft, faCodeBranch } from "@fortawesome/free-solid-svg-icons";
+import { faCodeBranch } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
-import { AppLink, urls } from "@/app/links";
+import { urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { useAllProjects } from "@/api/meta";
 import type { Project } from "@/api/types";
@@ -28,7 +28,7 @@ export function planSummary(project: Project): string {
 }
 
 export default function MergeProjectsPage() {
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const projects = useAllProjects();
   const merge = useMergeProjects();
@@ -70,7 +70,7 @@ export default function MergeProjectsPage() {
       {
         onSuccess: (merged) => {
           toast.success(`Successfully merged '${a.name}' and '${b.name}' into '${merged.name}'`);
-          navigate(urls.projects());
+          finish(urls.projects());
         },
         onError: (error) => {
           if (splitErrors(error, FIELDS, "new_name").general.length) toast.error(failure("merge the projects", error));
@@ -205,9 +205,7 @@ export default function MergeProjectsPage() {
           </section>
 
           <div className="form-actions">
-            <AppLink className="btn btn--ghost" href={urls.projects()}>
-              <Icon icon={faArrowLeft} /> Back
-            </AppLink>
+            <BackLink fallback={urls.projects()} />
             <button className="btn btn--primary btn--spacer" type="submit" disabled={merge.isPending || blocked}>
               <Icon icon={faCodeBranch} /> Merge projects
             </button>

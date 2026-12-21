@@ -1,8 +1,9 @@
-import { useParams, useNavigate } from "react-router";
-import { faArrowLeft, faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { useParams } from "react-router";
+import { faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { Empty, ErrorState, Skeleton } from "@/components/states";
-import { AppLink, urls } from "@/app/links";
+import { urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { errorMessage } from "@/api/errors";
 import { useContextById, useDeleteContext } from "./api";
@@ -11,7 +12,7 @@ import { DeskHead } from "./ui";
 /* "Delete context?" confirmation (templates/core/delete_context.html). */
 export default function DeleteContextPage() {
   const id = Number(useParams().contextId);
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const { query, item, missing } = useContextById(id);
   const remove = useDeleteContext();
@@ -33,9 +34,7 @@ export default function DeleteContextPage() {
         <DeskHead title="Delete context?" />
         <section className="slab slab-pad">
           <Empty>That context no longer exists.</Empty>
-          <AppLink className="btn btn--ghost" href={urls.contexts()}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={urls.contexts()} />
         </section>
       </>
     );
@@ -45,7 +44,7 @@ export default function DeleteContextPage() {
     remove.mutate(item.id, {
       onSuccess: () => {
         toast.success("Context deleted successfully");
-        navigate(urls.contexts());
+        finish(urls.contexts());
       },
     });
 
@@ -73,9 +72,7 @@ export default function DeleteContextPage() {
       ) : null}
 
       <div className="form-actions">
-        <AppLink className="btn btn--ghost" href={urls.contexts()}>
-          <Icon icon={faArrowLeft} /> Back
-        </AppLink>
+        <BackLink fallback={urls.contexts()} />
         <button type="button" className="btn btn--stop btn--spacer" onClick={confirm} disabled={remove.isPending}>
           <Icon icon={faTrash} /> Delete context
         </button>

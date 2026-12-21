@@ -1,9 +1,10 @@
 import { useEffect, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router";
-import { faArrowLeft, faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { ErrorState, Skeleton } from "@/components/states";
 import { AppLink, urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { errorMessage } from "@/api/errors";
 import { elapsedSeconds, formatDurationWords } from "@/lib/format";
@@ -17,6 +18,7 @@ export default function RemoveTimerPage() {
   const timers = useTimers();
   const remove = useDeleteTimer();
   const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const now = useNow();
   const timer = timers.data?.find((t) => t.id === id);
@@ -44,7 +46,7 @@ export default function RemoveTimerPage() {
       .mutateAsync(timer)
       .then(() => {
         toast.success("Removed timer");
-        navigate(urls.timers());
+        finish(urls.timers());
       })
       .catch((error) => toast.error(`Couldn't remove: ${errorMessage(error)}`));
   };
@@ -82,9 +84,7 @@ export default function RemoveTimerPage() {
           <AppLink href={urls.stopTimer(timer.id)}>stop it</AppLink> instead.
         </p>
         <div className="form-actions">
-          <AppLink className="btn btn--ghost" href={urls.timers()}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={urls.timers()} />
           <button className="btn btn--stop btn--spacer" type="submit" disabled={remove.isPending}>
             <Icon icon={faTrash} /> Remove timer
           </button>

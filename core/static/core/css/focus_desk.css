@@ -1074,7 +1074,8 @@ body.bg-active .dim-control { display: flex; }
      max-width instead. Overriding max-width alone does nothing here. */
   .screen { width: 100%; max-width: 90rem; padding-left: var(--s5); padding-right: var(--s5); }
   .screen-pad { padding-bottom: var(--s6); }
-  .app-header { position: sticky; top: 0; z-index: 45; }
+  /* Only the pill sticks. A sticky full-width header would sit over its
+     links, and the context and dimming controls can overlap them. */
   /* body reserves --tabbar-h at the bottom so the fixed phone tabbar never
      covers the last row. Up here the tabbar is a sticky pill at the TOP, so
      that reservation is 100px of dead space at the foot of every page. */

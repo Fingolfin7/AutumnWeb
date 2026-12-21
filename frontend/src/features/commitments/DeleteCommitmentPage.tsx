@@ -1,8 +1,9 @@
-import { useNavigate, useParams } from "react-router";
-import { faArrowLeft, faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { useParams } from "react-router";
+import { faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { Empty, ErrorState, Skeleton } from "@/components/states";
-import { AppLink, urls } from "@/app/links";
+import { urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { ApiError, errorMessage } from "@/api/errors";
 import { DeskHead } from "@/features/contexts-tags/ui";
@@ -14,7 +15,7 @@ import { measureLabel, periodLabel } from "./formModel";
 /* "Delete commitment?" confirmation (templates/core/delete_commitment.html). */
 export default function DeleteCommitmentPage() {
   const id = Number(useParams().commitmentId);
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const remove = useDeleteCommitment(id);
   /* Once deleted, stop reading it: the refetch after invalidation would 404. */
@@ -36,9 +37,7 @@ export default function DeleteCommitmentPage() {
         <DeskHead title="Delete commitment?" />
         <section className="slab slab-pad">
           <Empty>That commitment no longer exists.</Empty>
-          <AppLink className="btn btn--ghost" href={urls.home()}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={urls.home()} />
         </section>
       </>
     );
@@ -51,7 +50,7 @@ export default function DeleteCommitmentPage() {
     remove.mutate(c.version, {
       onSuccess: () => {
         toast.success("Commitment deleted successfully");
-        navigate(redirectFor(c));
+        finish(redirectFor(c));
       },
     });
 
@@ -103,9 +102,7 @@ export default function DeleteCommitmentPage() {
       ) : null}
 
       <div className="form-actions">
-        <AppLink className="btn btn--ghost" href={urls.home()}>
-          <Icon icon={faArrowLeft} /> Back
-        </AppLink>
+        <BackLink fallback={urls.home()} />
         <button className="btn btn--stop btn--spacer" type="button" id="delete-commitment" onClick={confirm} disabled={remove.isPending}>
           <Icon icon={faTrash} /> Delete commitment
         </button>

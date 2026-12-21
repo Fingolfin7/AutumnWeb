@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate, useParams } from "react-router";
-import { faArrowLeft, faCodeBranch } from "@fortawesome/free-solid-svg-icons";
+import { useParams } from "react-router";
+import { faCodeBranch } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { AppLink, urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { useSubprojects } from "@/api/meta";
 import { formatDurationWords, pluralize } from "@/lib/format";
@@ -19,7 +20,7 @@ export default function MergeSubprojectsPage() {
 }
 
 function MergeSubprojectsForm({ projectId, projectName }: { projectId: number; projectName: string }) {
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const subprojects = useSubprojects(projectId);
   const merge = useMergeSubprojects();
@@ -45,7 +46,7 @@ function MergeSubprojectsForm({ projectId, projectName }: { projectId: number; p
       {
         onSuccess: (merged) => {
           toast.success(`Successfully merged '${a.name}' and '${b.name}' into '${merged.name}'`);
-          navigate(urls.updateProject(projectId));
+          finish(urls.updateProject(projectId));
         },
         onError: (error) => {
           if (splitErrors(error, FIELDS, "new_name").general.length) toast.error(failure("merge the subprojects", error));
@@ -124,9 +125,7 @@ function MergeSubprojectsForm({ projectId, projectName }: { projectId: number; p
           </section>
 
           <div className="form-actions">
-            <AppLink className="btn btn--ghost" href={urls.updateProject(projectId)}>
-              <Icon icon={faArrowLeft} /> Back
-            </AppLink>
+            <BackLink fallback={urls.updateProject(projectId)} />
             <button className="btn btn--primary btn--spacer" type="submit" disabled={merge.isPending}>
               <Icon icon={faCodeBranch} /> Merge subprojects
             </button>

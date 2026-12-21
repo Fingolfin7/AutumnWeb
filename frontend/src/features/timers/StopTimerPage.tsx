@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
-import { faArrowLeft, faStopwatch } from "@fortawesome/free-solid-svg-icons";
+import { faStopwatch } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { LocalTimeNotice, useLocalTime } from "@/components/LocalTimeNotice";
 import { NoteEditor } from "@/components/NoteEditor";
 import { AllocationEditor } from "@/components/AllocationEditor";
 import { ErrorState, Skeleton } from "@/components/states";
-import { AppLink, urls } from "@/app/links";
+import { urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast, type Celebration } from "@/app/toasts";
 import { api, unwrap } from "@/api/client";
 import { ApiError, errorMessage } from "@/api/errors";
@@ -55,7 +56,7 @@ export default function StopTimerPage() {
 }
 
 function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requestedAt: number; onSubmitting: () => void }) {
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const invalidate = useInvalidate();
   const stop = useStopTimer();
@@ -138,7 +139,7 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
         toast.success("Stopped timer");
       }
       invalidate("timers", "sessions", ...(readingNumber !== null ? (["projects"] as const) : []));
-      navigate(urls.timers());
+      finish(urls.timers());
     } catch (error) {
       if (error instanceof ApiError && error.status === 400) {
         const details = (error.details ?? {}) as Record<string, string[] | string>;
@@ -219,9 +220,7 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
           <AllocationEditor items={items} onChange={setAllocations} collapsible />
         </section>
         <div className="form-actions">
-          <AppLink className="btn btn--ghost" href={urls.timers()}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={urls.timers()} />
           <button className="btn btn--stop btn--lg btn--spacer" type="submit" disabled={busy}>
             <Icon icon={faStopwatch} /> Stop timer
           </button>

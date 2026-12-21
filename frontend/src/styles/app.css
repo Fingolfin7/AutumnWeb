@@ -31,6 +31,26 @@
 .icon.disclose-icon { width: 1.25rem; }
 .icon.profile-auth-icon { width: 1.4rem; }
 .icon--spin { animation: icon-spin 1s linear infinite; }
+
+.back-to-top {
+  position: fixed;
+  z-index: 35;
+  right: calc(var(--s4) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--tabbar-h) + var(--s5) + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  color: var(--brand);
+  background: var(--slab-solid);
+  box-shadow: var(--edge), var(--e2);
+}
+.back-to-top:focus-visible { box-shadow: var(--focus-ring); }
+.back-to-top:hover { background: var(--raised-2); }
+@media (min-width: 1000px) {
+  .back-to-top { bottom: var(--s5); right: var(--s5); }
+}
 @keyframes icon-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .icon--spin { animation: none; } }
 
@@ -609,6 +629,7 @@
 /* ------------------------------------------------------ Project page
    Opens on the project, not on a form: the brief and the way back in (Start,
    or start straight on a subproject), then its numbers. Editing is a mode. */
+main > .btn:has(+ .desk-head) { margin-bottom: var(--s3); }
 .project-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s4); }
 .project-head-title { min-width: 0; }
 .project-head .page-title { overflow-wrap: anywhere; }

@@ -1,8 +1,9 @@
-import { useParams, useNavigate } from "react-router";
-import { faArrowLeft, faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { useParams } from "react-router";
+import { faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { Empty, ErrorState, Skeleton } from "@/components/states";
-import { AppLink, urls } from "@/app/links";
+import { urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { errorMessage } from "@/api/errors";
 import { useDeleteTag, useTagById } from "./api";
@@ -11,7 +12,7 @@ import { DeskHead, tagStyle } from "./ui";
 /* "Delete tag?" confirmation (templates/core/delete_tag.html). */
 export default function DeleteTagPage() {
   const id = Number(useParams().tagId);
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const { query, item, missing } = useTagById(id);
   const remove = useDeleteTag();
@@ -33,9 +34,7 @@ export default function DeleteTagPage() {
         <DeskHead title="Delete tag?" />
         <section className="slab slab-pad">
           <Empty>That tag no longer exists.</Empty>
-          <AppLink className="btn btn--ghost" href={urls.tags()}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={urls.tags()} />
         </section>
       </>
     );
@@ -45,7 +44,7 @@ export default function DeleteTagPage() {
     remove.mutate(item.id, {
       onSuccess: () => {
         toast.success("Tag deleted successfully");
-        navigate(urls.tags());
+        finish(urls.tags());
       },
     });
 
@@ -82,9 +81,7 @@ export default function DeleteTagPage() {
       ) : null}
 
       <div className="form-actions">
-        <AppLink className="btn btn--ghost" href={urls.tags()}>
-          <Icon icon={faArrowLeft} /> Back
-        </AppLink>
+        <BackLink fallback={urls.tags()} />
         <button type="button" className="btn btn--stop btn--spacer" onClick={confirm} disabled={remove.isPending}>
           <Icon icon={faTrash} /> Delete tag
         </button>

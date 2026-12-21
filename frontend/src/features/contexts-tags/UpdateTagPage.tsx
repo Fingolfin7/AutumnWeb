@@ -1,9 +1,10 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
-import { faArrowLeft, faCheckCircle, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { useParams, useSearchParams } from "react-router";
+import { faCheckCircle, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { Empty, ErrorState, Skeleton } from "@/components/states";
 import { AppLink, urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useActiveContext } from "@/app/context";
 import { useToast } from "@/app/toasts";
 import { useAllProjects, useContexts } from "@/api/meta";
@@ -38,9 +39,7 @@ export default function UpdateTagPage() {
         <DeskHead title="Tag not found" />
         <section className="slab slab-pad">
           <Empty>That tag no longer exists.</Empty>
-          <AppLink className="btn btn--ghost" href={urls.tags()}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={urls.tags()} />
         </section>
       </>
     );
@@ -50,7 +49,7 @@ export default function UpdateTagPage() {
 
 /* Mounted once the record exists, so the fields start from its values. */
 function TagEditor({ item, all }: { item: Tag; all: Tag[] }) {
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const { contextId } = useActiveContext();
@@ -88,7 +87,7 @@ function TagEditor({ item, all }: { item: Tag; all: Tag[] }) {
       {
         onSuccess: () => {
           toast.success("Tag updated successfully");
-          navigate(urls.tags());
+          finish(urls.tags());
         },
         onError: (error) => setErrors(parseFormErrors(error, { conflictField: "name" })),
       },
@@ -134,9 +133,7 @@ onChange={(event) => setName(event.target.value)}
               ) : null}
             </div>
             <div className="form-actions">
-              <AppLink className="btn btn--ghost" href={urls.tags()}>
-                <Icon icon={faArrowLeft} /> Back
-              </AppLink>
+              <BackLink fallback={urls.tags()} />
               <button type="submit" className="btn btn--primary" disabled={update.isPending}>
                 <Icon icon={faCheckCircle} /> Save changes
               </button>
@@ -152,7 +149,7 @@ onChange={(event) => setName(event.target.value)}
               <select
                 id="tag-context-select"
                 value={scope}
-                onChange={(event) => setParams(event.target.value ? { context: event.target.value } : {}, { replace: true })}
+                onChange={(event) => setParams(event.target.value ? { context: event.target.value } : {}, { replace: true, preventScrollReset: true })}
               >
                 <option value="all">All</option>
                 {(contexts.data ?? []).map((ctx) => (

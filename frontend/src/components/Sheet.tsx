@@ -46,7 +46,7 @@ function useModalFocus(open: boolean, onClose: () => void, panel: React.RefObjec
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = overflow;
-      opener?.focus?.();
+      opener?.focus?.({ preventScroll: true });
     };
   }, [open, panel]);
 }

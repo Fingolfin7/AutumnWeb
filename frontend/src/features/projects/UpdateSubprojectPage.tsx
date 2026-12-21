@@ -3,6 +3,7 @@ import { useParams } from "react-router";
 import { faCheckCircle, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { AppLink, urls } from "@/app/links";
+import { BackLink } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { formatDate, formatDurationWords } from "@/lib/format";
 import type { Subproject } from "@/api/types";
@@ -93,6 +94,7 @@ function SubprojectView({ subproject, projectName }: { subproject: Subproject; p
 
   return (
     <>
+      <BackLink fallback={urls.updateProject(subproject.project_id)} />
       <PageHead
         eyebrow={
           <AppLink className="text-red" href={urls.updateProject(subproject.project_id)}>

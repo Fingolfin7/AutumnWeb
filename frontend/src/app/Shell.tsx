@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import {
   faAdjust,
+  faArrowUp,
   faBrain,
   faChartPie,
   faCog,
@@ -55,11 +56,12 @@ function isActive(tab: Tab, pathname: string) {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
+  const main = useRef<HTMLElement>(null);
   const boot = bootstrap();
   const [moreOpen, setMoreOpen] = useState(false);
 
-  useEffect(() => setMoreOpen(false), [pathname]);
+  useEffect(() => setMoreOpen(false), [key]);
 
   useEffect(() => {
     const interval = 60 * 60 * 1000;
@@ -127,7 +129,8 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </nav>
 
-      <main className="screen screen-pad">{children}</main>
+      <main className="screen screen-pad" ref={main} tabIndex={-1}>{children}</main>
+      <BackToTop onFocusTop={() => main.current?.focus({ preventScroll: true })} />
 
       <Sheet open={moreOpen} onClose={() => setMoreOpen(false)} title={boot.user.username}>
         <div className="sheet-list">
@@ -144,6 +147,37 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </Sheet>
     </div>
+  );
+}
+
+function BackToTop({ onFocusTop }: { onFocusTop: () => void }) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const update = () => setVisible(window.scrollY >= window.innerHeight);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+
+  if (!visible) return null;
+  return (
+    <button
+      className="back-to-top"
+      type="button"
+      aria-label="Back to top"
+      title="Back to top"
+      onClick={() => {
+        onFocusTop();
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        window.scrollTo({ top: 0, behavior: reduced ? "instant" : "smooth" });
+      }}
+    >
+      <Icon icon={faArrowUp} />
+    </button>
   );
 }
 

@@ -13,7 +13,7 @@ export function RelatedSlider({ summary, loading }: { summary: RelatedSummary; l
     const param = similarityParam(value, summary.default);
     if (param === null) next.delete("similarity");
     else next.set("similarity", param);
-    setParams(next);
+    setParams(next, { preventScrollReset: true });
   };
   return (
     <SimilaritySlider

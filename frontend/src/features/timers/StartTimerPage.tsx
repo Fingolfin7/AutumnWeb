@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
-import { useNavigate, useSearchParams } from "react-router";
-import { faArrowLeft } from "@fortawesome/free-solid-svg-icons";
-import { Icon } from "@/components/Icon";
+import { useSearchParams } from "react-router";
 import { LocalTimeNotice, useLocalTime } from "@/components/LocalTimeNotice";
-import { AppLink, isAppPath, urls } from "@/app/links";
+import { isAppPath, urls } from "@/app/links";
+import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { errorMessage } from "@/api/errors";
 import { bootstrap } from "@/bootstrap";
@@ -95,7 +94,7 @@ export default function StartTimerPage() {
 }
 
 function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean }) {
-  const navigate = useNavigate();
+  const finish = useFinishForm();
   const toast = useToast();
   const start = useStartTimer();
   const { project, chosen } = pick;
@@ -175,7 +174,7 @@ function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean 
       },
     );
     /* Optimistic: the new card is already on the Timers page. */
-    navigate(urls.timers());
+    finish(urls.timers());
   };
 
   const zone = bootstrap().profile.timezone || "UTC";
@@ -352,9 +351,7 @@ function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean 
           </fieldset>
         </section>
         <div className="form-actions">
-          <AppLink className="btn btn--ghost" href={urls.timers()}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={urls.timers()} />
           <span className="start-summary">{summary}</span>
           <button type="submit" id="start-timer" className="btn btn--primary btn--lg btn--spacer" disabled={!project || start.isPending}>
             <span className="hourglass-icon" aria-hidden="true" /> Start timer

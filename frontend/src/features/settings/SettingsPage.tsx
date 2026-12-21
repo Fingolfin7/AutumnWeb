@@ -5,6 +5,7 @@ import { csrfToken } from "@/lib/csrf";
 import { clearPersistedQueries } from "@/app/persist";
 import { useAccount, useProfilePreferences } from "@/features/profile/api";
 import { AppLink } from "@/app/links";
+import { ReturnLink } from "@/app/PageHistory";
 import { Icon } from "@/components/Icon";
 import ProfilePage from "@/features/profile/ProfilePage";
 import ContextsPage from "@/features/contexts-tags/ContextsPage";
@@ -68,7 +69,7 @@ export default function SettingsPage() {
   const activeId = id === "search" ? "ai" : DATA_SECTIONS.includes(id ?? "") ? "backup" : id;
   return <div className={`settings-page${section ? " settings-page--section" : ""}`}>
     <header className="settings-heading">
-      {section ? <AppLink className="settings-back" href="/settings/" aria-label="All settings"><span aria-hidden="true">&lsaquo;</span></AppLink> : null}
+      {section ? <ReturnLink className="settings-back" href="/settings/" aria-label="All settings"><span aria-hidden="true">&lsaquo;</span></ReturnLink> : null}
       <h1 className="page-title">{section?.title ?? "Settings"}</h1>
       <p>{section?.description ?? "Your account and workspace."}</p>
     </header>

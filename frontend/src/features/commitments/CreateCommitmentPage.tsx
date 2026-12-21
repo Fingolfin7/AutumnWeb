@@ -1,8 +1,7 @@
 import { useParams, useSearchParams } from "react-router";
-import { faArrowLeft } from "@fortawesome/free-solid-svg-icons";
-import { Icon } from "@/components/Icon";
 import { Empty, ErrorState, Skeleton } from "@/components/states";
-import { AppLink, urls } from "@/app/links";
+import { urls } from "@/app/links";
+import { BackLink } from "@/app/PageHistory";
 import { useAllProjects, useContexts, useTags } from "@/api/meta";
 import { DeskHead } from "@/features/contexts-tags/ui";
 import { useAllSubprojects } from "./api";
@@ -62,9 +61,7 @@ export default function CreateCommitmentPage() {
         <DeskHead title="New commitment" />
         <section className="slab slab-pad">
           <Empty>That project no longer exists.</Empty>
-          <AppLink className="btn btn--ghost" href={urls.projects()}>
-            <Icon icon={faArrowLeft} /> Back
-          </AppLink>
+          <BackLink fallback={urls.projects()} />
         </section>
       </>
     );

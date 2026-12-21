@@ -101,11 +101,11 @@ export default function ChartsPage() {
     const next = parseKind(value);
     setDraft((current) => ({ ...current, chart_type: next }));
     /* No history entry: Back should leave the page, not step through types. */
-    setParams(writeFilters({ ...applied, chart_type: next }), { replace: true });
+    setParams(writeFilters({ ...applied, chart_type: next }), { replace: true, preventScrollReset: true });
   };
   const toggleCompare = (compare: boolean) => {
     setDraft((current) => ({ ...current, compare }));
-    setParams(writeFilters({ ...applied, compare }), { replace: true });
+    setParams(writeFilters({ ...applied, compare }), { replace: true, preventScrollReset: true });
   };
 
   /* The project picker narrows itself to the context and tags chosen beside
