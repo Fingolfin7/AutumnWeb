@@ -95,6 +95,8 @@ Set `PYTHON` to the interpreter that has the project's requirements. The script 
 
 Choose the ZIP on the same page to see the destination account, the records it would add and any conflicts. Resolve conflicts in the destination before applying the restore. Complete a running timer before backing it up. Sign-in credentials, AI keys, connected apps and browser notification subscriptions are set up separately on the destination.
 
+Both the web app and the recovery command upgrade older backups in memory during preview and restore. The original ZIP stays unchanged. New backups use version 2. Use an up-to-date installation to restore them. See [account backup compatibility](docs/account-backups.md) for supported versions and migration instructions.
+
 Insights backups preserve questions, replies, system instructions and recorded filters. Autumn uses those filters to select current session records when you continue a chat. If a chat predates saved context selection, select sessions once before continuing it. To measure the duplicated data in recognised older prompts, run `python manage.py compact_insights_prompts --username YOUR_USERNAME`. Add `--apply` to remove the identified copies in the database.
 
 #### Recover after database loss

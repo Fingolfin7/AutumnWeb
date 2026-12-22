@@ -1,4 +1,4 @@
-"""Version 1 backup record types and the account-local references they carry."""
+"""Current backup record types and the account-local references they carry."""
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timezone
@@ -179,13 +179,6 @@ def reference_list(value):
 
 def validate_record(section, row):
     spec = SECTIONS[section]
-    defaults = {
-        'projects': {'due_date': None, 'estimate_minutes': None, 'metric_name': '', 'metric_unit': '', 'metric_kind': 'latest', 'metric_start': None, 'metric_target': None},
-        'subprojects': {'completed_at': None},
-    }
-    if isinstance(row, dict):
-        for key, value in defaults.get(section, {}).items():
-            row.setdefault(key, value)
     fields = spec.scalar_fields
     require_keys(row, ["id", *(f.name for f in fields), *spec.refs, *spec.many, *spec.assets, *spec.extras])
     uuid_string(row["id"])

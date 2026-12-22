@@ -1,0 +1,299 @@
+{
+  "format": "autumn-account-backup",
+  "version": 2,
+  "source": {
+    "account_id": "9b54d318-3d7c-476f-9423-9f837f4cb065",
+    "username": "source"
+  },
+  "includes_insights": true,
+  "includes_attachments": true,
+  "records": {
+    "contexts": [
+      {
+        "id": "ed3572fa-5fc2-5120-b89d-ad4100e4a32e",
+        "name": "Studio",
+        "description": "Deep work"
+      }
+    ],
+    "tags": [
+      {
+        "id": "c90da2d1-c29d-55e7-b814-1b041b81dd6b",
+        "name": "Build",
+        "color": "#336699"
+      },
+      {
+        "id": "faf8b5b8-6838-54c9-a1de-d618db3775e6",
+        "name": "Unused",
+        "color": "#558833"
+      }
+    ],
+    "projects": [
+      {
+        "id": "8f8402e3-fefb-503f-a8bf-c556722f6b1d",
+        "name": "A project",
+        "start_date": "2026-12-22T11:27:49.084765+00:00",
+        "last_updated": "2026-12-22T11:27:49.084781+00:00",
+        "status": "active",
+        "description": null,
+        "version": 1,
+        "due_date": "2026-10-05",
+        "estimate_minutes": null,
+        "metric_name": "Pages",
+        "metric_unit": "",
+        "metric_kind": "latest",
+        "metric_start": null,
+        "metric_target": null,
+        "context": "ed3572fa-5fc2-5120-b89d-ad4100e4a32e",
+        "tags": [
+          "c90da2d1-c29d-55e7-b814-1b041b81dd6b"
+        ]
+      },
+      {
+        "id": "9e07871c-a84b-57b0-8979-46e4cfc59d7b",
+        "name": "Empty project",
+        "start_date": "2026-12-22T11:27:49.091604+00:00",
+        "last_updated": "2026-12-22T11:27:49.091609+00:00",
+        "status": "archived",
+        "description": null,
+        "version": 1,
+        "due_date": null,
+        "estimate_minutes": null,
+        "metric_name": "",
+        "metric_unit": "",
+        "metric_kind": "latest",
+        "metric_start": null,
+        "metric_target": null,
+        "context": "ed3572fa-5fc2-5120-b89d-ad4100e4a32e",
+        "tags": []
+      }
+    ],
+    "subprojects": [
+      {
+        "id": "838c0db4-73b1-5f0d-915e-b7571536b825",
+        "name": "Plan",
+        "start_date": "2026-12-22T11:27:49.092045+00:00",
+        "last_updated": "2026-12-22T11:27:49.092049+00:00",
+        "description": null,
+        "version": 1,
+        "completed_at": "2026-10-05T08:00:00+00:00",
+        "parent_project": "8f8402e3-fefb-503f-a8bf-c556722f6b1d"
+      }
+    ],
+    "sessions": [
+      {
+        "id": "f9fd1cca-95d9-4ec9-a212-86f3e407c2e6",
+        "uuid": "f9fd1cca-95d9-4ec9-a212-86f3e407c2e6",
+        "start_time": "2026-10-05T08:00:00+00:00",
+        "end_time": "2026-10-05T09:00:00+00:00",
+        "note": "**Finished** the plan",
+        "version": 1,
+        "project": "8f8402e3-fefb-503f-a8bf-c556722f6b1d",
+        "allocations": [
+          {
+            "subproject": "838c0db4-73b1-5f0d-915e-b7571536b825",
+            "basis_points": 7500
+          }
+        ]
+      }
+    ],
+    "project_readings": [
+      {
+        "id": "70738faa-f4f8-58ac-b875-61c0d6f4d297",
+        "recorded_at": "2026-12-22T11:27:49.094434+00:00",
+        "value": 42.0,
+        "note": "",
+        "created_at": "2026-12-22T11:27:49.094651+00:00",
+        "project": "8f8402e3-fefb-503f-a8bf-c556722f6b1d",
+        "session": "f9fd1cca-95d9-4ec9-a212-86f3e407c2e6"
+      }
+    ],
+    "commitments": [
+      {
+        "id": "d7b85e1a-2256-5042-838c-5fd22013c9b7",
+        "aggregation_type": "project",
+        "commitment_type": "time",
+        "period": "weekly",
+        "start_date": "2026-10-05",
+        "target": 30,
+        "max_balance": 600,
+        "min_balance": -600,
+        "banking_enabled": true,
+        "notifications_enabled": false,
+        "active": true,
+        "created_at": "2026-12-22T11:27:49.095686+00:00",
+        "ledger_start_at": null,
+        "generation": 1,
+        "version": 1,
+        "needs_recompute": false,
+        "project": "8f8402e3-fefb-503f-a8bf-c556722f6b1d",
+        "subproject": null,
+        "context": null,
+        "tag": null,
+        "include_projects": [],
+        "include_subprojects": [],
+        "include_contexts": [],
+        "include_tags": [],
+        "exclude_projects": [],
+        "exclude_subprojects": [],
+        "exclude_contexts": [],
+        "exclude_tags": []
+      }
+    ],
+    "commitment_revisions": [
+      {
+        "id": "afbc8849-646d-5870-9440-e21f8e0f9a36",
+        "generation": 1,
+        "effective_from_instant": "2026-10-05T08:00:00+00:00",
+        "status": "active",
+        "aggregation_type": "project",
+        "target_name": "A project",
+        "commitment_type": "time",
+        "cadence": "weekly",
+        "target_value": 30,
+        "banking_enabled": true,
+        "max_balance": 600,
+        "min_balance": -600,
+        "start_date": "2026-10-05",
+        "timezone": "UTC",
+        "commitment": "d7b85e1a-2256-5042-838c-5fd22013c9b7",
+        "target_id": "8f8402e3-fefb-503f-a8bf-c556722f6b1d",
+        "filters_snapshot": {}
+      }
+    ],
+    "commitment_periods": [
+      {
+        "id": "955a86a6-87cf-5fc1-8ceb-0dd3a90f5048",
+        "generation": 1,
+        "period_start": "2026-10-05T08:00:00+00:00",
+        "period_end": "2026-10-12T08:00:00+00:00",
+        "accrued_numerator": 0,
+        "session_count": 1,
+        "carryover_in": 0,
+        "balance_out": 30,
+        "closed_at": "2026-10-12T08:00:00+00:00",
+        "commitment": "d7b85e1a-2256-5042-838c-5fd22013c9b7",
+        "revision": "afbc8849-646d-5870-9440-e21f8e0f9a36"
+      }
+    ],
+    "commitment_adjustments": [
+      {
+        "id": "795c2ee4-e571-5347-b2f2-ec9f605877dd",
+        "seq": 0,
+        "kind": "manual",
+        "amount": 15,
+        "effective_at": "2026-10-05T08:00:00+00:00",
+        "reason": "Carryover",
+        "commitment": "d7b85e1a-2256-5042-838c-5fd22013c9b7"
+      }
+    ],
+    "profile": [
+      {
+        "id": "45bf511a-58dc-5bf0-8603-83a1bcc46baa",
+        "timezone": "Africa/Johannesburg",
+        "background_dimming": 55,
+        "automatic_background": false,
+        "bing_background": false,
+        "nasa_apod_background": false,
+        "luna_recommendation_effort": "xhigh",
+        "search_ranker": "off",
+        "default_filter_value": 1,
+        "default_filter_unit": "months",
+        "insights_default_filter_value": 1,
+        "insights_default_filter_unit": "months",
+        "default_chart_project_count": 7,
+        "related_similarity": null,
+        "active_context": "ed3572fa-5fc2-5120-b89d-ad4100e4a32e",
+        "image": {
+          "path": "assets/profile/45bf511a-58dc-5bf0-8603-83a1bcc46baa/image",
+          "size": 75,
+          "sha256": "639ad6eea6d4060dcb6e03b9a35bc8152776932e537eb74e6e622c9be1259083"
+        },
+        "background_image": null
+      }
+    ],
+    "notification_preferences": [
+      {
+        "id": "9f7a4509-d94c-5648-9056-e0b2c329dbc4",
+        "scheduled_reminders_enabled": true,
+        "commitment_checks_enabled": false,
+        "weekly_review_enabled": true,
+        "weekly_review_email": false,
+        "weekly_recap_model": "gpt-6-luna",
+        "weekly_recap_effort": "medium",
+        "commitment_check_time": "18:00:00",
+        "weekly_review_weekday": 0,
+        "weekly_review_time": "09:00:00"
+      }
+    ],
+    "reminder_schedules": [
+      {
+        "id": "533874e1-195d-5ae0-a667-c434a4afaa41",
+        "message": "Record the review",
+        "cadence": "weekly",
+        "timezone": "UTC",
+        "anchor_date": "2026-10-05",
+        "anchor_time": "08:00:00",
+        "active": true,
+        "cancelled_at": null,
+        "created_at": "2026-12-22T11:27:49.110270+00:00",
+        "updated_at": "2026-12-22T11:27:49.110278+00:00",
+        "version": 1,
+        "project": "8f8402e3-fefb-503f-a8bf-c556722f6b1d",
+        "context": null,
+        "tag": null,
+        "subprojects": [
+          "838c0db4-73b1-5f0d-915e-b7571536b825"
+        ]
+      }
+    ],
+    "insight_chats": [
+      {
+        "id": "c275b27a-6ca5-40a0-8945-c808cf66f2af",
+        "title": "Project discussion",
+        "model": "example",
+        "created_at": "2026-12-22T11:27:49.112220+00:00",
+        "updated_at": "2026-12-22T11:27:49.112234+00:00",
+        "filters": {
+          "include_projects": [
+            "8f8402e3-fefb-503f-a8bf-c556722f6b1d"
+          ]
+        }
+      }
+    ],
+    "insight_messages": [
+      {
+        "id": "dc939954-97af-579a-93f8-e0f0742f2b6a",
+        "role": "user",
+        "content": "What changed?",
+        "created_at": "2026-12-22T11:27:49.112694+00:00",
+        "chat": "c275b27a-6ca5-40a0-8945-c808cf66f2af",
+        "metadata": {
+          "model": "example",
+          "sources": [
+            {
+              "title": "Retained title"
+            }
+          ]
+        }
+      }
+    ],
+    "insight_attachments": [
+      {
+        "id": "75deb3bc-1583-4f5e-ab6f-569ef5c3713b",
+        "name": "draft.txt",
+        "kind": "text",
+        "mime": "text/plain",
+        "size": 18,
+        "text": "An attached draft.",
+        "created_at": "2026-12-22T11:27:49.117966+00:00",
+        "message": "dc939954-97af-579a-93f8-e0f0742f2b6a",
+        "file": {
+          "path": "assets/insight_attachments/75deb3bc-1583-4f5e-ab6f-569ef5c3713b/file",
+          "size": 18,
+          "sha256": "8d866df1702438e085c108bea59637ffae5009f422ab028b7b7250a791714d36"
+        }
+      }
+    ]
+  },
+  "created_at": "2026-12-22T11:27:49.213653+00:00"
+}

@@ -15,6 +15,7 @@ from django.core.files.base import ContentFile
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
+from core.services.backup_migrations import VERSION
 from core.services.backup_records import BackupError, encode, require_keys, uuid_string
 from llm_insights.attachments import (
     IMAGE_MAX_PIXELS, MAX_FILE_BYTES, MAX_STORED_BYTES_PER_USER, MAX_TEXT_CHARS,
@@ -23,7 +24,6 @@ from llm_insights.attachments import (
 
 
 FORMAT = "autumn-account-backup"
-VERSION = 1
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 32 * 1024 * 1024
 # Profile photos and backdrops are uploaded through a plain ImageField with no
@@ -214,7 +214,7 @@ class ArchiveReader:
         _check_json_strings(manifest)
         if (
             not isinstance(manifest, dict) or manifest.get("format") != FORMAT
-            or type(manifest.get("version")) is not int or manifest["version"] != VERSION
+            or type(manifest.get("version")) is not int or not 1 <= manifest["version"] <= VERSION
         ):
             raise BackupError("This ZIP is not a supported Autumn account backup version.")
         require_keys(manifest, ("format", "version", "created_at", "source", "includes_insights", "includes_attachments", "records"))

@@ -17,8 +17,9 @@ from django.utils import timezone
 
 from core.models import BackupIdentity, Commitment, NotificationPreference, SessionSubproject, Sessions
 from core.services.backup_archive import (
-    FORMAT, VERSION, asset_path, clean_rollback_files, describe_asset, make_archive,
+    FORMAT, asset_path, clean_rollback_files, describe_asset, make_archive,
 )
+from core.services.backup_migrations import VERSION, migrate_manifest
 from core.services.backup_records import (
     CHAT_FILTERS, FILTERS, SECTIONS, TARGETS, BackupError, decode, encode,
     equivalent, require_keys, uuid_string, validate_record,
@@ -382,8 +383,6 @@ def _validate_links(section, row, indexed):
 
 def _validate_manifest(reader, manifest):
     records = manifest["records"]
-    if isinstance(records, dict):
-        records.setdefault('project_readings', [])
     require_keys(records, SECTIONS)
     indexed = defaultdict(dict)
     for section, spec in SECTIONS.items():
@@ -419,6 +418,7 @@ def _validate_manifest(reader, manifest):
 def validate_backup(reader):
     manifest = reader.manifest()
     try:
+        migrate_manifest(manifest)
         _validate_manifest(reader, manifest)
     except BackupError:
         raise

@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 from datetime import UTC, datetime, timedelta
@@ -9,7 +10,7 @@ from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.test import TransactionTestCase
+from django.test import SimpleTestCase, TransactionTestCase
 from PIL import Image
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
@@ -18,10 +19,115 @@ from core.models import (
     Commitment, CommitmentAdjustment, CommitmentPeriod, CommitmentRevision,
     Context, NotificationPreference, ProjectReading, Projects, ScheduledReminder, SessionSubproject, Sessions, SubProjects, Tag,
 )
+from core.services.account_backup import validate_backup
+from core.services.backup_archive import read_archive
+from core.services.backup_migrations import VERSION
+from core.services.backup_records import BackupError, SECTIONS
 from llm_insights.attachments import create_attachment
 from llm_insights.models import LLMChat, LLMMessage
 from llm_insights.openai_handler import OpenAIHandler
 from llm_insights.session_context import SESSION_DATA_SLOT
+
+
+def frozen_manifest(version):
+    # Synthetic export from test_round_trip_and_replay. Keep past versions
+    # independent of today's exporter, models and migration defaults.
+    path = Path(__file__).parent / "testdata" / f"account-backup-v{version}.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def fixture_zip(manifest):
+    records = manifest["records"]
+    buffer = io.BytesIO()
+    with ZipFile(buffer, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(manifest))
+        archive.writestr(records["profile"][0]["image"]["path"], base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEklEQVR4nGNkaGCAAyYEEx8HABoEAIgBCl8RAAAAAElFTkSuQmCC"
+        ))
+        archive.writestr(records["insight_attachments"][0]["file"]["path"], b"An attached draft.")
+    return buffer.getvalue()
+
+
+def v1_manifest(*, plans=True, email=False):
+    manifest = frozen_manifest(2)
+    manifest["version"] = 1
+    records = manifest["records"]
+    if not email:
+        for field in ("weekly_review_email", "weekly_recap_model", "weekly_recap_effort"):
+            del records["notification_preferences"][0][field]
+    if not plans:
+        del records["project_readings"]
+        for project in records["projects"]:
+            for field in ("due_date", "estimate_minutes", "metric_name", "metric_unit",
+                          "metric_kind", "metric_start", "metric_target"):
+                del project[field]
+        for subproject in records["subprojects"]:
+            del subproject["completed_at"]
+    return manifest
+
+
+class BackupMigrationTests(SimpleTestCase):
+    def validate(self, manifest):
+        with read_archive(io.BytesIO(fixture_zip(manifest))) as reader:
+            return validate_backup(reader)
+
+    def test_frozen_manifests_still_validate_and_cover_every_section(self):
+        for version in range(2, VERSION + 1):
+            with self.subTest(version=version):
+                manifest = frozen_manifest(version)
+                self.assertEqual(manifest["version"], version)
+                self.assertTrue(all(manifest["records"].values()))
+                self.assertEqual(self.validate(manifest)["version"], VERSION)
+        self.assertEqual(frozen_manifest(VERSION)["records"].keys(), SECTIONS.keys())
+
+    def test_v1_before_plans(self):
+        records = self.validate(v1_manifest(plans=False))["records"]
+        self.assertEqual(records["project_readings"], [])
+        self.assertIsNone(records["subprojects"][0]["completed_at"])
+        for project in records["projects"]:
+            self.assertEqual(project["metric_kind"], "latest")
+            self.assertEqual((project["metric_name"], project["metric_unit"]), ("", ""))
+            for field in ("due_date", "estimate_minutes", "metric_start", "metric_target"):
+                self.assertIsNone(project[field])
+
+    def test_only_supported_integer_versions(self):
+        for version in (0, -1, True, 1.0, "1", None, VERSION + 1):
+            manifest = v1_manifest()
+            manifest["version"] = version
+            with self.subTest(version=version), self.assertRaises(BackupError):
+                self.validate(manifest)
+
+    def test_corruption_is_not_migrated_away(self):
+        cases = {
+            "partial email settings": lambda r: r["notification_preferences"][0].update(weekly_review_email=True),
+            "missing preference": lambda r: r["notification_preferences"][0].pop("weekly_review_enabled"),
+            "unknown field": lambda r: r["notification_preferences"][0].update(unknown=True),
+            "malformed singleton": lambda r: r.update(notification_preferences=[None]),
+            "plans without readings": lambda r: r.pop("project_readings"),
+            "partial plan": lambda r: r["projects"][0].pop("metric_kind"),
+            "incomplete subproject": lambda r: r["subprojects"][0].pop("completed_at"),
+            "dangling link": lambda r: r["sessions"][0].update(project=r["sessions"][0]["id"]),
+            "asset checksum": lambda r: r["profile"][0]["image"].update(sha256="0" * 64),
+            "unknown section": lambda r: r.update(future_section=[]),
+        }
+        for case, change in cases.items():
+            manifest = v1_manifest()
+            change(manifest["records"])
+            with self.subTest(case=case), self.assertRaises(BackupError):
+                self.validate(manifest)
+        for field, value in (("weekly_review_email", 1), ("weekly_recap_effort", "invalid"),
+                             ("weekly_recap_model", None)):
+            manifest = v1_manifest(email=True)
+            manifest["records"]["notification_preferences"][0][field] = value
+            with self.subTest(field=field), self.assertRaises(BackupError):
+                self.validate(manifest)
+
+    def test_v2_requires_even_fields_that_were_missing_in_v1(self):
+        for plans in (True, False):
+            manifest = v1_manifest(plans=plans, email=not plans)
+            manifest["version"] = 2
+            with self.subTest(plans=plans), self.assertRaises(BackupError):
+                self.validate(manifest)
 
 
 class AccountBackupTests(TransactionTestCase):
@@ -54,6 +160,47 @@ class AccountBackupTests(TransactionTestCase):
         response = self.submit("preview", data)
         self.assertEqual(response.status_code, 200, response.data)
         return response.data
+
+    def test_v1_preview_apply_replay_and_conflicting_preferences(self):
+        data = fixture_zip(v1_manifest())
+        preview = self.preview(data)
+        self.assertTrue(preview["can_restore"])
+        self.assertFalse(Projects.objects.filter(user=self.destination).exists())
+        token = preview["preview_token"]
+        # Equivalent after migration, but the token is bound to the exact ZIP.
+        other = self.submit("restore", fixture_zip(frozen_manifest(2)), token)
+        self.assertEqual(other.status_code, 409, other.data)
+        response = self.submit("restore", data, token)
+        self.assertEqual(response.status_code, 200, response.data)
+        preference = NotificationPreference.objects.get(user=self.destination)
+        self.assertTrue(preference.weekly_review_enabled)
+        self.assertFalse(preference.weekly_review_email)
+        self.assertEqual(preference.weekly_recap_model, "gpt-6-luna")
+        self.assertEqual(preference.weekly_recap_effort, "medium")
+        session = Sessions.objects.get(user=self.destination)
+        self.assertEqual(session.project.metric_name, "Pages")
+        self.assertEqual(session.project.readings.get().session, session)
+        self.assertEqual(self.submit("restore", data, token).data["restored"], 0)
+
+        preference.weekly_review_email = True
+        preference.save()
+        self.assertEqual(self.preview(data)["counts"]["notification_preferences"]["conflict"], 1)
+        self.assertEqual(self.submit("restore", data, token).status_code, 409)
+        preference.refresh_from_db()
+        self.assertTrue(preference.weekly_review_email)
+
+    def test_v1_explicit_email_preferences_survive(self):
+        manifest = v1_manifest(email=True)
+        manifest["records"]["notification_preferences"][0].update(
+            weekly_review_email=True, weekly_recap_model="gpt-6-astra", weekly_recap_effort="high",
+        )
+        data = fixture_zip(manifest)
+        response = self.submit("restore", data, self.preview(data)["preview_token"])
+        self.assertEqual(response.status_code, 200, response.data)
+        preference = NotificationPreference.objects.get(user=self.destination)
+        self.assertTrue(preference.weekly_review_email)
+        self.assertEqual(preference.weekly_recap_model, "gpt-6-astra")
+        self.assertEqual(preference.weekly_recap_effort, "high")
 
     def test_backup_omits_existing_insights_by_default(self):
         LLMChat.objects.create(user=self.source, title="Private discussion", model="example")
@@ -174,6 +321,7 @@ class AccountBackupTests(TransactionTestCase):
         self.assertNotIn(token.encode(), data)
         with ZipFile(io.BytesIO(data)) as archive:
             manifest = archive.read("manifest.json")
+        self.assertEqual(json.loads(manifest)["version"], VERSION)
         self.assertNotIn(b"example-ciphertext", manifest)
         self.assertNotIn(token.encode(), manifest)
         preview = self.preview(data)
@@ -249,9 +397,17 @@ class AccountBackupTests(TransactionTestCase):
             self.assertEqual(response.status_code, 400, response.data)
         self.assertFalse(Projects.objects.filter(user=self.destination, name="Would be added").exists())
 
+    def test_recovery_command_upgrades_pre_plan_v1(self):
+        recovered = self.recover(fixture_zip(v1_manifest(plans=False)))
+        self.assertEqual(Sessions.objects.get(user=recovered).project.metric_kind, "latest")
+        self.assertFalse(NotificationPreference.objects.get(user=recovered).weekly_review_email)
+
     def test_recovery_command_previews_creates_account_and_replays(self):
         Projects.objects.create(user=self.source, name="Archived work", status="archived")
-        data = self.download()
+        recovered = self.recover(self.download())
+        self.assertEqual(Projects.objects.get(user=recovered, name="Archived work").status, "archived")
+
+    def recover(self, data):
         with TemporaryDirectory() as directory:
             archive = Path(directory) / "backup.zip"
             archive.write_bytes(data)
@@ -264,8 +420,9 @@ class AccountBackupTests(TransactionTestCase):
             call_command("restore_account_backup", *args, "--apply", stdout=io.StringIO())
             recovered = User.objects.get(username="recovering")
             self.assertFalse(recovered.has_usable_password())
-            self.assertEqual(Projects.objects.get(user=recovered, name="Archived work").status, "archived")
 
             repeated = io.StringIO()
             call_command("restore_account_backup", *args, "--apply", stdout=repeated)
             self.assertIn("Restored 0 record(s)", repeated.getvalue())
+            self.assertEqual(archive.read_bytes(), data)
+            return recovered
