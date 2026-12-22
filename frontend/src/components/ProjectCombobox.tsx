@@ -101,7 +101,7 @@ export function ProjectCombobox({
         placeholder={placeholder}
         value={text}
         onMouseDown={() => setOpen(true)}
-        onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+        onBlur={() => setOpen(false)}
         onChange={(event) => type(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown") {
