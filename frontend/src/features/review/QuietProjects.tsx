@@ -142,17 +142,17 @@ export function QuietProjects() {
                 aria-label={`Select ${project.name}`}
               />
               <div className="nx-quiet-main">
-                <AppLink className="nx-review-project text-red" href={urls.updateProject(project.id)} onClick={(event) => event.stopPropagation()}>
+                <AppLink className="nx-review-project" href={urls.updateProject(project.id)} onClick={(event) => event.stopPropagation()}>
                   {project.name}
                 </AppLink>
                 <small className="nx-quiet-meta">
                   {project.context ? <span className="context-chip">{project.context.name}</span> : null}
-                  <span className="text-cyan">
-                    {project.last_activity ? `quiet ${idle} days · last worked ${formatShortDate(project.last_activity)}` : `no sessions · started ${formatShortDate(project.start_date)}`}
+                  <span>
+                    {project.last_activity ? `quiet ${idle} days, last worked ${formatShortDate(project.last_activity)}` : `no sessions, started ${formatShortDate(project.start_date)}`}
                   </span>
                 </small>
               </div>
-              <strong className="mono text-green nx-quiet-total">{formatJournalDuration(project.total_minutes)}</strong>
+              <strong className="mono nx-quiet-total">{formatJournalDuration(project.total_minutes)}</strong>
             </label>
           );
         })}

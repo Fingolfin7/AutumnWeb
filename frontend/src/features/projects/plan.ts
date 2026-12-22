@@ -145,7 +145,7 @@ export function targetGap(
   const goal = `target ${withUnit(target, unit)}`;
   if (Math.abs(left) < 1e-9) return { label: "target reached", reached: true };
   if (left < 0) return { label: `${withUnit(-left, unit)} past the ${goal}`, reached: true };
-  return { label: `${withUnit(left, unit)} to go · ${goal}`, reached: false };
+  return { label: `${withUnit(left, unit)} to go, ${goal}`, reached: false };
 }
 
 /** 63.4, 1200, 0.25: at most two decimals, no trailing zeros. */

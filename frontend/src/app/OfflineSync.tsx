@@ -95,7 +95,7 @@ export function OfflineSync() {
         </>
       ) : (
         <>
-          <Icon icon={faWifi} /> Offline{waiting ? ` · ${pluralize(waiting, "change")} to sync` : " · saved data"}
+          <Icon icon={faWifi} /> Offline{waiting ? `, ${pluralize(waiting, "change")} to sync` : ", showing saved data"}
         </>
       )}
     </div>

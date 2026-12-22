@@ -1,68 +1,155 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
-import {
-  faAdjust,
-  faArrowUp,
-  faBrain,
-  faChartPie,
-  faCog,
-  faEllipsisH,
-  faFolderOpen,
-  faHome,
-  faListUl,
-  faSignOutAlt,
-  faStopwatch,
-  faCalendarCheck,
-  type IconDefinition,
-} from "@fortawesome/free-solid-svg-icons";
+import { faArrowUp, faBook, faChartArea, faFolder, faSearch, faStop, faSun, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
-import { Sheet } from "@/components/Sheet";
 import { bootstrap } from "@/bootstrap";
-import { csrfToken } from "@/lib/csrf";
-import { requestJson } from "@/api/client";
-import { AppLink, urls } from "./links";
-import { useActiveContext } from "./context";
-import { clearPersistedQueries } from "./persist";
 import { fetchPreferences } from "@/features/profile/api";
 import { applyBackground } from "@/features/profile/shell";
+import { Clock, Flood, NowPanel, useFeaturedTimer, useStatusBar } from "@/features/timers/NowPanel";
+import { useHue } from "@/lib/hue";
+import { AccountMenu } from "./AccountMenu";
+import { openPalette } from "./CommandPalette";
+import { useActiveContext } from "./context";
+import { AppLink, urls } from "./links";
+import { useIsNight, useWide } from "./theme";
 
-interface Tab {
+interface Destination {
   href: string;
   label: string;
-  icon: IconDefinition;
-  /** Path prefixes that light this tab up. */
+  /** Path prefixes that mark this one as where you are. */
   match: string[];
-  overflow?: boolean;
 }
 
-function tabs(insights: boolean): Tab[] {
-  return [
-    { href: urls.home(), label: "Home", icon: faHome, match: ["/"] },
-    {
-      href: urls.projects(),
-      label: "Projects",
-      icon: faFolderOpen,
-      match: ["/projects", "/create_project", "/update_project", "/delete_project", "/merge_projects", "/create_subproject", "/update_subproject", "/delete_subproject", "/merge_subprojects"],
-    },
-    { href: urls.timers(), label: "Timers", icon: faStopwatch, match: ["/timers", "/start_timer", "/stop_timer", "/remove_timer"] },
-    { href: urls.sessions(), label: "Sessions", icon: faListUl, match: ["/sessions", "/update_session", "/delete_session"] },
-    ...(insights ? [{ href: urls.insights(), label: "Insights", icon: faBrain, match: ["/insights"], overflow: true }] : []),
-    { href: urls.charts(), label: "Charts", icon: faChartPie, match: ["/charts"], overflow: true },
-  ];
-}
+const PROJECT_PATHS = ["/projects", "/create_project", "/update_project", "/delete_project", "/merge_projects", "/create_subproject", "/update_subproject", "/delete_subproject", "/merge_subprojects"];
+const TODAY: Destination = { href: urls.home(), label: "Today", match: ["/"] };
+const JOURNAL: Destination = { href: urls.sessions(), label: "Journal", match: ["/sessions", "/update_session", "/delete_session"] };
+const PROJECTS: Destination = { href: urls.projects(), label: "Projects", match: PROJECT_PATHS };
+const TIMERS: Destination = { href: urls.timers(), label: "Timers", match: ["/timers", "/start_timer", "/stop_timer", "/remove_timer"] };
+const lookBack = (): Destination[] => [
+  { href: urls.charts(), label: "Charts", match: ["/charts"] },
+  { href: urls.weeklyReview(), label: "Review", match: ["/review"] },
+  ...(bootstrap().profile.insights_access_enabled ? [{ href: urls.insights(), label: "Insights", match: ["/insights"] }] : []),
+];
 
-function isActive(tab: Tab, pathname: string) {
-  return tab.match.some((prefix) => (prefix === "/" ? pathname === "/" : pathname.startsWith(prefix)));
-}
+const here = ({ match }: Destination, pathname: string) => match.some((prefix) => (prefix === "/" ? pathname === "/" : pathname.startsWith(prefix)));
 
+/* On the desk: the "now" column, always there, and the page beside it. On a
+   phone: the page over five tabs, with the running timer riding above them. */
 export function Shell({ children }: { children: ReactNode }) {
-  const { pathname, key } = useLocation();
+  const { pathname } = useLocation();
   const main = useRef<HTMLElement>(null);
-  const boot = bootstrap();
-  const [moreOpen, setMoreOpen] = useState(false);
+  const wide = useWide();
+  const night = useIsNight();
+  const { featured } = useFeaturedTimer();
+  const hueOf = useHue();
+  const hue = featured ? hueOf(featured.project.id) : "is-idle";
+  const flooded = pathname === "/" || pathname === urls.timers();
+  useDailyBackdrop();
+  useStatusBar(wide || flooded ? ".flood-layer:last-child" : "body", hue, wide, flooded, night, pathname);
 
-  useEffect(() => setMoreOpen(false), [key]);
+  return (
+    <div className={`app${flooded ? " app--flooded" : ""}`}>
+      {wide ? (
+        <aside className={`trunk ${hue}`} aria-label="Now">
+          <Flood hue={hue} />
+          <header className="trunk-head">
+            <Brand />
+            <ContextSwitch />
+          </header>
+          <NowPanel note={pathname !== urls.timers() && !pathname.startsWith("/stop_timer")} card={pathname !== urls.timers()} />
+        </aside>
+      ) : null}
+      <div className="page">
+        <header className="page-bar">
+          {wide ? (
+            <nav className="nav" aria-label="Primary">
+              {[TODAY, JOURNAL, PROJECTS, TIMERS, ...lookBack()].map((item) => (
+                <AppLink key={item.href} className="nav-link" href={item.href} aria-current={here(item, pathname) ? "page" : undefined}>
+                  {item.label}
+                </AppLink>
+              ))}
+            </nav>
+          ) : (
+            <ContextSwitch />
+          )}
+          <button className="search-button" type="button" onClick={openPalette}>
+            <Icon icon={faSearch} />
+            <span>Search or start</span>
+            {wide ? <kbd>Ctrl K</kbd> : null}
+          </button>
+          <AccountMenu />
+        </header>
+        {!wide && lookBack().some((item) => here(item, pathname)) ? (
+          <nav className="subnav" aria-label="Look back">
+            {lookBack().map((item) => (
+              <AppLink key={item.href} href={item.href} aria-current={here(item, pathname) ? "page" : undefined}>
+                {item.label}
+              </AppLink>
+            ))}
+          </nav>
+        ) : null}
+        <main className="screen" ref={main} tabIndex={-1}>
+          {children}
+        </main>
+      </div>
+      {wide ? null : <PhoneTabs pathname={pathname} hue={hue} mini={!flooded && !pathname.startsWith("/stop_timer")} />}
+      <BackToTop onFocusTop={() => main.current?.focus({ preventScroll: true })} />
+    </div>
+  );
+}
 
+function Brand() {
+  return (
+    <AppLink className="brand" href={urls.home()}>
+      <img src={bootstrap().static.leaf} alt="" />
+      <span>Autumn</span>
+    </AppLink>
+  );
+}
+
+function PhoneTabs({ pathname, hue, mini }: { pathname: string; hue: string; mini: boolean }) {
+  const { featured, others } = useFeaturedTimer();
+  const back = lookBack();
+  const tab = (item: Destination, icon: IconDefinition, active = here(item, pathname)) => (
+    <AppLink key={item.href} className="tab" href={item.href} aria-current={active ? "page" : undefined}>
+      <Icon icon={icon} />
+      <span>{item.label}</span>
+    </AppLink>
+  );
+  return (
+    <div className="dock">
+      {featured && mini ? (
+        <div className={`mini ${hue}`}>
+          <AppLink className="mini-timer" href={urls.timers()}>
+            <span className="mini-name">{featured.project.name}</span>
+            {others.length ? <span className="mini-more">and {others.length} more</span> : null}
+            <span className="mini-clock">
+              <Clock start={featured.start} />
+            </span>
+          </AppLink>
+          <AppLink className="mini-stop" href={urls.stopTimer(featured.id)} aria-label={`Stop ${featured.project.name}`}>
+            <Icon icon={faStop} />
+          </AppLink>
+        </div>
+      ) : null}
+      <nav className="tabs" aria-label="Primary">
+        {tab(TODAY, faSun)}
+        {tab(JOURNAL, faBook)}
+        <AppLink className={`tab tab--now ${hue}`} href={urls.timers()} aria-current={here(TIMERS, pathname) ? "page" : undefined}>
+          <span className="tab-ring" aria-hidden="true">
+            <i />
+          </span>
+          <span>{TIMERS.label}</span>
+        </AppLink>
+        {tab(PROJECTS, faFolder)}
+        {tab({ ...back[0]!, label: "Look back" }, faChartArea, back.some((item) => here(item, pathname)))}
+      </nav>
+    </div>
+  );
+}
+
+/* A day-long tab still gets tomorrow's picture. */
+function useDailyBackdrop() {
   useEffect(() => {
     const interval = 60 * 60 * 1000;
     let lastCheck = Date.now();
@@ -72,12 +159,17 @@ export function Shell({ children }: { children: ReactNode }) {
       if (document.hidden || checking || Date.now() - lastCheck < interval) return;
       checking = true;
       lastCheck = Date.now();
-      void fetchPreferences().then((prefs) => {
-        if (!disposed && prefs.automatic_background && prefs.background.image_url) applyBackground(prefs.background);
-      }).catch(() => {
-        // Retry on the next check if the connection is unavailable.
-        lastCheck = 0;
-      }).finally(() => { checking = false; });
+      void fetchPreferences()
+        .then((prefs) => {
+          if (!disposed && prefs.automatic_background && prefs.background.image_url) applyBackground(prefs.background);
+        })
+        .catch(() => {
+          // Retry on the next check if the connection is unavailable.
+          lastCheck = 0;
+        })
+        .finally(() => {
+          checking = false;
+        });
     };
     const id = window.setInterval(refresh, interval);
     document.addEventListener("visibilitychange", refresh);
@@ -87,67 +179,6 @@ export function Shell({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
-
-  return (
-    <div className="app">
-      <header className="app-header app-header--auth">
-        <div className="screen app-header-screen--auth">
-          <AppLink className="brand" href={urls.home()}>
-            <img className="brand-mark" src={boot.static.leaf} alt="" />
-            <span className="brand-word">Autumn</span>
-          </AppLink>
-          <div className="header-right">
-            <ContextSwitch />
-            <DimControl initial={boot.profile.background_dimming} />
-            <AppLink className="avatar" href={urls.settings()} title={`${boot.user.username} · Settings`}>
-              <img src={boot.profile.avatar_url} alt={boot.user.username} />
-            </AppLink>
-          </div>
-        </div>
-      </header>
-
-      <nav className="tabbar" aria-label="Primary">
-        <div className="tabbar-inner">
-          {tabs(boot.profile.insights_access_enabled).map((tab) => {
-            const active = isActive(tab, pathname);
-            return (
-              <AppLink
-                key={tab.href}
-                className={`tab${tab.overflow ? " tab--overflow" : ""}${active ? " is-active" : ""}`}
-                href={tab.href}
-                aria-current={active ? "page" : undefined}
-              >
-                <Icon icon={tab.icon} className="tab-icon" />
-                <span className="tab-label">{tab.label}</span>
-              </AppLink>
-            );
-          })}
-          <button className="tab" type="button" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}>
-            <Icon icon={faEllipsisH} className="tab-icon" />
-            <span className="tab-label">More</span>
-          </button>
-        </div>
-      </nav>
-
-      <main className="screen screen-pad" ref={main} tabIndex={-1}>{children}</main>
-      <BackToTop onFocusTop={() => main.current?.focus({ preventScroll: true })} />
-
-      <Sheet open={moreOpen} onClose={() => setMoreOpen(false)} title={boot.user.username}>
-        <div className="sheet-list">
-          {boot.profile.insights_access_enabled ? <SheetLink href={urls.insights()} icon={faBrain} label="Insights" /> : null}
-          <SheetLink href={urls.charts()} icon={faChartPie} label="Charts" />
-          <SheetLink href={urls.weeklyReview()} icon={faCalendarCheck} label="Weekly review" />
-          <SheetLink href={urls.settings()} icon={faCog} label="Settings" />
-          <form method="POST" action={urls.logout()} onSubmit={clearPersistedQueries}>
-            <input type="hidden" name="csrfmiddlewaretoken" value={csrfToken()} />
-            <button className="sheet-item" type="submit">
-              <Icon icon={faSignOutAlt} className="sheet-item-icon" /> Log out
-            </button>
-          </form>
-        </div>
-      </Sheet>
-    </div>
-  );
 }
 
 function BackToTop({ onFocusTop }: { onFocusTop: () => void }) {
@@ -181,14 +212,6 @@ function BackToTop({ onFocusTop }: { onFocusTop: () => void }) {
   );
 }
 
-function SheetLink({ href, icon, label }: { href: string; icon: IconDefinition; label: string }) {
-  return (
-    <AppLink className="sheet-item" href={href}>
-      <Icon icon={icon} className="sheet-item-icon" /> {label}
-    </AppLink>
-  );
-}
-
 function ContextSwitch() {
   const { contextId, contexts, setContextId } = useActiveContext();
   if (!contexts.length) return null;
@@ -209,42 +232,6 @@ function ContextSwitch() {
           </option>
         ))}
       </select>
-    </div>
-  );
-}
-
-/* Backdrop dimming, at hand in the header. CSS shows it only when a photo
-   resolved (body.bg-active). Applies instantly; saves debounced. */
-function DimControl({ initial }: { initial: number }) {
-  const [value, setValue] = useState(initial);
-  const timer = useRef<number | undefined>(undefined);
-
-  const change = (next: number) => {
-    setValue(next);
-    document.body.style.setProperty("--background-dim-opacity", (next / 100).toFixed(2));
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      void requestJson("PATCH", "/api/v2/me/preferences/", { background_dimming: next }).catch(() => {
-        /* cosmetic: a failed save just means the old level returns next visit */
-      });
-    }, 400);
-  };
-
-  return (
-    <div className="dim-control" title="Backdrop dimming">
-      <Icon icon={faAdjust} className="dim-icon" />
-      <label className="sr-only" htmlFor="header-dimming">
-        Backdrop dimming
-      </label>
-      <input
-        type="range"
-        id="header-dimming"
-        min={0}
-        max={85}
-        step={5}
-        value={value}
-        onChange={(event) => change(Number(event.target.value))}
-      />
     </div>
   );
 }

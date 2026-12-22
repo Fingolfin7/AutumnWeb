@@ -8,9 +8,9 @@ import { useToast } from "@/app/toasts";
 import { ApiError, errorMessage } from "@/api/errors";
 import { DeskHead } from "@/features/contexts-tags/ui";
 import { useCommitment, useDeleteCommitment } from "./api";
-import { dayMonthYear, redirectFor, signed } from "./display";
-import { aggregationLabel } from "./scope";
-import { measureLabel, periodLabel } from "./formModel";
+import { CommitmentHead, commitmentAmount } from "./CommitmentProgress";
+import { dayMonthYear, redirectFor } from "./display";
+import { periodLabel } from "./formModel";
 
 /* "Delete commitment?" confirmation (templates/core/delete_commitment.html). */
 export default function DeleteCommitmentPage() {
@@ -45,7 +45,6 @@ export default function DeleteCommitmentPage() {
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
 
   const c = query.data;
-  const time = c.commitment_type === "time";
   const confirm = () =>
     remove.mutate(c.version, {
       onSuccess: () => {
@@ -58,32 +57,21 @@ export default function DeleteCommitmentPage() {
     <>
       <DeskHead title="Delete commitment?" />
       <section className="slab slab-pad" id={`commitment-${c.id}`}>
-        <div className="commit-head">
-          <span className="commit-target text-red">{c.target.name}</span>
-          <span className="commit-kind">({aggregationLabel(c.aggregation_type)})</span>
-          {!c.active ? <span className="badge-paused">paused</span> : null}
-          <span className="commit-period">{periodLabel(c.period)}</span>
-        </div>
-
+        <CommitmentHead commitment={c} />
         <div className="meta-list u-mt-4">
           <div className="meta-row">
             <span className="meta-label">Target</span>
-            <span className="meta-value text-green">
-              {c.target_value}
-              {time ? "m" : " sessions"}
+            <span className="meta-value">
+              {commitmentAmount(c.commitment_type, c.target_value)}, {periodLabel(c.period).toLowerCase()}
             </span>
           </div>
           <div className="meta-row">
-            <span className="meta-label">Counts</span>
-            <span className="meta-value">{measureLabel(c.commitment_type)}</span>
-          </div>
-          <div className="meta-row">
-            <span className="meta-label">Bank balance</span>
-            <span className={`meta-value ${c.balance >= 0 ? "text-green" : "text-red"}`}>{signed(c.balance)}</span>
+            <span className="meta-label">Banked</span>
+            <span className="meta-value">{commitmentAmount(c.commitment_type, c.balance, true)}</span>
           </div>
           <div className="meta-row">
             <span className="meta-label">Tracking since</span>
-            <span className="meta-value text-cyan">{dayMonthYear(c.ledger_start_at)}</span>
+            <span className="meta-value">{dayMonthYear(c.ledger_start_at)}</span>
           </div>
         </div>
       </section>

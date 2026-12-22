@@ -1,21 +1,18 @@
 import { addDays, differenceInCalendarDays, endOfDay, format, startOfMonth, startOfWeek, subDays } from "date-fns";
-import { seriesColor, token } from "./theme";
+import { seriesColors, token } from "./theme";
 
 /* Shared helpers for the chart builders: palette, "top N + Other" folding,
    day parsing and the axis unit. Pure, so the data shaping is unit-tested
    without a canvas. Ported from core/static/core/js/charts/core.js. */
-
-export function paletteColor(index: number): string {
-  return seriesColor(index);
-}
 
 /* "Other (n)" is a remainder, not an entity: it stays grey. */
 export function otherColor(): string {
   return token("--muted");
 }
 
-export function rowColor(row: object, index: number): string {
-  return "_isOther" in row ? otherColor() : paletteColor(index);
+export function rowColors(rows: { name: string }[]): string[] {
+  const colors = seriesColors(rows.map((row) => row.name));
+  return rows.map((row, index) => ("_isOther" in row ? otherColor() : colors[index]!));
 }
 
 /* One hours format for ticks and tooltips. */

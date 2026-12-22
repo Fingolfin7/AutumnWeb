@@ -23,7 +23,7 @@ export default defineConfig(({ command }) => ({
        default .vite/manifest.json would never reach STATIC_ROOT. */
     manifest: "manifest.json",
     sourcemap: true,
-    rollupOptions: { input: "src/main.tsx" },
+    rollupOptions: { input: ["src/main.tsx", "src/server.ts"] },
   },
   server: {
     port: 5173,

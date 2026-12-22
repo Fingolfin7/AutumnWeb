@@ -58,7 +58,7 @@ function BudgetTile({ used, estimate }: { used: number; estimate: number }) {
         <div className={`meter-fill ${share > 1 ? "behind" : share >= 0.85 ? "warning" : "on-track"}`} style={{ width: `${Math.min(100, Math.round(share * 100))}%` }} />
       </div>
       <p className={`plan-sub${over > 0 ? " plan-tone--late" : ""}`}>
-        {over > 0 ? `${formatJournalDuration(over)} over` : `${Math.round(share * 100)}% used · ${formatJournalDuration(-over)} left`}
+        {over > 0 ? `${formatJournalDuration(over)} over` : `${Math.round(share * 100)}% used, ${formatJournalDuration(-over)} left`}
       </p>
     </div>
   );

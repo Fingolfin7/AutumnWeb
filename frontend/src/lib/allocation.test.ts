@@ -221,8 +221,8 @@ describe("API conversion", () => {
 describe("summarize", () => {
   it("reads like the old collapsed header", () => {
     const even = makeRows([{ id: 1, name: "a" }, { id: 2, name: "b" }], true);
-    expect(summarize(even)).toBe("Even split · 50 / 50");
-    expect(summarize(setRowValue(even, 0, 70))).toBe("Custom · 70 / 30");
-    expect(summarize(setRowValue(toggleLock(even, 1), 0, 20))).toBe("Custom · 20 / 50 · 30% unallocated");
+    expect(summarize(even)).toBe("Even split, 50 / 50");
+    expect(summarize(setRowValue(even, 0, 70))).toBe("Custom, 70 / 30");
+    expect(summarize(setRowValue(toggleLock(even, 1), 0, 20))).toBe("Custom, 20 / 50, 30% unallocated");
   });
 });

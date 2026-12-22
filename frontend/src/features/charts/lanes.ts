@@ -1,5 +1,6 @@
 import { addDays, addMonths, differenceInCalendarDays, format } from "date-fns";
-import { bucketOf, dayKey, paletteColor, parseDay, type Bucket, type ChartOptions, type DailySeriesRow } from "./data";
+import { bucketOf, dayKey, parseDay, type Bucket, type ChartOptions, type DailySeriesRow } from "./data";
+import { seriesColors } from "./theme";
 
 /* "Projects over time": one lane per series, one cell per week (or month) in
    which it was worked on. It reuses the stacked-area payload (daily rows of
@@ -71,12 +72,11 @@ export function buildLanes(rows: DailySeriesRow[], { range, subprojects }: Pick<
     totals.set(row.series, (totals.get(row.series) ?? 0) + hours);
   }
 
-  /* A series wears the colour it has in the other charts: its rank by total
-     time for projects, its place by name for a subproject breakdown. */
   const names = [...totals.keys()].sort((a, b) => (subprojects ? 0 : totals.get(b)! - totals.get(a)!) || a.localeCompare(b));
+  const colors = seriesColors(names);
   const lanes: Lane[] = names.map((name, rank) => ({
     name,
-    color: paletteColor(rank),
+    color: colors[rank]!,
     total: totals.get(name)!,
     cells: [...cells.get(name)!].map(([index, hours]) => ({ index, hours })).sort((a, b) => a.index - b.index),
   }));
@@ -109,5 +109,5 @@ function laneTicks(buckets: string[], bucket: LanesModel["bucket"]): LaneTick[] 
 export function cellTitle(model: LanesModel, lane: Lane, cell: LaneCell, hoursLabel: string): string {
   const start = parseDay(model.buckets[cell.index]!);
   const when = model.bucket === "week" ? `Week of ${format(start, "d MMM yyyy")}` : format(start, "MMMM yyyy");
-  return `${lane.name} · ${when} · ${hoursLabel}`;
+  return `${lane.name}, ${when.replace("Week", "week")}: ${hoursLabel}`;
 }

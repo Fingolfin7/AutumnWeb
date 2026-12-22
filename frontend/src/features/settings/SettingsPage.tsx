@@ -4,6 +4,7 @@ import { bootstrap } from "@/bootstrap";
 import { csrfToken } from "@/lib/csrf";
 import { clearPersistedQueries } from "@/app/persist";
 import { useAccount, useProfilePreferences } from "@/features/profile/api";
+import { ThemeControl } from "@/app/AccountMenu";
 import { AppLink } from "@/app/links";
 import { ReturnLink } from "@/app/PageHistory";
 import { Icon } from "@/components/Icon";
@@ -18,7 +19,7 @@ import BackupPage from "@/features/backup/BackupPage";
 
 const sections = [
   { id: "account", title: "Account", description: "Your details, timezone and sign-in", icon: faUserCircle },
-  { id: "appearance", title: "Appearance", description: "Your backdrop, in your light", icon: faImage },
+  { id: "appearance", title: "Appearance", description: "Day or night, and the photo behind your clock", icon: faImage },
   { id: "defaults", title: "Reporting defaults", description: "Your usual ranges and chart size", icon: faChartBar },
   { id: "search", title: "Search preferences", description: "How closely related sessions should match", icon: faSearch },
   { id: "contexts", title: "Contexts", description: "Separate work, study and the rest of life", icon: faLayerGroup },
@@ -61,7 +62,7 @@ export default function SettingsPage() {
     if (id === "notifications" && push.data) return ({ denied: "Blocked", granted: "Allowed", default: "Not enabled", unavailable: "Unavailable", loading: "Checking" } as Record<string, string>)[push.data.state];
     if (id === "account") return account.data?.username;
     if (id === "backup") return "Backup, restore, import and export";
-    if (id === "appearance" && prefs.data) return prefs.data.automatic_background ? "Daily backdrop" : prefs.data.background.image_url ? "Custom backdrop" : "Night Ledger";
+    if (id === "appearance" && prefs.data) return prefs.data.automatic_background ? "A new photo every day" : prefs.data.background.image_url ? "Your photo" : "No photo";
     return undefined;
   };
   const id = location.pathname.split("/")[2] || (window.matchMedia("(min-width: 1000px)").matches ? "account" : undefined);
@@ -81,7 +82,8 @@ export default function SettingsPage() {
       </nav>
       <div className="settings-content" key={id ?? "index"}>
         {DATA_SECTIONS.includes(id ?? "") ? <nav className="settings-data-links" aria-label="Data">{DATA_LINKS.map((link) => <AppLink key={link.id} className="text-link" aria-current={id === link.id ? "page" : undefined} href={`/settings/${link.id}/`}>{link.title}</AppLink>)}</nav> : null}
-        {["account", "appearance", "defaults", "search"].includes(id ?? "") ? <ProfilePage section={id as "account" | "appearance" | "defaults" | "search"} /> : id === "ai" ? <ProfilePage section="ai" /> : id === "contexts" ? <ContextsPage /> : id === "tags" ? <TagsPage /> : id === "notifications" ? <NotificationsPage /> : id === "import" ? <ImportPage /> : id === "export" ? <ExportPage /> : id === "backup" ? <BackupPage /> :<section className="settings-overview slab slab-pad"><h2>Your workspace</h2><dl><div><dt>Signed in as</dt><dd>{account.data?.username ?? bootstrap().user.username}</dd></div><div><dt>Timezone</dt><dd>{prefs.data?.timezone ?? bootstrap().profile.timezone}</dd></div><div><dt>Backdrop</dt><dd>{prefs.data?.automatic_background ? "A new photo every day" : prefs.data?.background.image_url ? "Your uploaded photo" : "Night Ledger"}</dd></div><div><dt>Reporting range</dt><dd>{prefs.data ? prefs.data.default_filter_unit.endsWith("_to_date") ? prefs.data.default_filter_unit.replaceAll("_", " ") : `${prefs.data.default_filter_value} ${prefs.data.default_filter_value === 1 ? prefs.data.default_filter_unit.slice(0, -1) : prefs.data.default_filter_unit}` : "Loading…"}</dd></div></dl><AppLink className="btn btn--secondary" href="/settings/account/">Edit account</AppLink></section>}
+        {id === "appearance" ? <section className="slab slab-pad appearance-theme"><h2 className="disclose-title">Day or night</h2><p className="muted">Auto follows this device. Each device keeps its own choice.</p><ThemeControl /></section> : null}
+        {["account", "appearance", "defaults", "search"].includes(id ?? "") ? <ProfilePage section={id as "account" | "appearance" | "defaults" | "search"} /> : id === "ai" ? <ProfilePage section="ai" /> : id === "contexts" ? <ContextsPage /> : id === "tags" ? <TagsPage /> : id === "notifications" ? <NotificationsPage /> : id === "import" ? <ImportPage /> : id === "export" ? <ExportPage /> : id === "backup" ? <BackupPage /> :<section className="settings-overview slab slab-pad"><h2>Your workspace</h2><dl><div><dt>Signed in as</dt><dd>{account.data?.username ?? bootstrap().user.username}</dd></div><div><dt>Timezone</dt><dd>{prefs.data?.timezone ?? bootstrap().profile.timezone}</dd></div><div><dt>Photo</dt><dd>{prefs.data?.automatic_background ? "A new photo every day" : prefs.data?.background.image_url ? "Yours" : "None"}</dd></div><div><dt>Reporting range</dt><dd>{prefs.data ? prefs.data.default_filter_unit.endsWith("_to_date") ? prefs.data.default_filter_unit.replaceAll("_", " ") : `${prefs.data.default_filter_value} ${prefs.data.default_filter_value === 1 ? prefs.data.default_filter_unit.slice(0, -1) : prefs.data.default_filter_unit}` : "Loading…"}</dd></div></dl><AppLink className="btn btn--secondary" href="/settings/account/">Edit account</AppLink></section>}
       </div>
     </div>
     {location.pathname === "/settings/" ? <form className="settings-logout" method="POST" action="/logout/" onSubmit={clearPersistedQueries}><input type="hidden" name="csrfmiddlewaretoken" value={csrfToken()} /><button className="btn btn--quiet" type="submit">Log out</button></form> : null}

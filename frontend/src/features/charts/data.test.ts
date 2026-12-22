@@ -95,7 +95,7 @@ describe("previous period", () => {
   });
   it("nests the previous ring, with a slice for time spent only before", () => {
     const config = pieConfig([{ name: "a", total_time: 60 }], { projectLimit: 5, previous: [{ name: "a", total_time: 30 }, { name: "b", total_time: 90 }] });
-    expect(config.data.labels).toEqual(["a · ▲ 0.5 h", "Only in the previous period · ▼ 1.5 h"]);
+    expect(config.data.labels).toEqual(["a, ▲ 0.5 h", "Only in the previous period, ▼ 1.5 h"]);
     expect(config.data.datasets.at(-1).data).toEqual([0.5, 1.5]);
   });
   it("finds the value range two panels share", () => {
@@ -193,7 +193,7 @@ describe("payload handling", () => {
   });
   it("parses chart kinds defensively", () => {
     expect(parseKind("calendar")).toBe("calendar");
-    expect(parseKind(null)).toBe("pie");
-    expect(parseKind("sunburst")).toBe("pie");
+    expect(parseKind(null)).toBe("rings");
+    expect(parseKind("sunburst")).toBe("rings");
   });
 });

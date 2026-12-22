@@ -1,8 +1,8 @@
 /* ============================================================================
    AUTUMN MCP — consent, add account, connections                      mcp.css
    ----------------------------------------------------------------------------
-   Loaded only by core/mcp_base.html, after focus_desk.css. It uses the Focus
-   Desk tokens and components (.btn, .fields, .page-eyebrow, .form-actions)
+   Loaded only by core/mcp_base.html, after the app's styles. It uses their
+   tokens and components (.btn, .fields, .page-eyebrow, .form-actions)
    and changes none of them.
 
    These pages decide who can read and change someone's records, so every
@@ -47,12 +47,12 @@
 /* ----------------------------------------------------------------- FRAME -- */
 .mcp {
   --mcp-pad: var(--s4);
-  --mcp-amber-wash: rgba(209, 139, 76, .11);
-  --mcp-amber-line: rgba(209, 139, 76, .55);
-  --mcp-red-wash: rgba(190, 103, 95, .13);
-  --mcp-red-line: rgba(190, 103, 95, .45);
+  --mcp-amber-wash: color-mix(in srgb, var(--gold) 18%, transparent);
+  --mcp-amber-line: var(--gold);
+  --mcp-red-wash: color-mix(in srgb, var(--bad) 12%, transparent);
+  --mcp-red-line: var(--bad);
   /* Stronger than --focus-ring: every control here grants or removes access. */
-  --mcp-ring: 0 0 0 3px rgba(209, 139, 76, .65);
+  --mcp-ring: 0 0 0 3px var(--gold);
   width: min(100%, 38rem);
   margin-inline: auto;
 }
@@ -64,9 +64,6 @@
 }
 
 .mcp-head { margin-bottom: var(--s5); }
-/* The heading sits on the backdrop like every other page title; a soft
-   shadow keeps it legible over a bright photo without adding a box. */
-.mcp-head > * { text-shadow: 0 1px 14px rgba(0, 0, 0, .55); }
 .mcp-title {
   margin-top: .35rem;
   max-width: 30ch;
@@ -118,7 +115,7 @@
 }
 .mcp :is(p, li, span) > a:not([class]):hover { color: var(--ink); }
 
-/* Focus. focus_desk.css draws its ring with box-shadow on :focus-visible, and
+/* Focus. The app draws its ring with box-shadow on :focus-visible, and
    .btn's own box-shadow (declared later, same weight) replaces it, so buttons
    there show no ring. Restore it here, keeping each button's edge. */
 .mcp :focus-visible { box-shadow: var(--mcp-ring); }

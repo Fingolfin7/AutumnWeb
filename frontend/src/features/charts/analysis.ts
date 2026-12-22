@@ -1,5 +1,5 @@
-import { fmtHours, HOURS_AXIS, paletteColor, withAlpha, type ChartOptions } from "./data";
-import { token } from "./theme";
+import { fmtHours, HOURS_AXIS, withAlpha, type ChartOptions } from "./data";
+import { seriesColors, token } from "./theme";
 import type { AnyConfig, TT, BubbleRow, HistogramRow, RadarRow } from "./payloads";
 
 /* Session histogram, project radar and tag bubble
@@ -83,6 +83,8 @@ export function radarConfig(data: RadarRow[]): AnyConfig | null {
     recency: 30,
   };
 
+  const colors = seriesColors(metrics.map((m) => m.name));
+
   return {
     type: "radar",
     data: {
@@ -96,9 +98,9 @@ export function radarConfig(data: RadarRow[]): AnyConfig | null {
           (m.subprojectCount / max.subprojectCount) * 100,
           (m.recency / max.recency) * 100,
         ],
-        borderColor: paletteColor(i),
-        backgroundColor: withAlpha(paletteColor(i), 0.1),
-        pointBackgroundColor: paletteColor(i),
+        borderColor: colors[i]!,
+        backgroundColor: withAlpha(colors[i]!, 0.1),
+        pointBackgroundColor: colors[i]!,
         pointRadius: 2.5,
         /* Monotone smoothing (the line default) needs points in x order,
            which a radial scale has not got. */
@@ -134,12 +136,13 @@ export function radarConfig(data: RadarRow[]): AnyConfig | null {
 
 export function bubbleConfig(data: BubbleRow[]): AnyConfig | null {
   if (!data.length) return null;
+  const colors = seriesColors(data.map((tag) => tag.name));
   const bubbles = data.map((tag, i) => ({
     x: tag.project_count,
     y: tag.total_time / 60,
     r: Math.max(5, Math.sqrt(tag.total_time / 60) * 3),
     name: tag.name,
-    color: tag.color || paletteColor(i),
+    color: tag.color || colors[i]!,
   }));
 
   return {

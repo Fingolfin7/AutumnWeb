@@ -1,0 +1,137 @@
+/* Growth rings: the design foundation. One declaration per token; light-dark()
+   picks the day or night value from color-scheme, which the data-theme
+   attribute on <html> pins (app/theme.ts). */
+@font-face {
+  font-family: "Anybody"; font-style: normal; font-display: swap;
+  font-weight: 100 900; font-stretch: 50% 150%;
+  src: url("@fontsource-variable/anybody/files/anybody-latin-standard-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Anybody"; font-style: normal; font-display: swap;
+  font-weight: 100 900; font-stretch: 50% 150%;
+  src: url("@fontsource-variable/anybody/files/anybody-latin-ext-standard-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Encode Sans"; font-style: normal; font-display: swap;
+  font-weight: 100 900; font-stretch: 75% 125%;
+  src: url("@fontsource-variable/encode-sans/files/encode-sans-latin-standard-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Encode Sans"; font-style: normal; font-display: swap;
+  font-weight: 100 900; font-stretch: 75% 125%;
+  src: url("@fontsource-variable/encode-sans/files/encode-sans-latin-ext-standard-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F, U+A720-A7FF;
+}
+/* The journal's reading face, shared with the service worker's precache. */
+@font-face {
+  font-family: "Newsreader"; font-style: normal; font-display: swap; font-weight: 400 700;
+  src: url("/static/core/fonts/newsreader-reading.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Ground */
+  --paper:   light-dark(#ffffff, #12211c);
+  --sunk:    light-dark(#eef3f0, #0c1814);
+  --lift:    light-dark(#ffffff, #1b2f28);
+  --ink:     light-dark(#12261f, #ecf4f0);
+  --ink-2:   light-dark(#34493f, #c3d2cb);
+  --muted:   light-dark(#5a6d64, #93a89e);
+  --line:    light-dark(#dbe5df, #263b33);
+  --line-2:  light-dark(#b9c9c1, #3d564c);
+
+  /* The trunk (idle) and the dial. The dial is dark in both themes, so every
+     project colour reads the same on it. */
+  --trunk:   light-dark(#1d4637, #193b2f);
+  --disc:    #0c1a15;
+  --ring:    rgba(236, 244, 240, .13);
+
+  /* Ginkgo: the one action colour. */
+  --gold:    #ffc933;
+  --gold-2:  #ffd866;
+  --on-gold: #12261f;
+
+  /* States; always with words beside them. */
+  --good:    light-dark(#2c7a43, #7cc48f);
+  --warn:    light-dark(#935f00, #f0b429);
+  --bad:     light-dark(#b8283a, #ff8f97);
+
+  /* Unassigned project colour; the .hue-N classes set these. */
+  --p: var(--muted); --flood: var(--trunk); --on-flood: #ffffff;
+
+  /* Type */
+  --display: "Anybody", "Arial Narrow", sans-serif;
+  --ui: "Encode Sans", "Segoe UI", sans-serif;
+  --reading: "Newsreader", Georgia, serif;
+
+  /* Space, shared by the component sheets */
+  --s1: .25rem; --s2: .5rem; --s3: .75rem; --s4: 1rem; --s5: 1.5rem; --s6: 2rem; --s7: 2.75rem; --s8: 4rem;
+  --fs-xxl: 2.25rem; --fs-xl: 1.5rem; --fs-lg: 1.1875rem; --fs-md: 1rem; --fs-sm: .9375rem; --fs-xs: .8125rem; --fs-label: .8125rem;
+  --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 10px; --r-xl: 14px; --r-pill: 999px;
+  --ease: cubic-bezier(.22, .61, .36, 1);
+  --focus-ring: 0 0 0 2px var(--paper), 0 0 0 4px light-dark(#1d4637, #ffc933);
+  --tabbar-h: 4.25rem;
+
+  /* Names the carried component rules (parts.css) and charts read. */
+  --base: var(--paper); --ink-invert: var(--on-gold);
+  --slab: transparent; --slab-solid: var(--lift); --raised: var(--sunk); --raised-2: light-dark(#e2ebe6, #22392f); --sunken: var(--sunk);
+  --hairline: var(--line); --hairline-2: var(--line-2);
+  --brand: light-dark(#1d6a4c, #ffc933); --brand-deep: var(--brand); --brand-hover: var(--brand);
+  --project: var(--ink); --project-deep: var(--bad); --sub: var(--ink-2); --sub-deep: var(--ink-2);
+  --duration: var(--ink); --duration-deep: var(--good); --time: var(--ink-2); --time-deep: var(--ink-2);
+  --note: var(--ink-2); --note-deep: var(--ink-2); --magenta: var(--ink-2); --context: var(--ink-2);
+  --status-complete: var(--good); --status-approaching: var(--good); --status-on-track: var(--good); --status-warning: var(--warn); --status-behind: var(--bad);
+  --e1: none; --e2: 0 8px 28px rgba(6, 18, 13, .16); --e3: 0 20px 60px rgba(6, 18, 13, .28); --edge: 0 0 0 0 transparent;
+  --font-ui: var(--ui); --font-mono: var(--ui); --font-reading: var(--reading);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* Project colours: eight leaf and berry pigments, in an order checked for
+   colour-blind neighbours. --p marks things on the page, --flood fills the
+   trunk, --on-flood is the ink that stays readable on it. */
+.hue-0 { --p: light-dark(#cf3040, #e5505a); --flood: #b92a3a; }
+.hue-1 { --p: light-dark(#1e86a8, #2b96ba); --flood: #126b8a; }
+.hue-2 { --p: light-dark(#c98600, #e0a01c); --flood: #f2b21c; --on-flood: #12261f; }
+.hue-3 { --p: light-dark(#7a56c9, #9474e0); --flood: #6443b3; }
+.hue-4 { --p: light-dark(#4f8f2f, #5c9e3a); --flood: #3c7720; }
+.hue-5 { --p: light-dark(#d2498f, #db5c9e); --flood: #b8357a; }
+.hue-6 { --p: light-dark(#c95a14, #d86a22); --flood: #b34b0b; }
+.hue-7 { --p: light-dark(#3f66cc, #5f84e6); --flood: #3357bd; }
+.hue-0, .hue-1, .hue-3, .hue-4, .hue-5, .hue-6, .hue-7 { --on-flood: #ffffff; }
+
+*, *::before, *::after { box-sizing: border-box; }
+html { font-size: 16px; -webkit-text-size-adjust: 100%; background: var(--paper); }
+body {
+  margin: 0; min-height: 100dvh;
+  font: 400 var(--fs-md)/1.5 var(--ui);
+  color: var(--ink); background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure { margin: 0; }
+h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.08; letter-spacing: -.015em; text-wrap: balance; }
+[hidden] { display: none !important; }
+ul, ol { list-style: none; padding: 0; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+button:disabled { cursor: default; }
+img { max-width: 100%; display: block; }
+option, optgroup { background: var(--lift); color: var(--ink); }
+:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--r-sm); }
+::selection { background: var(--gold); color: var(--on-gold); }
+mark { background: var(--gold); color: var(--on-gold); border-radius: 2px; padding: 0 .1em; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.muted { color: var(--muted); }
+.mono { font-variant-numeric: tabular-nums; }
+.icon { display: inline-block; height: 1em; width: auto; vertical-align: -.125em; overflow: visible; flex: none; }
+.icon--spin { animation: icon-spin 1s linear infinite; }
+@keyframes icon-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}

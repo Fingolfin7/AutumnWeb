@@ -78,7 +78,7 @@ function ConfirmDelete({ project, setDeleting }: { project: ProjectDetail; setDe
         {shown.description ? <p className="focus-lede">{shown.description}</p> : null}
         <p className="project-total">{formatDurationWords(shown.total_minutes)}</p>
         <p className="project-dates">
-          {formatDate(shown.start_date)} &rarr; {formatDate(shown.last_activity)}
+          {formatDate(shown.start_date)} to {formatDate(shown.last_activity)}
         </p>
       </section>
 

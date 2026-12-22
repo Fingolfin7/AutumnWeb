@@ -14,8 +14,8 @@ def manifest(request):
             "start_url": "/",
             "scope": "/",
             "display": "standalone",
-            "background_color": "#faf6ee",
-            "theme_color": "#8f3f24",
+            "background_color": "#1d4637",
+            "theme_color": "#1d4637",
             "categories": ["productivity", "utilities"],
             "icons": [
                 {

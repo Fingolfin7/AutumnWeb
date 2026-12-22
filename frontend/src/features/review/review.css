@@ -1,16 +1,27 @@
-/* Week stepper under the review's date range (additive; Night Ledger tokens only). */
-.nx-week-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s3); }
+/* Weekly review: the week as seven rings, its figures, then what it was made of. */
+.nx-week-nav { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .nx-week-nav .btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+.week-rings { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .5rem clamp(.5rem, 1.5vw, 1.25rem); margin: 0 0 2rem; padding: 0; list-style: none; }
+.week-rings a { display: grid; justify-items: center; gap: .125rem; color: var(--muted); font-size: var(--fs-sm); text-decoration: none; }
+.week-rings .day-ring { width: 100%; max-width: 8.5rem; height: auto; margin-bottom: .375rem; transition: transform .25s var(--ease); }
+.week-rings a:hover .day-ring { transform: scale(1.05); }
+.week-rings b { color: var(--ink); font-weight: 650; }
 .nx-review-dim { opacity: .55; transition: opacity .15s var(--ease); }
-.nx-week-project-head { flex-wrap: wrap; gap: var(--s2); }
-.nx-review-notes { margin-top: var(--s2); }
-.nx-review-notes > summary { display: list-item; width: fit-content; padding: var(--s2) 0; }
+.nx-review-figures { margin-bottom: 2.5rem; }
+.nx-review-grid { display: grid; gap: 2.5rem 3rem; }
+.nx-week-project-head { flex-wrap: wrap; gap: .5rem; }
+.week-project-bar { height: .625rem; margin-top: .625rem; }
+.week-project-bar span { display: block; height: 100%; min-width: .25rem; border-radius: 0 var(--r-xs) var(--r-xs) 0; background: var(--p); }
+.nx-review-notes { margin-top: .25rem; }
+.nx-review-notes > summary { display: list-item; width: fit-content; padding: .5rem 0; font-size: var(--fs-sm); }
 .nx-review-notes > summary::marker { color: var(--muted); }
-.nx-review-grid:has(.nx-review-notes[open]) { grid-template-columns: minmax(0, 1fr); }
+.nx-review-notes-list { margin: .5rem 0 0; padding: 0; list-style: none; }
+.nx-review-notes-list > li { border-top: 1px solid var(--hairline); padding: .75rem 0; }
 .nx-review-notes-list .session-note-body { max-width: 68ch; }
-@media (pointer: coarse) {
-  .nx-review-notes > summary { min-height: 44px; align-content: center; }
+.nx-review-note-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
+@media (min-width: 1160px) {
+  .nx-review-grid { grid-template-columns: minmax(0, 1.7fr) minmax(16rem, 1fr); align-items: start; }
+  .nx-review-grid:has(.nx-review-notes[open]) { grid-template-columns: minmax(0, 1fr); }
 }
-.nx-review-notes-list { margin: var(--s2) 0 0; padding: 0; list-style: none; }
-.nx-review-notes-list > li { border-top: 1px solid var(--hairline); padding: var(--s3) 0; }
-.nx-review-note-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s2); }
+@media (max-width: 759px) { .week-rings { gap: .25rem; } .week-rings a, .week-rings b { font-size: var(--fs-xs); } }
+@media (pointer: coarse) { .nx-review-notes > summary { min-height: 44px; align-content: center; } }

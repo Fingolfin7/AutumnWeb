@@ -1,0 +1,7 @@
+<script>
+    /* This device's day or night choice, before the first paint (app/theme.ts). */
+    try {
+        var theme = localStorage.getItem("autumn.theme");
+        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    } catch (e) { /* storage blocked: follow the device */ }
+</script>

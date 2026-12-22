@@ -1,17 +1,15 @@
 import { useMemo } from "react";
-import { faBullseye, faPen, faPlus } from "@fortawesome/free-solid-svg-icons";
+import { faBullseye, faPlus } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { Disclose } from "@/components/Disclose";
 import { Empty, ErrorState, Skeleton } from "@/components/states";
 import { AppLink, urls } from "@/app/links";
 import { useAllProjects, useContexts, useTags } from "@/api/meta";
 import type { Commitment } from "@/api/types";
-import { tagStyle } from "@/features/contexts-tags/ui";
 import { useAllSubprojects, useCommitmentsAppliedTo } from "./api";
 import { needsSubprojects, ruleLines, type EntityKind } from "./applies";
-import { floatText, progressOf, signed, unitSuffix } from "./display";
-import { aggregationLabel } from "./scope";
-import { periodLabel } from "./formModel";
+import { CommitmentHead, CommitmentProgress, useCommitmentHue } from "./CommitmentProgress";
+import { progressOf } from "./display";
 
 /* The "Commitments" slab on the context and tag edit pages
    (partials/commitments_panel.html): every commitment that reaches this
@@ -50,14 +48,14 @@ export function RelatedCommitments({ kind, id }: { kind: EntityKind; id: number 
       ) : items.length ? (
         <div className="band-list">
           {items.map((c) => (
-            <CommitmentCard key={c.id} commitment={c} lines={ruleLines(c, names)} tagColor={tags.data?.find((t) => t.id === c.target.id)?.color} />
+            <CommitmentCard key={c.id} commitment={c} lines={ruleLines(c, names)} />
           ))}
         </div>
       ) : (
         <Empty>No commitments apply to this {kind} yet.</Empty>
       )}
       <div className="slab-foot">
-        <AppLink className="btn btn--primary" href={addHref}>
+        <AppLink className="btn" href={addHref}>
           <Icon icon={faPlus} /> Add commitment
         </AppLink>
       </div>
@@ -65,81 +63,21 @@ export function RelatedCommitments({ kind, id }: { kind: EntityKind; id: number 
   );
 }
 
-function CommitmentTarget({ c, tagColor }: { c: Commitment; tagColor?: string | null }) {
-  switch (c.aggregation_type) {
-    case "project":
-      return (
-        <AppLink className="commit-target text-red" href={urls.updateProject(c.target.id)}>
-          {c.target.name}
-        </AppLink>
-      );
-    case "subproject":
-      return (
-        <AppLink className="commit-target text-blue" href={urls.updateSubproject(c.target.id)}>
-          {c.target.name}
-        </AppLink>
-      );
-    case "context":
-      return (
-        <AppLink className="commit-target text-orange" href={urls.updateContext(c.target.id)}>
-          {c.target.name}
-        </AppLink>
-      );
-    default:
-      return (
-        <AppLink className="commit-target tag-chip" href={urls.updateTag(c.target.id)} style={tagStyle(tagColor)}>
-          {c.target.name}
-        </AppLink>
-      );
-  }
-}
-
-function CommitmentCard({ commitment: c, lines, tagColor }: { commitment: Commitment; lines: string[]; tagColor?: string | null }) {
+function CommitmentCard({ commitment: c, lines }: { commitment: Commitment; lines: string[] }) {
   const progress = progressOf(c);
-  const unit = unitSuffix(c.commitment_type);
-  const pct = Math.round(progress.percentage);
-  const balance = c.balance;
+  const hue = useCommitmentHue();
   return (
-    <article className="band commit">
-      <header className="commit-head">
-        <CommitmentTarget c={c} tagColor={tagColor} />
-        <span className="commit-kind">({aggregationLabel(c.aggregation_type)})</span>
-        {!c.active ? <span className="badge-paused">paused</span> : null}
-        <span className="commit-period">{periodLabel(c.period)}</span>
-      </header>
-
+    <article className={`band commit ${hue(c)}`}>
+      <CommitmentHead commitment={c} status={progress.status} />
       {c.active ? (
-        <>
-          <p className="commit-figures">
-            <span className="commit-actual">{Math.round(progress.actual)}</span>
-            <span className="commit-goal">
-              / {progress.target}
-              {c.commitment_type === "time" ? "m" : " sessions"}
-            </span>
-            <span className="commit-pct">{pct}%</span>
-          </p>
-          <div className="meter">
-            <div className={`meter-fill ${progress.status}`} style={{ width: `${pct}%` }} />
-          </div>
-          {c.banking_enabled ? (
-            <div className="bank-row">
-              <div className="bank-cell">
-                <span className="bank-label">Bank (reconciled)</span>
-                <span className={`bank-value ${balance >= 0 ? "text-green" : "text-red"}`}>
-                  {signed(balance)}
-                  {unit}
-                </span>
-              </div>
-              <div className="bank-cell">
-                <span className="bank-label">This period (unbanked)</span>
-                <span className={`bank-value ${progress.surplus >= 0 ? "text-green" : "text-red"}`}>
-                  {signed(progress.surplus, c.commitment_type === "time" ? floatText(progress.surplus) : String(progress.surplus))}
-                  {unit}
-                </span>
-              </div>
-            </div>
-          ) : null}
-        </>
+        <CommitmentProgress
+          type={c.commitment_type}
+          period={c.period}
+          actual={progress.actual}
+          target={progress.target}
+          percentage={progress.percentage}
+          bank={c.banking_enabled ? { balance: c.balance, surplus: progress.surplus } : null}
+        />
       ) : null}
 
       {lines.length ? (
@@ -152,11 +90,9 @@ function CommitmentCard({ commitment: c, lines, tagColor }: { commitment: Commit
         </div>
       ) : null}
 
-      <div className="commit-foot">
-        <AppLink className="btn btn--ghost" href={urls.updateCommitment(c.id)}>
-          <Icon icon={faPen} /> Edit commitment
-        </AppLink>
-      </div>
+      <AppLink className="text-link commit-edit" href={urls.updateCommitment(c.id)}>
+        Edit commitment
+      </AppLink>
     </article>
   );
 }

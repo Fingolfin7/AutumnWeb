@@ -2,15 +2,12 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import {
   faArchive,
-  faCodeBranch,
   faFolderOpen,
-  faLayerGroup,
   faMoon,
   faPause,
   faPlus,
   faSearch,
   faSlidersH,
-  faTags,
 } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { Sheet } from "@/components/Sheet";
@@ -24,6 +21,7 @@ import { useTimers } from "@/features/timers/api";
 import { ProjectBand } from "./ProjectBand";
 import { ProjectRow } from "./ProjectRow";
 import { useCommitments, useProjectLists } from "./api";
+import { useRhythm } from "./rhythm";
 import { QUIET_AFTER_DAYS, committedProjectIds, describeFilters, emptyFilters, readFilters, sectionProjects, serverQuery, writeFilters, type ProjectFilters } from "./logic";
 import { semanticSearchAvailable } from "@/features/charts/api";
 import { useActiveContext } from "@/app/context";
@@ -52,7 +50,7 @@ export default function ProjectsPage() {
   const timers = useTimers();
 
   const runningIds = useMemo(() => new Set((timers.data ?? []).map((timer) => timer.project.id)), [timers.data]);
-  const tagColors = useMemo(() => new Map((tags.data ?? []).map((tag) => [tag.id, tag.color] as const)), [tags.data]);
+  const rhythm = useRhythm();
   /* A project's own active commitment drives the meter on its row. */
   const commitmentByProject = useMemo(() => {
     const map = new Map<number, Commitment>();
@@ -94,14 +92,30 @@ export default function ProjectsPage() {
       project={project}
       running={runningIds.has(project.id)}
       commitment={commitmentByProject.get(project.id)}
-      tagColors={tagColors}
+      weeks={rhythm.get(project.name)}
     />
   );
 
   return (
     <>
-      <h1 className="sr-only">Projects</h1>
-      <form className="fields" onSubmit={onSearch} role="search">
+      <header className="desk-head">
+        <h1 className="page-title">Projects</h1>
+        <div className="head-actions">
+          <AppLink className="btn btn--quiet" href={urls.contexts()}>
+            Contexts
+          </AppLink>
+          <AppLink className="btn btn--quiet" href={urls.tags()}>
+            Tags
+          </AppLink>
+          <AppLink className="btn btn--quiet" href={urls.mergeProjects()}>
+            Merge
+          </AppLink>
+          <AppLink className="btn btn--primary" href={urls.createProject()}>
+            <Icon icon={faPlus} /> New project
+          </AppLink>
+        </div>
+      </header>
+      <form className="fields find" onSubmit={onSearch} role="search">
         <div className="searchbar">
           <Icon icon={faSearch} className="muted" />
           <label className="sr-only" htmlFor="content-search">
@@ -110,13 +124,11 @@ export default function ProjectsPage() {
           <input
             id="content-search"
             type="search"
-            placeholder="Names, descriptions, or notes"
+            enterKeyHint="search"
+            placeholder="Search names, descriptions and notes"
             value={searchText}
             onChange={(event) => setSearchText(event.target.value)}
           />
-          <button className="btn btn--primary" type="submit">
-            Search
-          </button>
           <button
             className="filter-launcher"
             type="button"
@@ -208,21 +220,6 @@ export default function ProjectsPage() {
         </div>
       </Sheet>
 
-      <div className="action-row">
-        <AppLink className="btn btn--primary" href={urls.createProject()}>
-          <Icon icon={faPlus} /> New project
-        </AppLink>
-        <AppLink className="btn btn--ghost" href={urls.mergeProjects()}>
-          <Icon icon={faCodeBranch} /> Merge
-        </AppLink>
-        <AppLink className="btn btn--quiet" href={urls.contexts()}>
-          <Icon icon={faLayerGroup} /> Contexts
-        </AppLink>
-        <AppLink className="btn btn--quiet" href={urls.tags()}>
-          <Icon icon={faTags} /> Tags
-        </AppLink>
-      </div>
-
       {lists.isPending ? (
         <section className="slab">
           <Skeleton lines={6} />
@@ -233,7 +230,7 @@ export default function ProjectsPage() {
         <>
           {sections.current.length ? (
             <Disclose id={`${scope}-active`} icon={faFolderOpen} iconClass="text-red" title="Active" summary={sections.current.length}>
-              <ul className="band-list band-list--grid">{sections.current.map(band)}</ul>
+              <ul className="tiles">{sections.current.map(band)}</ul>
             </Disclose>
           ) : null}
           {sections.quiet.length ? (
@@ -242,7 +239,7 @@ export default function ProjectsPage() {
               icon={faMoon}
               iconClass="muted"
               title="Quiet"
-              summary={`${sections.quiet.length} · ${QUIET_AFTER_DAYS}+ days`}
+              summary={sections.quiet.length}
               defaultOpen={filtered}
             >
               <p className="section-note">
@@ -272,7 +269,7 @@ export default function ProjectsPage() {
                   <header className="past-year-head">
                     <span className="past-year-label">{year.year}</span>
                     <span className="past-year-meta">
-                      {pluralize(year.projects.length, "project")} · {formatJournalDuration(year.minutes)}
+                      {pluralize(year.projects.length, "project")}, {formatJournalDuration(year.minutes)}
                     </span>
                   </header>
                   <ul className="band-list band-list--rows">
@@ -310,7 +307,7 @@ export default function ProjectsPage() {
             <span className="day-total">{related.length}</span>
           </header>
           {relatedSummary ? <RelatedSlider summary={relatedSummary} loading={lists.isFetching} /> : null}
-          {related.length ? <ul className="band-list band-list--grid">{related.map(band)}</ul> : null}
+          {related.length ? <ul className="tiles">{related.map(band)}</ul> : null}
         </section>
       ) : null}
     </>

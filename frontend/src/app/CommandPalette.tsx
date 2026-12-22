@@ -26,6 +26,10 @@ interface Command {
   run: () => void;
 }
 
+const OPEN = "autumn:open-palette";
+/** For the search button in the page bar. */
+export const openPalette = () => window.dispatchEvent(new Event(OPEN));
+
 /* Ctrl/Cmd-K: start a timer for any project, stop a running one, jump to a
    page, or search sessions, without touching the mouse. */
 export function CommandPalette() {
@@ -50,8 +54,17 @@ export function CommandPalette() {
         setOpen((value) => !value);
       }
     };
+    const onOpen = () => {
+      setQuery("");
+      setActive(0);
+      setOpen(true);
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener(OPEN, onOpen);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(OPEN, onOpen);
+    };
   }, []);
 
   const go = (href: string) => {
@@ -98,11 +111,11 @@ export function CommandPalette() {
       });
     }
     const pages: [string, string][] = [
-      ["Home", urls.home()],
+      ["Today", urls.home()],
       ["Timers", urls.timers()],
       ["New timer", urls.startTimer()],
       ["Log past session", urls.logSession()],
-      ["Sessions", urls.sessions()],
+      ["Journal (sessions)", urls.sessions()],
       ["Projects", urls.projects()],
       ["Charts", urls.charts()],
       ...(bootstrap().profile.insights_access_enabled ? ([["Insights", urls.insights()]] as [string, string][]) : []),

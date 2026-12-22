@@ -68,7 +68,7 @@ export default function CreateProjectPage() {
             }}
             errors={errors}
           />
-          <h2 className="form-section-title">Plan · optional</h2>
+          <h2 className="form-section-title">Plan (optional)</h2>
           <PlanFields values={plan} onChange={setPlan} errors={{ ...errors.fields, ...planProblems }} />
         </section>
         <div className="form-actions">

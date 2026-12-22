@@ -95,7 +95,7 @@ export function ProjectFields({ pick, autoFocus, error }: { pick: ProjectPick; a
                   />
                   <label htmlFor={`subproject-option-${sub.id}`}>
                     {sub.name}
-                    {sub.pending_sync ? <span className="muted"> · saved offline</span> : null}
+                    {sub.pending_sync ? <span className="muted">, saved offline</span> : null}
                   </label>
                   {sub.pending_sync ? <DiscardPending id={sub.id} name={sub.name} /> : null}
                 </span>

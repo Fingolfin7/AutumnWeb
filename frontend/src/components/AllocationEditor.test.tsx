@@ -96,7 +96,7 @@ it("collapsible mode hides the body until the header is opened", async () => {
   setup(three, { collapsible: true });
   const head = screen.getByRole("button", { name: /Time split/ });
   expect(head).toHaveAttribute("aria-expanded", "false");
-  expect(head).toHaveTextContent("Even split · 34 / 33 / 33");
+  expect(head).toHaveTextContent("Even split, 34 / 33 / 33");
   await user.click(head);
   expect(head).toHaveAttribute("aria-expanded", "true");
 });

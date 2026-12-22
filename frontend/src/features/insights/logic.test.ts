@@ -290,8 +290,8 @@ describe("transcript", () => {
   it("sums token usage across messages and formats it", () => {
     const total = sumUsage([{ prompt: 1200, response: 300, cached: 200 }, undefined, { prompt: 800, response: 100 }]);
     expect(total).toEqual({ prompt: 2000, response: 400, cached: 200 });
-    expect(formatUsage(total)).toBe(`In: ${(2000).toLocaleString()} · Out: 400 · Cached: 200`);
-    expect(formatUsage({ prompt: 0, response: 0, cached: 0 })).toBe("In: 0 · Out: 0");
+    expect(formatUsage(total)).toBe(`In: ${(2000).toLocaleString()}, out: 400, cached: 200`);
+    expect(formatUsage({ prompt: 0, response: 0, cached: 0 })).toBe("In: 0, out: 0");
   });
 });
 

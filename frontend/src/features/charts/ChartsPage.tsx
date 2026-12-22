@@ -6,13 +6,19 @@ import { Icon } from "@/components/Icon";
 import { OptionPicker } from "@/components/OptionPicker";
 import { Sheet } from "@/components/Sheet";
 import { ErrorState } from "@/components/states";
+import { SegmentedControl } from "@/components/ui";
 import { AppLink, urls } from "@/app/links";
+import { useIsNight } from "@/app/theme";
+import { useHueByName } from "@/lib/hue";
+import { localDateKey } from "@/lib/format";
 import { useActiveContext } from "@/app/context";
 import { useAllProjects, useContexts, useTags } from "@/api/meta";
 import { bootstrap } from "@/bootstrap";
 import { ChartCanvas } from "./ChartCanvas";
 import { semanticSearchAvailable, useChartData } from "./api";
 import { buildChart, CHART_GROUPS, CIRCULAR_KINDS, COMPARE, NO_COMPARE, parseKind, valueExtent } from "./build";
+import { applyChartTheme } from "./register";
+import { setProjectHues } from "./theme";
 import { CompareSummary, rangeLabel, totalHours } from "./CompareSummary";
 import { periodDays, previousRange } from "./data";
 import { buildChartQuery, describeFilters, EMPTY_FILTERS, readFilters, writeFilters, type ChartFilters, type ChartQuery } from "./filters";
@@ -67,8 +73,12 @@ export default function ChartsPage() {
 
   /* One chart, or with a "panels" comparison one per period, on one shared
      scale (an empty previous period still gets its panel, drawn empty). */
+  const night = useIsNight();
+  const hueByName = useHueByName();
   const panels = useMemo((): { built: ReturnType<typeof buildChart>; label?: string }[] | null => {
     if (!chart.data) return null;
+    setProjectHues(applied.project_name ? () => undefined : hueByName);
+    applyChartTheme();
     const options = { projectLimit: bootstrap().profile.default_chart_project_count || 7, subprojects: !!applied.project_name, range };
     const previous = before ? previousChart.data?.data : undefined;
     if (compare?.draw !== "panels" || !before || !range) return [{ built: buildChart(kind, chart.data.data, { ...options, previous }) }];
@@ -77,10 +87,10 @@ export default function ChartsPage() {
     const [lo2, hi2] = valueExtent(kind, previous);
     const extent: [number, number] = [Math.min(lo1, lo2), Math.max(hi1, hi2)];
     return [
-      { built: buildChart(kind, chart.data.data, { ...options, extent }), label: `This period · ${rangeLabel(range)}` },
-      { built: buildChart(kind, previous, { ...options, range: before, extent }), label: `Previous period · ${rangeLabel(before)}` },
+      { built: buildChart(kind, chart.data.data, { ...options, extent }), label: `This period, ${rangeLabel(range)}` },
+      { built: buildChart(kind, previous, { ...options, range: before, extent }), label: `Previous period, ${rangeLabel(before)}` },
     ];
-  }, [chart.data, kind, applied.project_name, range?.start, range?.end, before?.start, previousChart.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [chart.data, kind, applied.project_name, range?.start, range?.end, before?.start, previousChart.data, night, hueByName]); // eslint-disable-line react-hooks/exhaustive-deps
   const built = panels?.[0]?.built ?? null;
 
   const pills = describeFilters(
@@ -129,9 +139,35 @@ export default function ChartsPage() {
   const loading = !waitingOffline && (chart.isPending || chart.isFetching || (!!before && previousChart.isPending && !previousChart.isPaused));
   const empty = !loading && !waitingOffline && !chart.isError && !built;
 
+  const spans = useMemo(() => {
+    const ago = (days: number) => {
+      const day = new Date(`${defaults.end}T12:00:00`);
+      day.setDate(day.getDate() - days);
+      return localDateKey(day);
+    };
+    const first = (projects.data ?? []).map((project) => project.start_date.slice(0, 10)).sort()[0];
+    return [
+      { value: ago(30), label: "Month" },
+      { value: ago(91), label: "Quarter" },
+      { value: ago(365), label: "Year" },
+      ...(first && first < ago(365) ? [{ value: first, label: "All" }] : []),
+    ];
+  }, [defaults.end, projects.data]);
+  const preset = effective.end_date === defaults.end ? (spans.find((span) => span.value === effective.start_date)?.value ?? "") : "";
+
   return (
     <>
-      <h1 className="sr-only">Charts</h1>
+      <header className="desk-head">
+        <h1 className="page-title">Charts</h1>
+        <SegmentedControl
+          label="Period"
+          value={preset}
+          options={[...spans, ...(preset ? [] : [{ value: "", label: "Custom" }])]}
+          onChange={(value) => {
+            if (value) apply({ ...applied, start_date: value, end_date: defaults.end });
+          }}
+        />
+      </header>
       <form className="fields" id="search_form" onSubmit={onApply}>
         <div className="searchbar searchbar--range">
           <Icon icon={faCalendarAlt} className="fas muted" />
@@ -141,7 +177,7 @@ export default function ChartsPage() {
             </label>
             <input id="start_date" type="date" value={draft.start_date} onChange={(e) => setDraft({ ...draft, start_date: e.target.value })} />
             <span className="range-sep muted" aria-hidden="true">
-              &rarr;
+              to
             </span>
             <label className="sr-only" htmlFor="end_date">
               End date
@@ -183,22 +219,16 @@ export default function ChartsPage() {
         />
 
         <div className="chart-bar">
-          <div className="field">
-            <label className="sr-only" htmlFor="chart_type">
-              Chart
-            </label>
-            <select id="chart_type" name="chart_type" value={kind} onChange={(e) => pickKind(e.target.value)}>
-              {CHART_GROUPS.map((group) => (
-                <optgroup key={group.label} label={group.label}>
-                  {group.kinds.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </div>
+          <fieldset className="kinds" id="chart_type">
+            <legend className="sr-only">Chart</legend>
+            {CHART_GROUPS.flatMap((group) => group.kinds).map((option) => (
+              <label key={option.value}>
+                <input type="radio" name="chart_type" value={option.value} checked={kind === option.value} onChange={() => pickKind(option.value)} />
+                <span>{option.label}</span>
+              </label>
+            ))}
+          </fieldset>
+          <div className="chart-tools">
           <button
             type="button"
             className="btn-icon"
@@ -214,6 +244,7 @@ export default function ChartsPage() {
             Compare to previous period
             {compare ? null : <span className="muted">(not for this chart)</span>}
           </label>
+          </div>
         </div>
       </form>
 
@@ -367,7 +398,7 @@ export default function ChartsPage() {
             ))}
           </div>
         ) : !chart.isError && !empty ? (
-          <div id="canvas_container" className={CIRCULAR_KINDS.includes(kind) ? "chart-circular" : kind === "calendar" ? "chart-calendar" : kind === "lanes" ? "chart-lanes" : undefined}>
+          <div id="canvas_container" className={CIRCULAR_KINDS.includes(kind) ? "chart-circular" : kind === "calendar" ? "chart-calendar" : kind === "lanes" || kind === "rings" ? "chart-lanes" : undefined}>
             {built ? <ChartCanvas key={built.type} built={built} /> : null}
           </div>
         ) : null}

@@ -37,7 +37,7 @@ export function Lanes({ model }: { model: LanesModel }) {
               style={{ "--lane": lane.color } as CSSProperties}
             >
               <span className="lanes-label">
-                <span className="lanes-name" title={`${lane.name} · ${fmtHours(lane.total)}`}>
+                <span className="lanes-name" title={`${lane.name}, ${fmtHours(lane.total)}`}>
                   {lane.name}
                 </span>
                 <span className="lanes-total">{fmtHours(lane.total)}</span>

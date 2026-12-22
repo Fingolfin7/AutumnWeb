@@ -6,14 +6,14 @@ import type { AnyConfig, DailyTotalRow, HeatmapRow } from "./payloads";
 
 /* Calendar and weekday x hour heatmap: matrix charts
    (core/static/core/js/charts/time.js). Both run Monday to Sunday and
-   share one ramp: more time, more of the app's duration green. A shared
+   share one ramp: more time, more of the app's green. A shared
    `extent` tops the ramp, so two periods' panels colour alike. */
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const mondayFirst = (sundayFirst: number) => (sundayFirst + 6) % 7;
 
 function ramp(max: number) {
-  const green = token("--duration");
+  const green = token("--brand");
   const empty = token("--raised-2");
   return (value: number) => (value > 0 && max > 0 ? withAlpha(green, 0.2 + 0.8 * (value / max)) : empty);
 }
@@ -124,7 +124,7 @@ export function heatmapConfig(data: HeatmapRow[], { extent }: Pick<ChartOptions,
             title: () => "",
             label: (context: { raw: { x: number; y: number; v: number } }) => {
               const { x, y, v } = context.raw;
-              return `${WEEKDAYS[x]} ${y}:00 · ${fmtHours(v || 0)} avg`;
+              return `${WEEKDAYS[x]} ${y}:00, ${fmtHours(v || 0)} avg`;
             },
           },
         },

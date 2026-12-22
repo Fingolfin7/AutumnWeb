@@ -1,4 +1,4 @@
-/* focus_desk.css hides the stream panels until the old script showed them;
+/* styles/parts.css hides the stream panels until the old script showed them;
    here they are only rendered once an import has started. */
 .import-page .stream-output,
 .import-page .stream-progress,

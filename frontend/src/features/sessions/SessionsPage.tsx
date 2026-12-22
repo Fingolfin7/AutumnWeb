@@ -169,7 +169,7 @@ export default function SessionsPage() {
   return (
     <div className="sessions-page">
       <div className="journal-title">
-        <h1 className="page-title">Sessions</h1>
+        <h1 className="page-title">Journal</h1>
         {total && !list.isError ? (
           <MarkdownActions
             key={JSON.stringify(apiFilters)}
@@ -193,7 +193,7 @@ export default function SessionsPage() {
               id="content-search"
               type="search"
               enterKeyHint="search"
-              placeholder="Search sessions"
+              placeholder="Search your notes"
               value={searchText}
               onChange={(event) => setSearchText(event.target.value)}
             />
@@ -239,7 +239,7 @@ export default function SessionsPage() {
           <div className="journal-filter-line">
             <p className="filter-summary">
               <span className="result-count">{list.isPending ? "…" : total}</span> session{total === 1 ? "" : "s"}
-              {totals.data ? <> · <strong className="journal-filter-total">{formatJournalDuration(totals.data.total_minutes)}</strong></> : null}
+              {totals.data ? <>, <strong className="journal-filter-total">{formatJournalDuration(totals.data.total_minutes)}</strong></> : null}
             </p>
             {applied.search && semanticSearchAvailable() ? (
               <span className="journal-order" role="group" aria-label="Search order">
@@ -357,7 +357,7 @@ export default function SessionsPage() {
       ) : groups.length ? (
         <section className="session-list" aria-label="Sessions">
           {groups.map((group) => (
-            <JournalDay key={group.date} date={group.date} minutes={group.totalMinutes}>
+            <JournalDay key={group.date} date={group.date} minutes={group.totalMinutes} sessions={group.sessions}>
               {group.sessions.map((session) => (
                 <SessionBand key={session.id} session={session} search={applied.search} />
               ))}

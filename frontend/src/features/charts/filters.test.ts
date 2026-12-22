@@ -21,7 +21,7 @@ describe("URL <-> filters", () => {
 
   it("falls back to a pie for an unknown chart type and drops junk ids", () => {
     const f = readFilters(params("chart_type=nonsense&tags=abc&tags=4&include_projects=-1"));
-    expect(f.chart_type).toBe("pie");
+    expect(f.chart_type).toBe("rings");
     expect(f.tags).toEqual([4]);
     expect(f.projects).toEqual([]);
   });

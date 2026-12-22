@@ -3,7 +3,7 @@ import type { IconDefinition } from "@fortawesome/free-solid-svg-icons";
 import { faChevronDown } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "./Icon";
 
-/* A collapsible .slab (focus_desk.css .disclose). The open/closed choice is
+/* A collapsible .slab (.disclose in styles/). The open/closed choice is
    remembered per slab so a section you fold away stays folded. */
 export function Disclose({
   id,

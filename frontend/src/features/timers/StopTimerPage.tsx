@@ -11,6 +11,7 @@ import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast, type Celebration } from "@/app/toasts";
 import { api, unwrap } from "@/api/client";
 import { ApiError, errorMessage } from "@/api/errors";
+import { useHue } from "@/lib/hue";
 import { useInvalidate } from "@/api/sync";
 import type { Timer } from "@/api/types";
 import { elapsedSeconds, formatDurationWords, toDateTimeLocal } from "@/lib/format";
@@ -59,6 +60,7 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
   const finish = useFinishForm();
   const toast = useToast();
   const invalidate = useInvalidate();
+  const hue = useHue();
   const stop = useStopTimer();
   const openedAt = useRef(new Date(requestedAt));
 
@@ -159,11 +161,13 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
 
   return (
     <>
-      <div className="desk-head">
-        <div>
-          <h1 className="page-title text-red">{timer.project.name}</h1>
-        </div>
-      </div>
+      <section className={`stop-poster ${hue(timer.project.id)}`} id={`timer-${timer.id}`}>
+        <h1 className="page-title">{timer.project.name}</h1>
+        {timer.subproject_allocations.length ? <p>{timer.subproject_allocations.map((sub) => sub.name).join(", ")}</p> : null}
+        <p className="stop-poster-time">
+          {formatDurationWords(elapsedSeconds(timer.start, endTime.instant ? Date.parse(endTime.instant) : openedAt.current.getTime()) / 60)}
+        </p>
+      </section>
       <form className="fields" onSubmit={submit} noValidate>
         {errors.form ? (
           <ul className="errorlist nonfield">
@@ -172,24 +176,6 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
             ))}
           </ul>
         ) : null}
-        <section className="slab slab-pad" id={`timer-${timer.id}`}>
-          <div className="project-top">
-            <span className="project-name">{timer.project.name}</span>
-          </div>
-          {timer.subproject_allocations.length ? (
-            <div className="project-subs">
-              {timer.subproject_allocations.map((sub) => (
-                <span className="sub-chip" key={sub.subproject_id}>
-                  {sub.name}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          <p className="project-total">
-            <span className="timer-duration">{formatDurationWords(elapsedSeconds(timer.start, endTime.instant ? Date.parse(endTime.instant) : openedAt.current.getTime()) / 60)}</span>{" "}
-            <span className="muted">at the selected end time</span>
-          </p>
-        </section>
         <section className="slab slab-pad">
           <div className="two-up">
             <div className="field">

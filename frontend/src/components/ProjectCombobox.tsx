@@ -30,7 +30,7 @@ export function rankProjects(projects: Project[], query: string, limit = 8): Pro
 }
 
 /* A project picker with the old jQuery-UI autocomplete's look
-   (.ui-autocomplete / .ui-menu-item-wrapper in focus_desk.css), filtering
+   (.ui-autocomplete / .ui-menu-item-wrapper in styles/parts.css), filtering
    locally over the cached project list: no request per keystroke. Typing a
    name that exactly matches a project selects it. */
 export function ProjectCombobox({
@@ -122,7 +122,7 @@ export function ProjectCombobox({
         }}
       />
       {/* #project-search-results lets the enclosing .slab stop clipping the
-          list (focus_desk.css: .slab:has(#project-search-results)). */}
+          list (styles/parts.css: .slab:has(#project-search-results)). */}
       <div id="project-search-results">
       {open && matches.length > 0 ? (
         <ul className="ui-autocomplete ui-menu" id={listId} role="listbox" style={{ left: 0, right: 0 }}>
@@ -137,8 +137,8 @@ export function ProjectCombobox({
                 onMouseEnter={() => setActive(index)}
               >
                 {project.name}
-                {project.status !== "active" ? <span className="muted"> · {project.status}</span> : null}
-                {project.pending_sync ? <span className="muted"> · saved offline</span> : null}
+                {project.status !== "active" ? <span className="muted">, {project.status}</span> : null}
+                {project.pending_sync ? <span className="muted">, saved offline</span> : null}
               </div>
             </li>
           ))}

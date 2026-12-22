@@ -155,7 +155,7 @@ export default function NotificationsPage() {
       </div>
 
       <p className="nx-footer-link">
-        <AppLink href={urls.weeklyReview()}>Open your weekly review</AppLink> <span aria-hidden="true">→</span>
+        <AppLink className="text-link" href={urls.weeklyReview()}>Open your weekly review</AppLink>
       </p>
 
       <SnoozeDialog schedule={snoozing} onClose={() => setSnoozing(null)} />
@@ -186,9 +186,6 @@ function Rail({
     <div className="nx-rail" role="list" aria-label="Notification lanes for the next seven days">
       <section className="nx-lane nx-lane--planned" role="listitem" aria-labelledby="lane-planned">
         <div className="nx-lane-label">
-          <span className="nx-lane-mark" aria-hidden="true">
-            ↳
-          </span>
           <h3 id="lane-planned">Planned reminders</h3>
         </div>
         <div className="nx-lane-track">
@@ -216,9 +213,6 @@ function Rail({
       </section>
       <section className="nx-lane nx-lane--check" role="listitem" aria-labelledby="lane-check">
         <div className="nx-lane-label">
-          <span className="nx-lane-mark" aria-hidden="true">
-            □
-          </span>
           <h3 id="lane-check">Commitment checks</h3>
         </div>
         <div className="nx-lane-track">
@@ -236,9 +230,6 @@ function Rail({
       </section>
       <section className="nx-lane nx-lane--review" role="listitem" aria-labelledby="lane-review">
         <div className="nx-lane-label">
-          <span className="nx-lane-mark" aria-hidden="true">
-            ◷
-          </span>
           <h3 id="lane-review">Weekly review</h3>
         </div>
         <div className="nx-lane-track">
@@ -285,9 +276,9 @@ function ScheduleRow({
         </div>
         <p>{schedule.message || "A focused session"}</p>
         <small className="muted">
-          <span className="mono">{clockText(schedule.local_time)}</span> · {CADENCE_LABEL[schedule.cadence] ?? schedule.cadence} · next{" "}
+          <span className="mono">{clockText(schedule.local_time)}</span>, {CADENCE_LABEL[schedule.cadence] ?? schedule.cadence}, next{" "}
           <span className="mono">{formatInstant(schedule.next_fire_at, schedule.timezone || timezone)}</span>
-          {schedule.snoozed_until ? <> · snoozed</> : null}
+          {schedule.snoozed_until ? <>, snoozed</> : null}
         </small>
       </div>
       <div className="nx-row-actions">
@@ -316,7 +307,7 @@ function ScheduleSummary({ schedule }: { schedule: Schedule }) {
     <p className="nx-lede">
       <strong>{schedule.target_resource.name}</strong>
       {schedule.target !== "project" ? <span className="muted nx-target-kind"> {schedule.target}</span> : null}
-      {schedule.subprojects.map((sub) => ` · ${sub.name}`).join("")} · <span className="mono">{clockText(schedule.local_time)}</span>
+      {schedule.subprojects.map((sub) => `, ${sub.name}`).join("")} at <span className="mono">{clockText(schedule.local_time)}</span>
     </p>
   );
 }

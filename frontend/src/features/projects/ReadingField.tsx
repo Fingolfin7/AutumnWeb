@@ -32,8 +32,8 @@ export function ReadingField({
   const last = project.metric_summary?.current ?? null;
   const hint =
     metric.kind === "total"
-      ? `Optional · adds to the total${last !== null ? ` of ${withUnit(last, metric.unit)}` : ""}`
-      : `Optional${last !== null ? ` · last ${withUnit(last, metric.unit)}` : ""}`;
+      ? `Optional, adds to the total${last !== null ? ` of ${withUnit(last, metric.unit)}` : ""}`
+      : `Optional${last !== null ? `, last ${withUnit(last, metric.unit)}` : ""}`;
   return (
     <div className="field reading-field">
       <label htmlFor={id}>

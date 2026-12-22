@@ -5,19 +5,26 @@ import { ConfirmDialog, Sheet } from "@/components/Sheet";
 import { NoteEditor } from "@/components/NoteEditor";
 import { SessionNote } from "@/components/SessionNote";
 import { AppLink, urls } from "@/app/links";
-import { formatJournalDate, formatJournalDuration, formatShortDate, formatTime, formatTimeRange } from "@/lib/format";
+import { formatJournalDate, formatJournalDuration, formatShortDate, formatTime, formatTimeRange, parseInstant } from "@/lib/format";
 import { useStartTimer } from "@/features/timers/api";
 import { useToast } from "@/app/toasts";
 import { ApiError, errorMessage } from "@/api/errors";
 import { withUnit } from "@/features/projects/plan";
 import { ReadingField, readingValue } from "@/features/projects/ReadingField";
+import { DayRing } from "@/features/rings/DayRing";
+import { useHue, useHueByName } from "@/lib/hue";
 import { useDeleteSession, useUpdateSession, type SessionRow } from "./api";
 
-/** A day of the journal: its heading shares the rows' duration column. */
-export function JournalDay({ date, minutes, children }: { date: string; minutes: number; children: ReactNode }) {
+/** A day of the journal: its ring of the clock, then what was written. */
+export function JournalDay({ date, minutes, sessions, children }: { date: string; minutes: number; sessions: SessionRow[]; children: ReactNode }) {
+  const hueOf = useHueByName();
+  const midnight = new Date(`${date}T00:00:00`).getTime();
+  const minuteOf = (iso: string | null) => Math.min(1440, Math.max(0, ((parseInstant(iso)?.getTime() ?? midnight) - midnight) / 60_000));
+  const arcs = sessions.map((session) => ({ from: minuteOf(session.start), to: minuteOf(session.end), hue: hueOf(session.project.name) ?? session.project.id % 8 }));
   return (
     <div className="day-group">
       <header className="day-head">
+        <DayRing date={date} arcs={arcs} />
         <span className="day-date">{formatJournalDate(date)}</span>
         <span className="day-total">{formatJournalDuration(minutes)}</span>
       </header>
@@ -39,6 +46,7 @@ export function SessionBand({ session, showDate, search, clamp }: { session: Ses
   const [actionsOpen, setActionsOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const row = useRef<HTMLLIElement>(null);
+  const hue = useHue();
   const pending = !!session.pending_sync;
   const hasNote = !!(session.note || session.note_html);
 
@@ -98,7 +106,7 @@ export function SessionBand({ session, showDate, search, clamp }: { session: Ses
   );
 
   return (
-    <li ref={row} className="band journal-entry" id={`session-${session.id}`}>
+    <li ref={row} className={`band journal-entry ${hue(session.project.id)}`} id={`session-${session.id}`}>
       <div className="journal-heading">
         {pending ? (
           /* Logged offline: nothing on the server to open or edit yet. */
@@ -131,7 +139,7 @@ export function SessionBand({ session, showDate, search, clamp }: { session: Ses
             </span>
           ) : null}
           {crossesDst(session) ? <span className="badge-dst" title="Session crosses a daylight savings transition">DST</span> : null}
-          {pending ? <span className="journal-time">Saved offline · waiting to sync</span> : overflow("journal-meta-overflow")}
+          {pending ? <span className="journal-time">Saved offline, waiting to sync</span> : overflow("journal-meta-overflow")}
         </div>
         {!pending ? (
           <div className="journal-row-actions">
@@ -159,7 +167,7 @@ export function SessionBand({ session, showDate, search, clamp }: { session: Ses
       {actionsOpen ? (
         <Sheet open onClose={() => setActionsOpen(false)} title="Session actions" className="session-actions-sheet">
           <p className="session-action-context">
-            {session.project.name} · {formatJournalDuration(session.duration_minutes)} · {formatShortDate(session.end)}
+            {session.project.name}, {formatJournalDuration(session.duration_minutes)} on {formatShortDate(session.end)}
           </p>
           <div className="journal-actions" id={actionsId}>
             <button className="btn btn--quiet" type="button" onClick={editNote}><Icon icon={faPen} /> {hasNote ? "Edit note" : "Add a note"}</button>
@@ -246,7 +254,7 @@ function InlineNoteWriter({ session, onDone }: { session: SessionRow; onDone: ()
 
 /* Elapsed wall-clock vs local-clock difference: a DST change in between
    makes the clock times disagree with the duration by the offset change. */
-function crossesDst(session: SessionRow): boolean {
+export function crossesDst(session: SessionRow): boolean {
   if (!session.end) return false;
   return new Date(session.start).getTimezoneOffset() !== new Date(session.end).getTimezoneOffset();
 }

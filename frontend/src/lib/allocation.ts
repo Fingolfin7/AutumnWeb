@@ -170,8 +170,8 @@ export function sameAllocations(a: AllocationWrite[], b: AllocationWrite[]): boo
   return a.every((item) => byId.get(item.subproject_id) === item.allocation_bp);
 }
 
-/** One-line summary for the collapsed header: "Custom · 60 / 30 · 10% unallocated". */
+/** One-line summary for the collapsed header: "Custom, 60 / 30, 10% unallocated". */
 export function summarize(rows: AllocationRow[]): string {
   const remainder = unallocated(rows);
-  return `${isEvenSplit(rows) ? "Even split" : "Custom"} · ${rows.map((row) => row.value).join(" / ")}${remainder ? ` · ${remainder}% unallocated` : ""}`;
+  return `${isEvenSplit(rows) ? "Even split" : "Custom"}, ${rows.map((row) => row.value).join(" / ")}${remainder ? `, ${remainder}% unallocated` : ""}`;
 }

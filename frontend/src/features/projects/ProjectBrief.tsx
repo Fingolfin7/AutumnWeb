@@ -26,7 +26,7 @@ export function ProjectBrief({ project, onEdit }: { project: ProjectDetail; onEd
   const description = project.description.trim();
 
   return (
-    <section className="slab project-brief" aria-label="Project brief">
+    <section className="project-brief" aria-label="Project brief">
       <div className="project-brief-text">
         {description ? (
           <div className="project-brief-body">{description}</div>
@@ -36,7 +36,7 @@ export function ProjectBrief({ project, onEdit }: { project: ProjectDetail; onEd
             <button type="button" className="quiet-link" onClick={onEdit}>
               Write one
             </button>{" "}
-            — what this project is for, and what done looks like.
+           : what this project is for, and what done looks like.
           </p>
         )}
         {project.tags.length ? (
@@ -62,7 +62,7 @@ export function ProjectBrief({ project, onEdit }: { project: ProjectDetail; onEd
                   type="button"
                   className="sub-start"
                   disabled={pending}
-                  title={`Start ${project.name} · ${sub.name}`}
+                  title={`Start ${project.name}, ${sub.name}`}
                   onClick={() => start(project, [sub])}
                 >
                   <Icon icon={faPlay} className="sub-start-icon" />

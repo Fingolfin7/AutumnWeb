@@ -20,7 +20,7 @@ export function ProjectHealth({ items }: { items: Dashboard["project_health"] })
             <AppLink href={urls.updateProject(item.project.id)} className={TONE[item.severity]}>
               {item.project.name}
             </AppLink>
-            <span className="health-why">{item.reasons.join(" · ")}</span>
+            <span className="health-why">{item.reasons.join(", ")}</span>
           </li>
         ))}
       </ul>

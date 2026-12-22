@@ -1,7 +1,6 @@
 import { useId, useMemo, useState, type FormEvent } from "react";
 import {
   faArrowRight,
-  faChartLine,
   faChevronDown,
   faCheckCircle,
   faCodeBranch,
@@ -21,7 +20,8 @@ import type { Commitment } from "@/api/types";
 import { DeskHead, FieldErrors, FormLevelErrors } from "@/features/contexts-tags/ui";
 import { hasErrors, NO_ERRORS, parseFormErrors, type FormErrors } from "@/features/contexts-tags/formErrors";
 import { useAllSubprojects, useCommitments, useCreateCommitment, useRestartCommitment, useUpdateCommitment } from "./api";
-import { floatText, monthDay, monthDayYear, progressOf, redirectFor, signed, todayIn } from "./display";
+import { CommitmentProgress } from "./CommitmentProgress";
+import { dayMonthYear, progressOf, redirectFor, todayIn } from "./display";
 import {
   API_FIELD_MAP,
   classifyChanges,
@@ -32,7 +32,6 @@ import {
   newState,
   normalize,
   patchPayload,
-  periodLabel,
   PERIODS,
   pruneRules,
   RULE_FIELDS,
@@ -220,7 +219,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
           const queued = saved.pending_revision;
           toast.success(
             queued && changes.nextPeriod.length
-              ? `Commitment updated. Changes to ${changes.nextPeriod.join(", ")} apply from ${monthDayYear(queued.effective_from)}.`
+              ? `Commitment updated. Changes to ${changes.nextPeriod.join(", ")} apply from ${dayMonthYear(queued.effective_from)}.`
               : "Commitment updated successfully",
           );
           finish(redirectFor(saved));
@@ -654,7 +653,7 @@ function PendingNotice({ commitment, nameOf }: { commitment: Commitment; nameOf:
     <aside className="msg msg--info commitment-notice">
       <Icon icon={faInfoCircle} className="msg-icon" />
       <div>
-        <p>Changes are queued for {monthDayYear(pending.effective_from)}, the start of the next period. The form below already shows them.</p>
+        <p>Changes are queued for {dayMonthYear(pending.effective_from)}, the start of the next period. The form below already shows them.</p>
         {lines.length ? (
           <ul>
             {lines.map((line) => (
@@ -670,7 +669,7 @@ function PendingNotice({ commitment, nameOf }: { commitment: Commitment; nameOf:
 /* Before saving: say how the server will apply what was touched. */
 function PolicyHints({ changes, commitment }: { changes: ReturnType<typeof classifyChanges>; commitment: Commitment }) {
   if (!hasAnyChange(changes)) return null;
-  const boundary = monthDayYear(commitment.current_period.end);
+  const boundary = dayMonthYear(commitment.current_period.end);
   return (
     <div className="commitment-notice">
       {changes.restart.length ? (
@@ -703,57 +702,28 @@ function PolicyHints({ changes, commitment }: { changes: ReturnType<typeof class
 
 function ProgressPanel({ commitment: c }: { commitment: Commitment }) {
   const progress = progressOf(c);
-  const time = c.commitment_type === "time";
-  const num = (value: number) => (time ? floatText(value) : String(value));
   const period = c.current_period;
   return (
     <section id="progress-info" className="slab slab-pad">
-      <p className="field-label">
-        <Icon icon={faChartLine} className="text-green" /> Current progress
-      </p>
-      <p className="commit-figures">
-        <span className="commit-actual">{num(progress.actual)}</span>
-        <span className="commit-goal">
-          / {progress.target}
-          {time ? " min" : " sessions"}
-        </span>
-        <span className="commit-pct">{progress.percentage.toFixed(1)}%</span>
-      </p>
-      <div className="meter">
-        <div className={`meter-fill ${progress.status}`} style={{ ["--progress" as string]: `${progress.percentage}%` }} />
-      </div>
+      <h2 className="form-section-title">This period</h2>
+      <CommitmentProgress
+        type={c.commitment_type}
+        period={c.period}
+        actual={progress.actual}
+        target={progress.target}
+        percentage={progress.percentage}
+        bank={c.banking_enabled ? { balance: c.balance, surplus: progress.surplus } : null}
+      />
       <div className="meta-list u-mt-4">
         <div className="meta-row">
-          <span className="meta-label">Period</span>
-          <span className="meta-value">{periodLabel(c.period)}</span>
-        </div>
-        <div className="meta-row">
-          <span className="meta-label">Window</span>
-          <span className="meta-value text-cyan">
-            {monthDay(period.start)} &rarr; {monthDayYear(period.end)}
+          <span className="meta-label">Runs</span>
+          <span className="meta-value">
+            {dayMonthYear(period.start)} to {dayMonthYear(period.end)}
           </span>
         </div>
-        {c.banking_enabled ? (
-          <>
-            <div className="meta-row">
-              <span className="meta-label">Bank balance</span>
-              <span className={`meta-value ${c.balance >= 0 ? "text-green" : "text-red"}`}>
-                {signed(c.balance)}
-                {time ? " min" : ""}
-              </span>
-            </div>
-            <div className="meta-row">
-              <span className="meta-label">This period, unbanked</span>
-              <span className={`meta-value ${progress.surplus >= 0 ? "text-green" : "text-red"}`}>
-                {signed(progress.surplus, num(progress.surplus))}
-                {time ? " min" : ""}
-              </span>
-            </div>
-          </>
-        ) : null}
         <div className="meta-row">
           <span className="meta-label">Tracking since</span>
-          <span className="meta-value text-cyan">{monthDayYear(c.ledger_start_at)}</span>
+          <span className="meta-value">{dayMonthYear(c.ledger_start_at)}</span>
         </div>
       </div>
     </section>

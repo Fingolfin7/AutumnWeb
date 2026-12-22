@@ -1,5 +1,5 @@
-import { fmtHours, paletteColor, withAlpha } from "./data";
-import { token } from "./theme";
+import { fmtHours, withAlpha } from "./data";
+import { seriesColors, token } from "./theme";
 import type { AnyConfig, HierarchyNode, TallyRow } from "./payloads";
 
 /* Treemap (core/static/core/js/charts/hierarchy.js). The server sends
@@ -16,15 +16,11 @@ export interface TreemapLeaf {
 export function flattenHierarchy(data: HierarchyNode | TallyRow[]): { leaves: TreemapLeaf[]; colors: Record<string, string> } {
   const leaves: TreemapLeaf[] = [];
   const colors: Record<string, string> = {};
-  let colorIndex = 0;
-  const colorFor = (project: string) => (colors[project] ??= paletteColor(colorIndex++));
 
   if (!Array.isArray(data)) {
-    /* Biggest project first, so each wears the colour it has on every kind. */
     const projects = (data.children ?? []).flatMap((context) => context.children ?? []).sort((a, b) => (b.total_time ?? 0) - (a.total_time ?? 0));
     for (const project of projects) {
       if (!((project.total_time ?? 0) > 0)) continue;
-      colorFor(project.name);
       const subprojects = (project.children ?? []).filter((child) => (child.total_time ?? 0) > 0);
       if (project.children?.length) {
         for (const child of subprojects) leaves.push({ name: child.name, project: project.name, value: child.total_time! / 60 });
@@ -36,13 +32,15 @@ export function flattenHierarchy(data: HierarchyNode | TallyRow[]): { leaves: Tr
 
   /* No hierarchy: fall back to flat project rows. */
   if (!leaves.length && Array.isArray(data)) {
-    [...data].sort((a, b) => b.total_time - a.total_time).forEach((row, index) => {
+    [...data].sort((a, b) => b.total_time - a.total_time).forEach((row) => {
       if (row.total_time > 0) {
         leaves.push({ name: row.name, project: row.name, value: row.total_time / 60 });
-        colors[row.name] ??= paletteColor(index);
       }
     });
   }
+  /* Biggest first, so each wears the colour it has on every kind. */
+  const names = [...new Set(leaves.map((leaf) => leaf.project))];
+  seriesColors(names).forEach((color, index) => (colors[names[index]!] = color));
   return { leaves, colors };
 }
 
@@ -69,8 +67,7 @@ export function treemapConfig(data: HierarchyNode | TallyRow[]): AnyConfig | nul
   if (!leaves.length) return null;
 
   /* Projects are quiet tinted frames with their name as a caption; their
-     subprojects are solid tiles in the project's colour, with dark labels
-     (light text on these mid-tone fills is hard to read). */
+     subprojects are solid tiles in the project's colour. */
   return {
     type: "treemap",
     data: {
@@ -98,7 +95,7 @@ export function treemapConfig(data: HierarchyNode | TallyRow[]): AnyConfig | nul
               const value = item.v || item.value || 0;
               return item._data?.name ? [item._data.name, fmtHours(value)] : "";
             },
-            color: token("--ink-invert"),
+            color: token("--on-flood"),
             font: [{ size: 12, weight: "600" }, { size: 11 }],
           },
         },

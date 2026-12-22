@@ -397,7 +397,7 @@ export function sumUsage(usages: (Usage | undefined | null)[]): UsageTotals {
 }
 
 export function formatUsage(total: UsageTotals): string {
-  return `In: ${total.prompt.toLocaleString()} · Out: ${total.response.toLocaleString()}${total.cached > 0 ? ` · Cached: ${total.cached.toLocaleString()}` : ""}`;
+  return `In: ${total.prompt.toLocaleString()}, out: ${total.response.toLocaleString()}${total.cached > 0 ? `, cached: ${total.cached.toLocaleString()}` : ""}`;
 }
 
 export const USAGE_TITLE =

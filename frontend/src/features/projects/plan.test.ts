@@ -20,8 +20,8 @@ describe("project plan", () => {
 
   it("words overshoot as past the target, counting down for targets below the start", () => {
     expect(targetGap("total", 1300, null, 1200, "pages").label).toBe("100 pages past the target 1200 pages");
-    expect(targetGap("total", 900, null, 1200, "pages").label).toBe("300 pages to go · target 1200 pages");
-    expect(targetGap("latest", 72, 80, 70, "kg").label).toBe("2 kg to go · target 70 kg");
+    expect(targetGap("total", 900, null, 1200, "pages").label).toBe("300 pages to go, target 1200 pages");
+    expect(targetGap("latest", 72, 80, 70, "kg").label).toBe("2 kg to go, target 70 kg");
     expect(targetGap("latest", 68, 80, 70, "kg")).toEqual({ label: "2 kg past the target 70 kg", reached: true });
     expect(targetGap("latest", 70, 80, 70, "kg").label).toBe("target reached");
   });

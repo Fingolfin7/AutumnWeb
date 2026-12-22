@@ -29,7 +29,7 @@ type Props = {
 
 /* The Related slider (core/partials/similarity_slider.html). The native
    range keeps pointer, touch and keyboard handling; the track, fill and
-   markers are drawn underneath by the Night Ledger CSS. While dragging, the
+   markers are drawn underneath by styles/parts.css. While dragging, the
    readout shows how many related matches the position would keep, from
    ``counts``, so no request is made until it settles. */
 export function SimilaritySlider({
@@ -103,7 +103,7 @@ export function SimilaritySlider({
       </span>
       <output className="similarity-readout" htmlFor={id} aria-live="polite">
         <b>{fixed2(draft)}</b>
-        {count !== null ? <> · {count} related</> : null}
+        {count !== null ? <>, {count} related</> : null}
       </output>
       {collapsible ? <Icon icon={faChevronDown} className="similarity-chevron" /> : null}
     </>

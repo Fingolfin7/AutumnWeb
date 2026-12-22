@@ -1,12 +1,14 @@
-import { faPlay, faPlus } from "@fortawesome/free-solid-svg-icons";
+import { faExclamationCircle, faPlay, faPlus } from "@fortawesome/free-solid-svg-icons";
 import { DiscardPending } from "@/components/DiscardPending";
 import { Icon } from "@/components/Icon";
 import { AppLink, urls } from "@/app/links";
 import { useToast } from "@/app/toasts";
 import { errorMessage } from "@/api/errors";
-import { formatDate, formatDurationWords } from "@/lib/format";
+import { formatDate, formatJournalDuration, formatShortDate } from "@/lib/format";
+import { useHue } from "@/lib/hue";
 import { useStartTimer } from "@/features/timers/api";
 import type { Commitment, Project } from "@/api/types";
+import { Rhythm } from "./RhythmBars";
 import { budgetUsed, deadline, withUnit } from "./plan";
 
 /* Starts a timer on a project (optionally on some of its subprojects) with
@@ -22,38 +24,37 @@ export function useStartProjectTimer() {
         optimistic: { projectName: project.name, subprojects: subprojects.map((s) => ({ id: s.id, name: s.name })) },
       },
       {
-        onSuccess: () => toast.success(`Started ${[project.name, ...subprojects.map((s) => s.name)].join(" · ")}.`),
+        onSuccess: () => toast.success(`Started ${[project.name, ...subprojects.map((s) => s.name)].join(", ")}.`),
         onError: (error) => toast.error(`Couldn't start the timer: ${errorMessage(error)}`),
       },
     );
   return { start, pending: mutation.isPending };
 }
 
-/* One project row (partials/project_band.html), also used by the Related
-   section. Its primary action starts a timer on the project. */
+/* An active project as a tile in its own colour, the colour the "now" column
+   turns when its timer starts. Along the foot, half a year of weeks. */
 export function ProjectBand({
   project,
   running,
   commitment,
-  tagColors,
+  weeks,
 }: {
   project: Project;
   running: boolean;
   /** The project's own active commitment, for the progress meter. */
   commitment?: Commitment;
-  tagColors: Map<number, string | null>;
+  weeks?: number[];
 }) {
   const { start, pending } = useStartProjectTimer();
-  const label = running
-    ? `Start another timer on ${project.name}, one is already running`
-    : `Start a timer on ${project.name}`;
-  const onStart = () => start(project);
-
+  const hue = useHue();
   const period = commitment?.current_period;
+  const share = Math.round(period?.percentage ?? 0);
+  const thisWeek = weeks?.at(-1) ?? 0;
+
   return (
-    <li className="band project" id={`project-${project.id}`}>
-      <div className="u-grow">
-        <div className="project-top">
+    <li className={`tile ${hue(project.id)}`} id={`project-${project.id}`}>
+      <div className="tile-head">
+        <div className="tile-title">
           {project.pending_sync ? (
             /* Created offline: usable, but no page to edit it until it syncs. */
             <span className="project-name">{project.name}</span>
@@ -62,75 +63,62 @@ export function ProjectBand({
               {project.name}
             </AppLink>
           )}
-          {running ? (
-            <AppLink className="project-running" href={urls.timers()} title="A timer is already running on this project">
-              <span className="live-dot" /> running
-            </AppLink>
-          ) : null}
+          <p className="tile-meta">
+            {project.context ? <AppLink href={urls.updateContext(project.context.id)}>{project.context.name}</AppLink> : null}
+            {project.tags.map((tag) => (
+              <AppLink key={tag.id} href={urls.updateTag(tag.id)}>
+                {tag.name}
+              </AppLink>
+            ))}
+          </p>
         </div>
-
-        {project.context || project.tags.length ? (
-          <div className="project-meta">
-            {project.context ? (
-              <AppLink className="context-chip" href={urls.updateContext(project.context.id)}>
-                {project.context.name}
-              </AppLink>
-            ) : null}
-            {project.tags.map((tag) => {
-              const color = tagColors.get(tag.id);
-              return (
-                <AppLink
-                  key={tag.id}
-                  className="tag-chip"
-                  href={urls.updateTag(tag.id)}
-                  style={color ? ({ "--tag": color } as React.CSSProperties) : undefined}
-                >
-                  {tag.name}
-                </AppLink>
-              );
-            })}
-          </div>
-        ) : null}
-
-        {project.pending_sync ? (
-          <>
-            <p className="project-dates">Saved offline · waiting to sync</p>
-            <div className="action-row">
-              <AppLink className="btn btn--quiet" href={urls.createSubproject(project.id)}>
-                <Icon icon={faPlus} /> Subproject
-              </AppLink>
-              <DiscardPending id={project.id} name={project.name} />
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="project-total">{formatDurationWords(project.total_minutes)}</p>
-            <p className="project-dates">
-              {formatDate(project.start_date)} &rarr; {formatDate(project.last_activity)}
-            </p>
-            <PlanLine project={project} />
-          </>
-        )}
-
-        {period ? (
-          <div className="project-commit">
-            <div className="meter">
-              <div className={`meter-fill ${period.status ?? ""}`} style={{ width: `${Math.round(period.percentage ?? 0)}%` }} />
-            </div>
-          </div>
-        ) : null}
+        <button
+          className="tile-start"
+          type="button"
+          title={running ? `Start another timer on ${project.name}; one is already running` : `Start a timer on ${project.name}`}
+          onClick={() => start(project)}
+          disabled={pending}
+        >
+          <Icon icon={faPlay} />
+          <span className="sr-only">{running ? `Start another timer on ${project.name}, one is already running` : `Start a timer on ${project.name}`}</span>
+        </button>
       </div>
 
-      <button
-        className={`project-start${running ? " is-running" : ""}`}
-        type="button"
-        title={running ? `Start ANOTHER timer on ${project.name} — one is already running` : `Start a timer on ${project.name}`}
-        onClick={onStart}
-        disabled={pending}
-      >
-        <Icon icon={faPlay} />
-        <span className="sr-only">{label}</span>
-      </button>
+      {project.pending_sync ? (
+        <>
+          <p className="tile-line">Saved offline, waiting to sync</p>
+          <div className="action-row">
+            <AppLink className="btn btn--quiet" href={urls.createSubproject(project.id)}>
+              <Icon icon={faPlus} /> Subproject
+            </AppLink>
+            <DiscardPending id={project.id} name={project.name} />
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="tile-total" title={`${formatDate(project.start_date)} to ${formatDate(project.last_activity)}`}>
+            <b>{formatJournalDuration(project.total_minutes)}</b>
+            {running ? (
+              <AppLink href={urls.timers()}>
+                <span className="live-dot" /> Running now
+              </AppLink>
+            ) : (
+              <span>{thisWeek ? `${formatJournalDuration(thisWeek * 60)} this week` : `last ${formatShortDate(project.last_activity ?? project.start_date)}`}</span>
+            )}
+          </p>
+          <PlanLine project={project} />
+        </>
+      )}
+      {period ? (
+        <div className="tile-commit">
+          <span>{commitment.period ? `${commitment.period[0]!.toUpperCase()}${commitment.period.slice(1)} commitment` : "Commitment"}</span>
+          <span>{share}%</span>
+          <div className="meter">
+            <div className="meter-fill" style={{ width: `${Math.min(100, share)}%` }} />
+          </div>
+        </div>
+      ) : null}
+      <Rhythm weeks={weeks} name={project.name} />
     </li>
   );
 }
@@ -150,17 +138,14 @@ function PlanLine({ project }: { project: Project }) {
   const metric = project.metric;
   const current = project.metric_summary?.current;
   if (metric && current !== null && current !== undefined) {
-    const target = metric.target_value !== null ? ` → ${withUnit(metric.target_value, metric.unit)}` : "";
-    parts.push({ key: "metric", text: `${withUnit(current, metric.unit)}${target}` });
+    const target = metric.target_value !== null ? ` of ${withUnit(metric.target_value, metric.unit)}` : "";
+    parts.push({ key: "metric", text: target ? `${current}${target}` : withUnit(current, metric.unit) });
   }
   if (!parts.length) return null;
+  const line = parts.map((part) => part.text).join(", ");
   return (
-    <p className="project-plan">
-      {parts.map((part) => (
-        <span key={part.key} className={`project-plan-part${part.tone ? ` plan-tone--${part.tone}` : ""}${part.key === "metric" ? " text-yellow" : ""}`}>
-          {part.text}
-        </span>
-      ))}
+    <p className="tile-line">
+      {parts.some((part) => part.tone === "late") ? <Icon icon={faExclamationCircle} /> : null} {line[0]!.toUpperCase() + line.slice(1)}
     </p>
   );
 }

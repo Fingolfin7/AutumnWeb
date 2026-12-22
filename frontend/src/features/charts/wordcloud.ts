@@ -1,6 +1,6 @@
 import WordCloud from "wordcloud";
 import type { WordRow } from "./payloads";
-import { token } from "./theme";
+import { FONT, token } from "./theme";
 
 /* Word cloud of session notes (core/static/core/js/charts/wordcloud.js).
    Not a Chart.js chart: it paints straight onto the canvas. */
@@ -20,11 +20,11 @@ export function fontSizer(words: [string, number][], canvasWidth: number, extent
   return (weight) => (range ? min + ((weight - smallest) / range) * (max - min) : max);
 }
 
-/* Three tiers by frequency: the accent for the words that dominate, note
-   ochre for the middle, quiet ink for the rest. */
+/* Three tiers by frequency: green for the words that dominate, ink for
+   the middle, muted for the rest. */
 export function wordColor(weight: number, maxWeight: number): string {
   const share = weight / maxWeight;
-  return token(share > 0.6 ? "--brand" : share > 0.3 ? "--note" : "--ink-2");
+  return token(share > 0.6 ? "--brand" : share > 0.3 ? "--ink" : "--muted");
 }
 
 /* `extent` ([fewest, most] uses across both periods' clouds) sizes and
@@ -39,7 +39,7 @@ export function drawWordcloud(canvas: HTMLCanvasElement, rows: WordRow[], width:
     list: words,
     gridSize: Math.round(((words.length > 50 ? 8 : 16) * width) / 1024),
     weightFactor: fontSizer(words, width, extent),
-    fontFamily: token("--font-ui"),
+    fontFamily: FONT,
     fontWeight: "600",
     color: (_word, weight) => wordColor(weight, maxWeight),
     rotateRatio: 0.4,

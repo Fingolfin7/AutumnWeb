@@ -33,6 +33,8 @@ from core.utils import get_active_context
 logger = logging.getLogger(__name__)
 
 ENTRY = "src/main.tsx"
+# Only styles: what core/base.html loads (core/templatetags/app_assets.py).
+SERVER_PAGES_ENTRY = "src/server.ts"
 MANIFEST = "app/manifest.json"
 
 
@@ -57,17 +59,17 @@ def manifest():
     return _read_manifest() if settings.DEBUG else _cached_manifest()
 
 
-def asset_tags():
+def asset_tags(name=ENTRY):
     """Return {"scripts": [...], "styles": [...], "preloads": [...], "dev": bool}."""
     dev_server = getattr(settings, "VITE_DEV_SERVER", "")
     if dev_server:
         base = dev_server.rstrip("/")
-        return {"dev": True, "dev_server": base, "scripts": [f"{base}/{ENTRY}"], "styles": [], "preloads": []}
+        return {"dev": True, "dev_server": base, "scripts": [f"{base}/{name}"], "styles": [], "preloads": []}
 
     data = manifest()
-    if not data or ENTRY not in data:
+    if not data or name not in data:
         return None
-    entry = data[ENTRY]
+    entry = data[name]
     styles = list(entry.get("css", []))
     preloads = []
     seen = set()
@@ -83,7 +85,7 @@ def asset_tags():
             styles.extend(chunk.get("css", []))
             walk(imported)
 
-    walk(ENTRY)
+    walk(name)
 
     def url(file):
         return staticfiles_storage.url(f"app/{file}")

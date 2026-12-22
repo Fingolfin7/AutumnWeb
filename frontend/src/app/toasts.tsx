@@ -132,7 +132,7 @@ function ToastView({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
   );
 }
 
-/* The leaf fall from focus_desk.js, driven by the same .celebration-* CSS. */
+/* The leaf fall, driven by the .celebration-* CSS. */
 function playCelebration(kind: Celebration, anchor: HTMLElement) {
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   const src = bootstrap().static.leaf;

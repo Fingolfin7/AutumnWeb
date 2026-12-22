@@ -3,7 +3,6 @@ import {
   formatDayDate,
   formatDuration,
   formatDurationWords,
-  heroParts,
   localTimeCandidates,
   parseDateish,
   toDateTimeLocal,
@@ -27,21 +26,6 @@ it("formatDurationWords keeps two units", () => {
   expect(formatDurationWords(190)).toBe("3 hours 10 minutes");
   expect(formatDurationWords(0)).toBe("0 seconds");
   expect(formatDurationWords(1)).toBe("1 minute");
-});
-
-it("heroParts steps units up with magnitude", () => {
-  expect(heroParts(65)).toEqual([
-    { value: 1, unit: "minute" },
-    { value: 5, unit: "seconds" },
-  ]);
-  expect(heroParts(3600 * 2 + 60)).toEqual([
-    { value: 2, unit: "hours" },
-    { value: 1, unit: "minute" },
-  ]);
-  expect(heroParts(86400 + 3600)).toEqual([
-    { value: 1, unit: "day" },
-    { value: 1, unit: "hour" },
-  ]);
 });
 
 it("formatClock pads hours", () => {

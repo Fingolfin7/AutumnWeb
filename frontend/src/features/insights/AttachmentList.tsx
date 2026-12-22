@@ -96,7 +96,7 @@ export function MessageAttachments({ items }: { items: AttachmentView[] }) {
               <span className="attach-text">
                 <span className="attach-name">{file.name}</span>
                 <span className="attach-meta">
-                  {typeLabel(file.kind, file.name)} · {formatSize(file.size)}
+                  {typeLabel(file.kind, file.name)}, {formatSize(file.size)}
                 </span>
               </span>
             </a>

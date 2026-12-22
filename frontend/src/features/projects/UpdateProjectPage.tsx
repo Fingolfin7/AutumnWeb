@@ -14,6 +14,9 @@ import { failure, useProject, useUpdateProject, type ProjectInput } from "./api"
 import { CommitmentsPanel } from "./CommitmentsPanel";
 import { conflictCurrent, splitErrors } from "./forms";
 import { STATUS_ORDER, changedFields, type ProjectValues } from "./logic";
+import { useHue } from "@/lib/hue";
+import { Rhythm } from "./RhythmBars";
+import { useRhythm } from "./rhythm";
 import { ProjectBrief } from "./ProjectBrief";
 import { PlanFields } from "./PlanFields";
 import { ProjectPlan } from "./ProjectPlan";
@@ -112,21 +115,24 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
     save(patch, baseline.version);
   };
 
+  const hue = useHue();
+  const rhythm = useRhythm();
   const average = project.session_count > 0 ? project.total_minutes / project.session_count : 0;
   const status = STATUS_ORDER.find((option) => option.status === project.status)?.label ?? project.status;
 
   return (
-    <>
+    <div className={`project-page ${hue(project.id)}`}>
       <BackLink fallback={urls.projects()} />
-      <header className="desk-head project-head">
-        <div className="project-head-title">
-          <p className="page-eyebrow">
-            {[project.context?.name, status, `since ${formatShortDate(project.start_date)}`].filter(Boolean).join(" · ")}
+      <section className="poster">
+      <header className="poster-head">
+        <div>
+          <h1 className="page-title">{project.name}</h1>
+          <p className="poster-meta">
+            {project.context ? `${project.context.name}, ` : ""}{project.context ? status.toLowerCase() : status} since {formatShortDate(project.start_date)}
           </p>
-          <h1 className="page-title text-red">{project.name}</h1>
         </div>
         <button
-          className={`btn ${editing ? "btn--quiet" : "btn--ghost"}`}
+          className="btn btn--on-flood"
           type="button"
           aria-expanded={editing}
           aria-controls="project-edit"
@@ -139,6 +145,29 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
           )}
         </button>
       </header>
+      {editing ? null : <ProjectBrief project={project} onEdit={() => setEditing(true)} />}
+      <div className="poster-foot">
+        <dl className="figures" aria-label="Project totals">
+          <div>
+            <dt>Total time</dt>
+            <dd>{formatJournalDuration(project.total_minutes)}</dd>
+          </div>
+          <div>
+            <dt>Sessions</dt>
+            <dd>{project.session_count}</dd>
+          </div>
+          <div>
+            <dt>Average session</dt>
+            <dd>{formatJournalDuration(average)}</dd>
+          </div>
+          <div>
+            <dt>Last worked</dt>
+            <dd>{project.last_activity ? formatShortDate(project.last_activity) : "Not yet"}</dd>
+          </div>
+        </dl>
+        <Rhythm weeks={rhythm.get(project.name)} name={project.name} />
+      </div>
+      </section>
 
       {conflict || changedElsewhere ? (
         <ConflictBanner
@@ -170,30 +199,9 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
             </div>
           </section>
         </form>
-      ) : (
-        <ProjectBrief project={project} onEdit={() => setEditing(true)} />
-      )}
+      ) : null}
 
       <ProjectPlan project={project} onEdit={() => setEditing(true)} />
-
-      <section className="stat-strip project-stats" aria-label="Project totals">
-        <div className="stat">
-          <p className="stat-label">Total time</p>
-          <p className="stat-value text-green">{formatJournalDuration(project.total_minutes)}</p>
-        </div>
-        <div className="stat">
-          <p className="stat-label">Sessions</p>
-          <p className="stat-value">{project.session_count}</p>
-        </div>
-        <div className="stat">
-          <p className="stat-label">Average session</p>
-          <p className="stat-value text-green">{formatJournalDuration(average)}</p>
-        </div>
-        <div className="stat">
-          <p className="stat-label">Last worked</p>
-          <p className="stat-value text-cyan">{project.last_activity ? formatShortDate(project.last_activity) : "Not yet"}</p>
-        </div>
-      </section>
 
       <LastSessionNote projectId={project.id} />
 
@@ -226,6 +234,6 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
           ) : null}
         </div>
       </Disclose>
-    </>
+    </div>
   );
 }

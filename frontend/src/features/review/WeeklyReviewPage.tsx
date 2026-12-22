@@ -14,6 +14,9 @@ import { ErrorState, Skeleton } from "@/components/states";
 import { addDays, formatDateKey, formatInstant, todayKey } from "@/features/notifications/dates";
 import { fetchAllSessionPages, mergeSessionPages, type SessionRow } from "@/features/sessions/api";
 import { formatJournalDuration } from "@/lib/format";
+import { useHue } from "@/lib/hue";
+import { DayRing } from "@/features/rings/DayRing";
+import { useRings } from "@/features/rings/rings";
 import { sessionsByProject, weeklyReviewMarkdown } from "@/lib/journalMarkdown";
 import { QuietProjects } from "./QuietProjects";
 import { describeMetricWeek, type WeekMetric } from "./metrics";
@@ -52,43 +55,37 @@ export default function WeeklyReviewPage() {
 
   return (
     <>
-      <div className="desk-head nx-page-head">
+      <header className="desk-head">
         <div>
-          <h1 className="page-title">Weekly review</h1>
+          <h1 className="page-title">{start === latest ? "The last 7 days" : "Weekly review"}</h1>
           <p className="nx-lede">
-            {data ? (
-              <>
-                <span className="mono">{formatDateKey(data.week_start)}</span> — <span className="mono">{formatDateKey(data.week_end, true)}</span>
-                {start === latest ? <span className="muted"> · last 7 days</span> : null}
-              </>
-            ) : (
-              <span className="mono">{formatDateKey(start)}</span>
-            )}
+            {formatDateKey(start)} to {formatDateKey(addDays(start, 6), true)}
           </p>
-          <nav className="nx-week-nav" aria-label="Choose a week">
-            <AppLink className="btn btn--quiet" href={weekHref(previous, latest)}>
-              <Icon icon={faChevronLeft} /> Previous week
-            </AppLink>
-            {forward ? (
-              <AppLink className="btn btn--quiet" href={weekHref(next, latest)}>
-                Next week <Icon icon={faChevronRight} />
-              </AppLink>
-            ) : (
-              <span className="btn btn--quiet" aria-disabled="true">
-                Next week <Icon icon={faChevronRight} />
-              </span>
-            )}
-            {start !== latest ? (
-              <AppLink className="btn btn--ghost" href={urls.weeklyReview()}>
-                Last 7 days
-              </AppLink>
-            ) : null}
-          </nav>
         </div>
-      </div>
+        <nav className="nx-week-nav" aria-label="Choose a week">
+          {start !== latest ? (
+            <AppLink className="btn btn--quiet" href={urls.weeklyReview()}>
+              Last 7 days
+            </AppLink>
+          ) : null}
+          <AppLink className="btn" href={weekHref(previous, latest)}>
+            <Icon icon={faChevronLeft} /> Previous week
+          </AppLink>
+          {forward ? (
+            <AppLink className="btn" href={weekHref(next, latest)}>
+              Next week <Icon icon={faChevronRight} />
+            </AppLink>
+          ) : (
+            <span className="btn" aria-disabled="true">
+              Next week <Icon icon={faChevronRight} />
+            </span>
+          )}
+        </nav>
+      </header>
+      <WeekRings start={start} />
 
       {review.isPending ? (
-        <section className="slab slab-pad nx-review-hero" aria-busy="true">
+        <section aria-busy="true">
           <Skeleton lines={4} height="1.6rem" />
         </section>
       ) : review.isError && !data ? (
@@ -96,26 +93,28 @@ export default function WeeklyReviewPage() {
       ) : data ? (
         <div className={stale ? "nx-review-dim" : undefined} aria-busy={stale}>
           {review.isError ? <ErrorState error={review.error} onRetry={() => void review.refetch()} /> : null}
-          <section className="slab slab-pad nx-review-hero" aria-labelledby="review-summary-title">
-            <h2 className="nx-review-number" id="review-summary-title">
-              {data.duration_label}
-            </h2>
-            <p className="nx-review-sub">
-              across {data.project_count} project{plural(data.project_count)}
-            </p>
-            <div className="stat-strip nx-review-stats">
-              <div className="stat">
-                <span className="stat-label">Sessions</span>
-                <strong className="stat-value">{data.session_count}</strong>
-              </div>
-              <div className="stat">
-                <span className="stat-label">Commitments met</span>
-                <strong className="stat-value">
-                  {data.met_count} / {data.eligible_count}
-                </strong>
-              </div>
+          <dl className="figures nx-review-figures">
+            <div>
+              <dt>Tracked</dt>
+              <dd>{data.duration_label}</dd>
             </div>
-          </section>
+            <div>
+              <dt>Session{plural(data.session_count)}</dt>
+              <dd>{data.session_count}</dd>
+            </div>
+            <div>
+              <dt>Project{plural(data.project_count)}</dt>
+              <dd>{data.project_count}</dd>
+            </div>
+            {data.eligible_count ? (
+              <div>
+                <dt>Commitments met</dt>
+                <dd>
+                  {data.met_count} of {data.eligible_count}
+                </dd>
+              </div>
+            ) : null}
+          </dl>
 
           <div className="nx-review-grid">
             <WeekProjects key={data.week_start} week={data} stale={stale} />
@@ -164,6 +163,27 @@ export default function WeeklyReviewPage() {
   );
 }
 
+/* The week at a glance: a ring a day, each opening that day in the journal. */
+function WeekRings({ start }: { start: string }) {
+  const rings = useRings(start, addDays(start, 6));
+  return (
+    <ol className="week-rings">
+      {rings.map((ring) => {
+        const minutes = ring.arcs.reduce((sum, arc) => sum + arc.to - arc.from, 0);
+        return (
+          <li key={ring.day}>
+            <AppLink href={sessionsLink(ring.day, ring.day)}>
+              <DayRing date={ring.day} arcs={ring.arcs} />
+              <span>{new Date(`${ring.day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" })}</span>
+              <b>{minutes ? formatJournalDuration(minutes) : "Off"}</b>
+            </AppLink>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /* Each tracked number's week next to its usual week and its time. */
 function MetricProgress({ metrics }: { metrics: WeekMetric[] }) {
   return (
@@ -184,21 +204,13 @@ function MetricProgress({ metrics }: { metrics: WeekMetric[] }) {
                 </AppLink>{" "}
                 <span className="muted">{row.metric}</span>
               </span>
-              <strong className="mono text-yellow">{words.change}</strong>
+              <strong className="mono">{words.change}</strong>
               <span className="metric-week-sub">
-                {[
-                  words.usual,
-                  words.standing,
-                  `${formatJournalDuration(row.minutes)} tracked, usually ${formatJournalDuration(row.usual_minutes)}`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                {words.pace ? (
-                  <>
-                    {" · "}
-                    <span className={words.pace.onPace ? "text-green" : "plan-tone--late"}>{words.pace.label}</span>
-                  </>
-                ) : null}
+                <span>{[words.usual, words.standing].filter(Boolean).join(", ")}</span>
+                <span>
+                  {formatJournalDuration(row.minutes)} tracked, usually {formatJournalDuration(row.usual_minutes)}
+                </span>
+                {words.pace ? <span className={words.pace.onPace ? undefined : "plan-tone--late"}>{words.pace.label}</span> : null}
               </span>
             </li>
           );
@@ -257,6 +269,7 @@ function WeekProjects({ week, stale }: { week: Week; stale: boolean }) {
             <ProjectNotes
               key={project.project_id}
               project={project}
+              share={project.total_minutes / Math.max(...week.per_project.map((row) => row.total_minutes), 1)}
               timeZone={week.timezone}
               sessions={grouped ? grouped.get(project.project_id) ?? [] : null}
               error={sessions.error}
@@ -275,8 +288,10 @@ function WeekProjects({ week, stale }: { week: Week; stale: boolean }) {
   );
 }
 
-function ProjectNotes({ project, timeZone, sessions, error, retry, request }: {
+function ProjectNotes({ project, share, timeZone, sessions, error, retry, request }: {
   project: WeekProject;
+  /** Of the week's biggest project, 0 to 1. */
+  share: number;
   timeZone: string;
   sessions: SessionRow[] | null;
   error: Error | null;
@@ -284,6 +299,7 @@ function ProjectNotes({ project, timeZone, sessions, error, retry, request }: {
   request: () => void;
 }) {
   const id = useId();
+  const hue = useHue();
   const [open, setOpen] = useState(false);
   let notes: ReactNode = null;
   if (open) {
@@ -308,18 +324,21 @@ function ProjectNotes({ project, timeZone, sessions, error, retry, request }: {
     }
   }
   return (
-    <article className="band">
+    <article className={`band week-project ${hue(project.project_id)}`}>
       <div className="nx-review-row">
         <div>
-          <AppLink className="nx-review-project text-red" href={urls.updateProject(project.project_id)}>{project.project_name}</AppLink>
+          <AppLink className="nx-review-project" href={urls.updateProject(project.project_id)}>{project.project_name}</AppLink>
           <small className="muted">{project.session_count} session{plural(project.session_count)}</small>
         </div>
         <div className="nx-review-actions">
-          <strong className="mono text-green">{formatJournalDuration(project.total_minutes)}</strong>
+          <strong className="mono">{formatJournalDuration(project.total_minutes)}</strong>
           <AppLink className="btn btn--quiet" href={`${urls.startTimer()}?project_id=${project.project_id}`}>
             Start timer
           </AppLink>
         </div>
+      </div>
+      <div className="week-project-bar" aria-hidden="true">
+        <span style={{ width: `${share * 100}%` }} />
       </div>
       <details className="nx-review-notes" onToggle={(event) => {
         const expanded = event.currentTarget.open;

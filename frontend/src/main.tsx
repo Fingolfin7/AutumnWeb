@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import { watchAttention } from "./app/attention";
-import "./styles/app.css";
+import "./styles/index.css";
 
 watchAttention();
 

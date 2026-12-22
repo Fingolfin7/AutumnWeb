@@ -11,7 +11,7 @@ export function DeskHead({ title }: { title: ReactNode }) {
   );
 }
 
-/* Field errors, in the markup Django renders so focus_desk.css styles them. */
+/* Field errors, in the markup Django renders so the shared form styles fit them. */
 export function FieldErrors({ id, errors }: { id?: string; errors?: string[] }) {
   if (!errors?.length) return null;
   return (

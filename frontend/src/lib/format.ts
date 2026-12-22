@@ -49,18 +49,6 @@ export function formatDurationWords(minutes: number | null | undefined): string 
   return parts.length ? parts.slice(0, 2).join(" ") : "0 seconds";
 }
 
-/** The two-unit hero split used by the focus cards (`hero_duration`). */
-export function heroParts(totalSeconds: number): { value: number; unit: string }[] {
-  const { days, hours, minutes, seconds } = splitSeconds(totalSeconds);
-  const pairs: [number, string][] =
-    days > 0
-      ? [[days, "day"], [hours, "hour"]]
-      : hours > 0
-        ? [[hours, "hour"], [minutes, "minute"]]
-        : [[minutes, "minute"], [seconds, "second"]];
-  return pairs.map(([value, unit]) => ({ value, unit: plural(value, unit) }));
-}
-
 /** "HH:MM:SS" countdown. */
 export function formatClock(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));

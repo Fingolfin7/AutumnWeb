@@ -22,9 +22,9 @@ export function planSummary(project: Project): string {
   const metric = project.metric;
   if (metric) {
     const range = [metric.start_value, metric.target_value].map((v) => (v === null ? "…" : withUnit(v, metric.unit)));
-    parts.push(`${metric.name} ${range.join(" → ")}`);
+    parts.push(`${metric.name} ${range.join(" to ")}`);
   }
-  return parts.join(" · ") || "no plan";
+  return parts.join(", ") || "no plan";
 }
 
 export default function MergeProjectsPage() {

@@ -54,7 +54,7 @@ export function BackgroundSection({
   return (
     <section className="slab slab-pad">
       <SlabHead
-        title="Your backdrop"
+        title="Photo behind the clock"
         aside={
           <div>
             <Toggle id="automatic_background" label="A new photo every day" checked={draft.automatic} onChange={(event) => onDraft({ automatic: event.target.checked })} />
@@ -63,10 +63,10 @@ export function BackgroundSection({
         }
       />
 
-      <figure className="backdrop-preview" aria-label="Live backdrop preview">
+      <figure className="backdrop-preview" aria-label="Preview">
         {preview || prefs.background.image_url ? <img src={preview ?? prefs.background.image_url ?? ""} alt="" /> : null}
         <svg className="backdrop-preview-dim" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="100" opacity={draft.dimming / 100} /></svg>
-        <figcaption><span>A little time, well spent.</span><strong>40m</strong><small>Your workspace, in your light.</small></figcaption>
+        <figcaption><strong>14:20</strong><span>Nothing running</span></figcaption>
       </figure>
       {draft.automatic ? (
         <div id="automatic_background_options" className="profile-background-options">
@@ -89,7 +89,7 @@ export function BackgroundSection({
       <div className="profile-background-tuning">
         <div className="u-between u-gap-3">
           <label htmlFor="background_dimming">Dimming</label>
-          <output id="background-dimming-value" className="mono text-cyan" htmlFor="background_dimming">
+          <output id="background-dimming-value" className="muted" htmlFor="background_dimming">
             {draft.dimming}%
           </output>
         </div>
@@ -156,7 +156,7 @@ export function BackgroundSection({
       {!draft.automatic ? (
         <div className="uploaded_backgrounds profile-background-upload">
           <div className="field">
-            <label htmlFor="background_image">Upload background</label>
+            <label htmlFor="background_image">Upload a photo</label>
             <FileDrop
               id="background_image"
               accept="image/*"

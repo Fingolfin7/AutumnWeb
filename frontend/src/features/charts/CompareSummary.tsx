@@ -31,7 +31,7 @@ export function CompareSummary({ now, previous, previousRange, note }: { now: nu
           {Math.abs(change) < 0.05 ? "No change" : `${change > 0 ? "▲ +" : "▼ −"}${hours(Math.abs(change))}${percent === null ? "" : ` (${change > 0 ? "+" : "−"}${Math.abs(percent)}%)`}`}
         </span>{" "}
         vs <span className="mono">{hours(previous)}</span> in {rangeLabel(previousRange)}
-        {note ? <span className="chart-compare-key"> · {note}</span> : null}
+        {note ? <span className="chart-compare-key">. {note}</span> : null}
       </p>
     </div>
   );

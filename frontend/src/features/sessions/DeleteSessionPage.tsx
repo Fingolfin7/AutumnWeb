@@ -1,4 +1,3 @@
-import { Fragment } from "react";
 import { Navigate, useParams } from "react-router";
 import { faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
@@ -6,7 +5,10 @@ import { Empty, ErrorState, Skeleton } from "@/components/states";
 import { AppLink, urls } from "@/app/links";
 import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { ApiError } from "@/api/errors";
-import { formatDuration, formatTime } from "@/lib/format";
+import { formatJournalDate, formatJournalDuration, formatTimeRange } from "@/lib/format";
+import { useHue } from "@/lib/hue";
+import { SessionNote } from "@/components/SessionNote";
+import { crossesDst } from "./SessionBand";
 import { parseSessionParam, useDeleteSession, useSession, type SessionRow } from "./api";
 
 /* /delete_session/<id>/ (delete_session.html): a confirm page showing the
@@ -47,11 +49,7 @@ export default function DeleteSessionPage() {
           remove.mutate(session, { onSuccess: () => finish(urls.sessions()) });
         }}
       >
-        <section className="slab session-list">
-          <ul className="band-list">
-            <SessionSummary session={session} html={session.note_html} />
-          </ul>
-        </section>
+        <SessionSummary session={session} />
 
         <p className="confirm-warn">
           <Icon icon={faExclamationTriangle} /> This removes the session and its time from every total. You can undo straight after.
@@ -82,43 +80,23 @@ function Gone() {
   );
 }
 
-function SessionSummary({ session, html }: { session: SessionRow; html?: string | null }) {
-  const crossesDst = !!session.end && new Date(session.start).getTimezoneOffset() !== new Date(session.end).getTimezoneOffset();
+function SessionSummary({ session }: { session: SessionRow }) {
+  const hue = useHue();
   return (
-    <li className="band">
-      <div className="session">
-        <div className="session-mid">
-          <span className="session-time">{formatTime(session.start)}</span>
-          <span className="session-arrow">&rarr;</span>
-          <span className="session-time">{formatTime(session.end)}</span>
-          {crossesDst ? (
-            <span className="badge-dst" title="Session crosses a daylight savings transition">
-              DST
-            </span>
-          ) : null}
+    <article className={`band journal-entry ${hue(session.project.id)}`}>
+      <div className="journal-heading">
+        <AppLink className="session-project" href={urls.updateProject(session.project.id)}>
+          {session.project.name}
+        </AppLink>
+        <span className="journal-duration">{formatJournalDuration(session.duration_minutes)}</span>
+        <div className="journal-meta">
+          {session.subproject_allocations.length ? <span className="journal-subs">{session.subproject_allocations.map((sub) => sub.name).join(", ")}</span> : null}
+          <span className="journal-time">{formatJournalDate(session.end ?? session.start)}</span>
+          <span className="journal-time">{formatTimeRange(session.start, session.end)}</span>
+          {crossesDst(session) ? <span className="badge-dst" title="Session crosses a daylight savings transition">DST</span> : null}
         </div>
-        <div className="session-top">
-          <AppLink className="session-project" href={urls.updateProject(session.project.id)}>
-            {session.project.name}
-          </AppLink>
-          {session.subproject_allocations.map((sub) => (
-            <Fragment key={sub.subproject_id}>
-              {" "}
-              <AppLink className="sub-chip" href={urls.updateSubproject(sub.subproject_id)}>
-                {sub.name}
-              </AppLink>
-            </Fragment>
-          ))}
-        </div>
-        {html ? (
-          <div className="session-note is-open" dangerouslySetInnerHTML={{ __html: html }} />
-        ) : session.note ? (
-          <div className="session-note is-open" style={{ whiteSpace: "pre-wrap" }}>
-            {session.note}
-          </div>
-        ) : null}
-        <span className="session-dur">{formatDuration(session.duration_minutes)}</span>
       </div>
-    </li>
+      {session.note ? <SessionNote id="note" html={session.note_html} text={session.note} /> : null}
+    </article>
   );
 }

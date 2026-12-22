@@ -2,7 +2,7 @@ import { faCheck, faPen, faTrash, faUndo } from "@fortawesome/free-solid-svg-ico
 import { Icon } from "@/components/Icon";
 import { AppLink, urls } from "@/app/links";
 import { useToast } from "@/app/toasts";
-import { formatDate, formatDurationWords, toOffsetIso } from "@/lib/format";
+import { formatShortDate, formatJournalDuration, toOffsetIso } from "@/lib/format";
 import type { Subproject } from "@/api/types";
 import { failure, useUpdateSubproject } from "./api";
 import { conflictCurrent } from "./forms";
@@ -62,9 +62,9 @@ export function SubprojectItem({ sub }: { sub: Subproject }) {
             {sub.name}
           </AppLink>
         </div>
-        <p className="project-total">{formatDurationWords(sub.total_minutes)}</p>
+        <p className="project-total">{formatJournalDuration(sub.total_minutes)}</p>
         <p className="project-dates">
-          {done ? `Done ${formatDate(sub.completed_at)}` : sub.last_activity ? `Last active ${formatDate(sub.last_activity)}` : "Not started"}
+          {done ? `Done ${formatShortDate(sub.completed_at)}` : sub.last_activity ? `last ${formatShortDate(sub.last_activity)}` : "Not started"}
         </p>
       </div>
       <div className="u-row u-gap-2">

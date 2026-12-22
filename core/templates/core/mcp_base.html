@@ -4,7 +4,7 @@
   Shared frame for the Autumn MCP pages: consent (mcp_authorize), adding an
   account (mcp_link) and managing access (mcp_connections).
 
-  Page styling lives in core/css/mcp.css so focus_desk.css stays unchanged.
+  Page styling lives in core/css/mcp.css loaded after the app's styles.
   core/js/mcp.js is progressive enhancement only (revoke confirmation, copy
   button, default-account hints); every form here works without it.
 
@@ -25,7 +25,6 @@
 {% block content %}
 <div class="mcp mcp--{% block mcp_width %}narrow{% endblock %}">
     <header class="mcp-head">
-        <p class="page-eyebrow">Autumn MCP</p>
         <h1 class="page-title mcp-title">{% block mcp_heading %}{% endblock %}</h1>
         {% block mcp_lede %}{% endblock %}
     </header>

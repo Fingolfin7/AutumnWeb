@@ -51,7 +51,7 @@ function useModalFocus(open: boolean, onClose: () => void, panel: React.RefObjec
   }, [open, panel]);
 }
 
-/** The phone-style bottom sheet (.sheet in focus_desk.css). */
+/** The phone-style bottom sheet (.sheet in styles/). */
 export function Sheet({
   open,
   onClose,

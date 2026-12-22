@@ -1,0 +1,39 @@
+/* Log in, register, password reset and app consent: the rings on the left (on
+   top, on a phone), the page beside them. */
+.gate { display: grid; align-content: start; min-height: 100vh; min-height: 100dvh; }
+.gate-trunk { position: relative; isolation: isolate; overflow: hidden; display: grid; justify-items: center; align-content: start; gap: 1.25rem; padding: 1.25rem 1.5rem; color: #fff; }
+.gate-trunk .flood-layer { z-index: -1; }
+.gate-trunk .brand { justify-self: start; color: inherit; text-decoration: none; }
+.gate-trunk p { font: 700 1.25rem/1.25 var(--display); }
+.gate-dial { width: min(100%, 24rem); color-scheme: dark; }
+.gate-arcs path { fill: none; stroke: var(--p); stroke-width: 4.5; }
+.gate-hours text { fill: #ecf4f0; font: 600 12px/1 var(--ui); text-anchor: middle; dominant-baseline: central; }
+.gate-hand { stroke: var(--gold); stroke-width: 3; stroke-linecap: round; }
+.gate-main { width: 100%; max-width: 34rem; padding: 2rem 1.5rem 4rem; justify-self: center; }
+.gate-main .page-title { font-size: clamp(2.25rem, 1.6rem + 3vw, 3.5rem); }
+.gate-main .slab, .gate-main .slab-pad { padding: 0; background: none; box-shadow: none; }
+.gate-main .form-actions { align-items: center; gap: .625rem 1.25rem; margin-top: 1.5rem; }
+.gate-main .form-actions .btn--primary { order: -1; margin-left: 0; }
+.gate-main .form-actions .btn--ghost { min-height: 2.75rem; padding: 0; background: none; box-shadow: none; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 4px; }
+.gate-main .form-actions .btn--ghost i { display: none; }
+.gate-main:has(.mcp--wide) { max-width: 72rem; }
+.auth-divider { display: flex; align-items: center; gap: 1rem; margin: 2rem 0 1.25rem; color: var(--muted); }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.auth-provider-list { display: grid; gap: .625rem; }
+.auth-provider-list .btn { width: 100%; justify-content: center; }
+.auth-note { margin-top: 1rem; font-size: var(--fs-sm); color: var(--muted); }
+.msg { margin-bottom: 1.25rem; padding: .875rem 1rem; border-radius: var(--r-md); background: var(--sunk); font-weight: 550; }
+.msg--error, .msg--warning { background: color-mix(in srgb, var(--bad) 14%, var(--paper)); }
+@media (min-width: 900px) {
+  .gate { align-content: stretch; grid-template-columns: minmax(20rem, 40%) minmax(0, 1fr); }
+  .gate-trunk { position: sticky; top: 0; height: 100vh; grid-template-rows: auto 1fr auto; padding: 2rem 2.25rem 2.5rem; }
+  .gate-dial { width: min(100%, 72vh, 34rem); align-self: center; }
+  .gate-trunk p { justify-self: start; font-size: 2rem; }
+  .gate-main { padding: 6rem 3rem 4rem; }
+}
+@media (max-width: 899px) {
+  /* Only the working half of the dial. */
+  .gate-trunk { height: 15rem; }
+  .gate-trunk p { display: none; }
+  .gate-dial { width: 26rem; max-width: none; }
+}

@@ -48,7 +48,7 @@ function Memory({ day, years }: { day: MemoryDay; years: number }) {
     <div className="otd-day">
       <h2 className="otd-title">{yearsAgo(years)}</h2>
       <p className="otd-when">
-        {formatDayDate(day.date)} · <strong>{formatJournalDuration(day.total_minutes)}</strong> over {pluralize(day.sessions.length, "session")}
+        {formatDayDate(day.date)}, <strong>{formatJournalDuration(day.total_minutes)}</strong> over {pluralize(day.sessions.length, "session")}
       </p>
       <ul className="band-list">
         {(all ? day.sessions : [highlight(day)]).map((session) => (

@@ -4,6 +4,7 @@ import { AppLink, urls } from "@/app/links";
 import { formatJournalDuration, formatShortDate, parseDateish } from "@/lib/format";
 import type { Project } from "@/api/types";
 import { useStartProjectTimer } from "./ProjectBand";
+import { useHue } from "@/lib/hue";
 import { daysIdle } from "./logic";
 
 /** "Mar – Jun 2022", "Jun 2022", "Nov 2025 – Feb 2026". */
@@ -26,6 +27,7 @@ export function monthSpan(start: string, end: string | null): string {
    picking one back up is still one tap. */
 export function ProjectRow({ project, variant }: { project: Project; variant: "quiet" | "paused" | "past" }) {
   const { start, pending } = useStartProjectTimer();
+  const hue = useHue();
   const when =
     variant === "quiet"
       ? `${daysIdle(project)} days quiet`
@@ -36,13 +38,13 @@ export function ProjectRow({ project, variant }: { project: Project; variant: "q
         : monthSpan(project.start_date, project.last_activity);
 
   return (
-    <li className="band project-row" id={`project-${project.id}`}>
+    <li className={`band project-row ${hue(project.id)}`} id={`project-${project.id}`}>
       <div className="project-row-main">
         <AppLink className="project-row-name" href={urls.updateProject(project.id)}>
           {project.name}
         </AppLink>
         <span className="project-row-sub">
-          {project.status === "archived" ? <span className="project-row-flag">archived</span> : null}
+          {project.status === "archived" ? <span className="project-row-flag">Archived</span> : null}
           {project.context ? <span className="project-row-context">{project.context.name}</span> : null}
         </span>
       </div>

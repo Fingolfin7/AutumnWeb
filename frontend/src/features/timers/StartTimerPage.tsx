@@ -201,57 +201,58 @@ function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean 
             />
             <span>Stop this timer automatically</span>
           </label>
-          <div className="preset-row" role="group" aria-label="Stop after presets">
-            {PRESETS[stopUnit].map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                className={`timer-preset-button${autoStop && presetActive && stopAmount === String(preset.value) ? " is-active" : ""}`}
-                disabled={!autoStop}
-                onClick={() => {
-                  setPresetActive(true);
-                  setStopAmount(String(preset.value));
-                }}
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-          <div className="two-up u-mt-4">
-            <div className="field">
-              <label htmlFor="stop-after-amount">Duration</label>
-              <input
-                type="number"
-                id="stop-after-amount"
-                min={1}
-                step={1}
-                inputMode="numeric"
-                placeholder="No limit"
-                disabled={!autoStop}
-                value={stopAmount}
-                onChange={(event) => {
-                  setPresetActive(false);
-                  setStopAmount(event.target.value);
-                }}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="stop-after-unit">Unit</label>
-              <select
-                id="stop-after-unit"
-                disabled={!autoStop}
-                value={stopUnit}
-                onChange={(event) => {
-                  const unit = event.target.value as DurationUnit;
-                  setStopUnit(unit);
-                  if (presetActive) setStopAmount(String(PRESETS[unit][0]!.value));
-                }}
-              >
-                <option value="minutes">Minutes</option>
-                <option value="hours">Hours</option>
-              </select>
-            </div>
-          </div>
+          {autoStop ? (
+            <>
+              <div className="preset-row" role="group" aria-label="Stop after presets">
+                {PRESETS[stopUnit].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className={`timer-preset-button${presetActive && stopAmount === String(preset.value) ? " is-active" : ""}`}
+                    onClick={() => {
+                      setPresetActive(true);
+                      setStopAmount(String(preset.value));
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <div className="two-up u-mt-4">
+                <div className="field">
+                  <label htmlFor="stop-after-amount">Duration</label>
+                  <input
+                    type="number"
+                    id="stop-after-amount"
+                    min={1}
+                    step={1}
+                    inputMode="numeric"
+                    placeholder="No limit"
+                    value={stopAmount}
+                    onChange={(event) => {
+                      setPresetActive(false);
+                      setStopAmount(event.target.value);
+                    }}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="stop-after-unit">Unit</label>
+                  <select
+                    id="stop-after-unit"
+                    value={stopUnit}
+                    onChange={(event) => {
+                      const unit = event.target.value as DurationUnit;
+                      setStopUnit(unit);
+                      if (presetActive) setStopAmount(String(PRESETS[unit][0]!.value));
+                    }}
+                  >
+                    <option value="minutes">Minutes</option>
+                    <option value="hours">Hours</option>
+                  </select>
+                </div>
+              </div>
+            </>
+          ) : null}
         </section>
       </div>
 

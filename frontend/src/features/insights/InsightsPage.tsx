@@ -377,7 +377,7 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
             </label>
             <input id="start_date" type="date" value={draft.start_date} onChange={(e) => setDraft({ ...draft, start_date: e.target.value })} />
             <span className="range-sep muted" aria-hidden="true">
-              &rarr;
+              to
             </span>
             <label className="sr-only" htmlFor="end_date">
               End date
@@ -464,7 +464,7 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
                   <h3>{count ? `${count} ${sessionLabel}` : "Conversation"}</h3>
                   {count && preview.data?.first_date && preview.data.last_date ? (
                     <span className="chat-header-range muted">
-                      <span className="text-cyan">{formatDayDate(preview.data.first_date)}</span> &ndash; <span className="text-cyan">{formatDayDate(preview.data.last_date)}</span>
+                      {formatDayDate(preview.data.first_date)} to {formatDayDate(preview.data.last_date)}
                     </span>
                   ) : null}
                   <span id="token-usage" className="chat-header-tokens muted" title={USAGE_TITLE}>

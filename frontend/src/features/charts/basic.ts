@@ -1,6 +1,6 @@
 import { addDays, format } from "date-fns";
-import { bucketOf, buildSeries, consolidateTopN, dayKey, fmtHours, HOURS_AXIS, otherColor, otherLabel, paletteColor, parseDay, periodDays, rowColor, timeAxis, withAlpha, type ChartOptions, type DailySeriesRow, type Range } from "./data";
-import { token } from "./theme";
+import { bucketOf, buildSeries, consolidateTopN, dayKey, fmtHours, HOURS_AXIS, otherColor, otherLabel, parseDay, periodDays, rowColors, timeAxis, withAlpha, type ChartOptions, type DailySeriesRow, type Range } from "./data";
+import { seriesColors, token } from "./theme";
 import type { AnyConfig, TT, ScatterRow, StatusRow, TallyRow } from "./payloads";
 
 /* Pie, bar, scatter, line, status and context charts
@@ -35,7 +35,7 @@ function doughnut(names: string[], values: number[], colors: string[], previous?
   });
   return {
     type: "doughnut",
-    data: { labels: names.map((name, i) => `${name} · ${changeLabel(values[i]!, previous[i]!)}`), datasets },
+    data: { labels: names.map((name, i) => `${name}, ${changeLabel(values[i]!, previous[i]!)}`), datasets },
     options: {
       cutout: "36%",
       plugins: {
@@ -69,7 +69,7 @@ export function pieConfig(data: TallyRow[], { projectLimit, previous }: ChartOpt
   return doughnut(
     rows.map((row) => row.name),
     rows.map((row) => row.total_time / 60),
-    rows.map(rowColor),
+    rowColors(rows),
     before,
   );
 }
@@ -87,7 +87,7 @@ export function previousTallies(rows: { name: string }[], previous: TallyRow[]):
    period, each bar gets a faded twin underneath. The axis names the bars,
    so there is no legend. */
 function tallyBars(rows: (TallyRow & { _isOther?: true })[], previous: TallyRow[] | undefined): AnyConfig {
-  const colors = rows.map(rowColor);
+  const colors = rowColors(rows);
   const datasets = [{ label: "This period", data: rows.map((row) => row.total_time / 60), backgroundColor: colors }];
   if (previous) {
     datasets.push({ label: "Previous period", data: previousTallies(rows, previous), backgroundColor: colors.map((color) => withAlpha(color, 0.3)) });
@@ -149,10 +149,12 @@ const SCATTER_TIME = "EEE d MMM, HH:mm";
    period's dots stay on top; their tooltips keep their own dates. */
 function scatterConfig(rows: ScatterRow[], topN: number | undefined, { range, previous }: ChartOptions): AnyConfig {
   const axis = timeAxis(rows.map((row) => new Date(row.x)), range);
-  const datasets: object[] = groupScatter(rows, topN).map((group, i) => ({
+  const groups = groupScatter(rows, topN);
+  const colors = seriesColors(groups.map((group) => group.name));
+  const datasets: object[] = groups.map((group, i) => ({
     label: group.name,
     data: group.points,
-    backgroundColor: withAlpha(group.other ? otherColor() : paletteColor(i), 0.85),
+    backgroundColor: withAlpha(group.other ? otherColor() : colors[i]!, 0.85),
     pointRadius: 4,
     pointHoverRadius: 6,
   }));
@@ -209,9 +211,10 @@ export const SERIES_TOOLTIP = {
 export function bucketedSeries(rows: DailySeriesRow[], topN: number | undefined, range: Range | undefined) {
   const axis = timeAxis(rows.map((row) => parseDay(row.date)), range);
   const set = buildSeries(rows.map((row) => ({ ...row, date: dayKey(bucketOf(parseDay(row.date), axis.bucket)) })), topN);
+  const colors = seriesColors(set.names);
   const series = set.names.map((name, i) => ({
     name,
-    color: name === set.other ? otherColor() : paletteColor(i),
+    color: name === set.other ? otherColor() : colors[i]!,
     data: axis.buckets.map((day) => ({ x: parseDay(day), y: set.byDay[name]![day] ?? 0 })),
   }));
   return { axis, series };
@@ -241,9 +244,9 @@ function lineConfig(rows: DailySeriesRow[], topN: number | undefined, range: Ran
 export const lineProjectsConfig = (data: DailySeriesRow[], { projectLimit, range }: ChartOptions) => lineConfig(data, projectLimit, range);
 export const lineSubprojectsConfig = (data: DailySeriesRow[], { range }: ChartOptions) => lineConfig(data, undefined, range);
 
-/* Project status in the app's own hues: growing green, paused ochre, done
-   blue, archived grey. */
-const STATUS_TOKENS = { active: "--duration", paused: "--note", complete: "--sub", archived: "--muted" } as const;
+/* Status is not a project, so it wears no project colour: gold is what's in
+   play, green what's done, and the rest recede. */
+const STATUS_TOKENS = { active: "--gold", paused: "--hairline-2", complete: "--brand", archived: "--muted" } as const;
 const STATUS_ORDER = ["active", "paused", "complete", "archived"] as const;
 
 export function statusConfig(data: StatusRow[], { previous }: ChartOptions): AnyConfig {
