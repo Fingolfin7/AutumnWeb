@@ -89,7 +89,6 @@ function HomeContent({ data }: { data: Dashboard }) {
 
       <div className="desk">
         <div className="desk-main">
-          <OnThisDay />
           <Disclose
             id="home-recent"
             className="session-list"
@@ -131,6 +130,7 @@ function HomeContent({ data }: { data: Dashboard }) {
           <ProjectHealth items={data.project_health} />
           <CommitmentsPanel items={data.commitments} />
           <ActivityPanel streak={data.daily_streak} />
+          <OnThisDay />
         </aside>
       </div>
     </>

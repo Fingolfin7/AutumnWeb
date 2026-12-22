@@ -30,8 +30,10 @@ test("Home opens on an earlier year's entry and can turn to another", async ({ p
     await card.getByRole("button", { name: String(older), exact: true }).click();
     await expect(card.getByText(`Levelled the ${older} shelves.`)).toBeVisible();
     await expect(card.getByText("Swept up.")).toHaveCount(0);
-    await card.getByRole("button", { name: "Show 1 more session" }).click();
+    await card.getByRole("button", { name: "Read the whole day" }).click();
     await expect(card.getByText("Swept up.")).toBeVisible();
+    await card.getByRole("button", { name: "Show less" }).click();
+    await expect(card.getByText("Swept up.")).toHaveCount(0);
     await card.getByRole("button", { name: String(newer), exact: true }).click();
     await expect(card.getByText(`Ordered twine in ${newer}.`)).toBeVisible();
     expect(problems()).toEqual([]);
