@@ -48,6 +48,8 @@ test("fill part of a timeline gap and pick up the new note on that project", asy
   await page.getByRole("button", { name: "Log session" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("link", { name: /Log .*10m untracked/i })).toBeVisible();
+  // The clock asks for the dashboard on every page; a stub still answering when the test ends would fail it.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.goto(`/start_timer/?project_id=${projectId}`);
   await expect(page.getByText(note, { exact: true })).toBeVisible();
   await page.goto(`/update_project/${projectId}/`);

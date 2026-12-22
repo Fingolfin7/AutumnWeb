@@ -100,7 +100,11 @@ async function settle(page: Page) {
 }
 
 async function snap(page: Page, file: string, full = false) {
-  await page.screenshot({ path: path.join(outDir, file), fullPage: full, animations: "disabled" });
+  // The clock column is as tall as the window, so a full page is taken in a window that tall.
+  const viewport = page.viewportSize()!;
+  if (full) await page.setViewportSize({ ...viewport, height: Math.max(viewport.height, await page.evaluate(() => document.documentElement.scrollHeight)) });
+  await page.screenshot({ path: path.join(outDir, file), animations: "disabled" });
+  await page.setViewportSize(viewport);
 }
 
 async function shoot(page: Page, url: string, file: string, full = false) {
@@ -134,8 +138,8 @@ test("capture README screenshots", async ({ page }) => {
   await expect(page.locator(".merge-preview")).toContainText("session");
   await snap(page, "merge.png", true);
 
-  for (const kind of ["pie", "heatmap", "treemap", "wordcloud"]) {
-    await shoot(page, kind === "pie" ? "/charts/" : `/charts/?chart_type=${kind}`, `charts-${kind}.png`, true);
+  for (const kind of ["rings", "heatmap", "treemap", "wordcloud"]) {
+    await shoot(page, kind === "rings" ? "/charts/" : `/charts/?chart_type=${kind}`, `charts-${kind}.png`, true);
   }
   await shoot(page, "/settings/contexts/", "contexts.png");
   await shoot(page, "/settings/tags/", "tags.png");

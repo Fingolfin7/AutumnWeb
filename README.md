@@ -14,7 +14,7 @@ It is the web companion to the [Autumn CLI](https://github.com/Fingolfin7/Autumn
 
 **Keep commitments.** Set weekly or monthly targets in time or sessions, with banking for weeks that run over.
 
-**Look back.** Search sessions by keyword, or by meaning with your own OpenAI key, and filter by context, tag, date, note and project. Save a set of filters as a named view and open it on Sessions, Charts or Insights. Weekly review shows time per project, progress on tracked numbers against earlier weeks and the week's notes as Markdown. Home shows what you wrote on the same day in earlier years. Sixteen chart types cover pies, heatmaps, treemaps, word clouds and more.
+**Look back.** Search sessions by keyword, or by meaning with your own OpenAI key, and filter by context, tag, date, note and project. Save a set of filters as a named view and open it on Sessions, Charts or Insights. Weekly review shows time per project, progress on tracked numbers against earlier weeks and the week's notes as Markdown. Home shows what you wrote on the same day in earlier years. Seventeen chart types cover growth rings, pies, heatmaps, treemaps, word clouds and more.
 
 **Ask questions.** The optional Insights workspace sends the sessions you select to Gemini, OpenAI or Claude with your own key or ChatGPT login and answers questions about them.
 
@@ -66,9 +66,9 @@ Every screenshot shows the fictional demo account from `seed_demo`.
 <details>
 <summary>Charts</summary>
 
-Autumn draws pie, bar, scatter, line, calendar, heatmap, stacked area, projects over time, cumulative, treemap, status, context, session histogram, radar, tag bubble and word cloud charts.
+Autumn draws growth rings, pie, bar, scatter, line, calendar, heatmap, stacked area, projects over time, cumulative, treemap, status, context, session histogram, radar, tag bubble and word cloud charts.
 
-![Pie chart](docs/screenshots/charts-pie.png)
+![Growth rings, one ring a day](docs/screenshots/charts-rings.png)
 ![Heatmap](docs/screenshots/charts-heatmap.png)
 ![Treemap](docs/screenshots/charts-treemap.png)
 ![Word cloud](docs/screenshots/charts-wordcloud.png)

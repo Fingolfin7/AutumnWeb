@@ -381,24 +381,8 @@
 
 .messages { display: grid; gap: var(--s3); margin-bottom: var(--s4); }
 
-.msg {
-  display: flex; align-items: flex-start; gap: var(--s3);
-  padding: var(--s3) var(--s4);
-  background: var(--slab); border-radius: var(--r-md);
-  box-shadow: var(--edge), var(--e1);
-  border-left: 3px solid var(--muted);
-  font-size: var(--fs-sm);
-}
 .msg-icon { flex: none; margin-top: .15rem; color: var(--muted); }
 
-.msg--success { border-left-color: var(--duration); }
-.msg--success .msg-icon { color: var(--duration); }
-.msg--info    { border-left-color: var(--time); }
-.msg--info    .msg-icon { color: var(--time); }
-.msg--warning { border-left-color: var(--note); }
-.msg--warning .msg-icon { color: var(--note); }
-.msg--error   { border-left-color: var(--project); }
-.msg--error   .msg-icon { color: var(--project); }
 
 
 /* ============================================================================
@@ -1749,19 +1733,6 @@
    short drift through the viewport; meaningful progress gets one leaf rising
    from its status message. These effects never capture focus or pointer input.
    ==========================================================================*/
-.msg--celebration {
-  position: relative;
-  overflow: visible;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 30%, transparent),
-              0 0 24px color-mix(in srgb, var(--brand) 10%, transparent);
-}
-.msg--celebration-complete {
-  background: color-mix(in srgb, var(--brand) 12%, var(--slab));
-}
-.msg--celebration-progress {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--duration) 30%, transparent),
-              0 0 18px color-mix(in srgb, var(--duration) 9%, transparent);
-}
 .celebration-layer {
   position: fixed;
   z-index: 40;
@@ -1796,7 +1767,6 @@
   100% { opacity: 0; transform: translate3d(1.5rem, -3.7rem, 0) rotate(28deg) scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .msg--celebration { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 30%, transparent); }
   .celebration-layer { display: none; }
 }
 

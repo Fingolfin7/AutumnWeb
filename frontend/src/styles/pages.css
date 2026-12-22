@@ -380,3 +380,14 @@
 :root[data-theme="dark"] .empty-state-container img { filter: opacity(.5); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .empty-state-container img { filter: opacity(.5); } }
 .attr-mini-btn > svg { margin-right: .3rem; }
+
+/* Toasts: solid ink, so they read over whatever they land on. */
+.toast-region .msg { display: flex; align-items: center; gap: .75rem; padding: .625rem .625rem .625rem 1rem; border-radius: var(--r-lg); background: var(--ink); color: var(--paper); box-shadow: 0 6px 24px rgba(6, 18, 14, .28); font-size: var(--fs-md); font-weight: 550; }
+.toast-region .msg--error, .toast-region .msg--warning { background: var(--bad); color: light-dark(#fff, #1b0506); }
+.toast-region .msg-icon { margin: 0; color: inherit; }
+.toast-region .toast-action, .toast-region .toast-close { color: inherit; background: none; }
+.toast-region .toast-action { text-decoration: underline; text-underline-offset: 4px; }
+/* A long reason takes its own line rather than squeezing out the name. */
+.health-row { flex-wrap: wrap; gap: .125rem 1rem; }
+.health-row a { flex: none; max-width: 100%; }
+.health-row .health-why { margin-left: auto; text-align: left; }
