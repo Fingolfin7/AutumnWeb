@@ -1,6 +1,6 @@
 from datetime import datetime, time, timedelta
 
-from django.db.models import Prefetch
+from django.db.models import Min, Prefetch, Q
 from django.utils import timezone
 
 from core.commitments import (
@@ -84,6 +84,34 @@ def get_recent_dashboard_sessions(user):
         .order_by("-end_time", "-id")
     )
     return select_recent_dashboard_sessions(sessions.iterator(chunk_size=100))
+
+
+def on_this_day(sessions, today):
+    """Finished sessions started on this calendar day in earlier years.
+
+    Newest year first, as (date, sessions in the order they happened); years
+    with nothing that day are left out.
+    """
+    sessions = sessions.filter(end_time__isnull=False)
+    first = sessions.aggregate(first=Min("start_time"))["first"]
+    if first is None:
+        return []
+    days = Q()
+    for year in range(timezone.localtime(first).year, today.year):
+        try:
+            day = today.replace(year=year)
+        except ValueError:  # 29 February
+            continue
+        days |= Q(
+            start_time__gte=timezone.make_aware(datetime.combine(day, time.min)),
+            start_time__lt=timezone.make_aware(datetime.combine(day + timedelta(days=1), time.min)),
+        )
+    if not days:
+        return []
+    by_date = {}
+    for session in sessions.filter(days).order_by("start_time", "id"):
+        by_date.setdefault(timezone.localtime(session.start_time).date(), []).append(session)
+    return sorted(by_date.items(), reverse=True)
 
 
 def build_dashboard_timeline(

@@ -14,7 +14,7 @@ It is the web companion to the [Autumn CLI](https://github.com/Fingolfin7/Autumn
 
 **Keep commitments.** Set weekly or monthly targets in time or sessions, with banking for weeks that run over.
 
-**Look back.** Search sessions by keyword, or by meaning with your own OpenAI key, and filter by context, tag, date, note and project. Save a set of filters as a named view and open it on Sessions, Charts or Insights. Weekly review shows time per project, progress on tracked numbers against earlier weeks and the week's notes as Markdown. Sixteen chart types cover pies, heatmaps, treemaps, word clouds and more.
+**Look back.** Search sessions by keyword, or by meaning with your own OpenAI key, and filter by context, tag, date, note and project. Save a set of filters as a named view and open it on Sessions, Charts or Insights. Weekly review shows time per project, progress on tracked numbers against earlier weeks and the week's notes as Markdown. Home shows what you wrote on the same day in earlier years. Sixteen chart types cover pies, heatmaps, treemaps, word clouds and more.
 
 **Ask questions.** The optional Insights workspace sends the sessions you select to Gemini, OpenAI or Claude with your own key or ChatGPT login and answers questions about them.
 

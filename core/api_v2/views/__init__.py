@@ -1,6 +1,6 @@
 from .base import *
 from .contexts_tags import ContextDetailView, ContextsView, TagDetailView, TagsView
-from .dashboard import DashboardAPIView, TimelineAPIView
+from .dashboard import ClientErrorsView, DashboardAPIView, OnThisDayView, TimelineAPIView
 from .me import MeView, PreferencesView
 from .projects import (
     ProjectDetailView,

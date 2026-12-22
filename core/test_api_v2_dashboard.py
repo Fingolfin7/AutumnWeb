@@ -147,3 +147,42 @@ class DashboardApiTests(TestCase):
         payload = self._dashboard()
         self.assertEqual(payload["active_timers_count"], 0)
         self.assertEqual(payload["active_timers"], [])
+
+
+class OnThisDayApiTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="finrod", password="pw")
+        self.project = Projects.objects.create(user=self.user, name="Atlas")
+
+    def _session(self, start, project=None, minutes=30):
+        start = datetime.fromisoformat(start)
+        project = project or self.project
+        return Sessions.objects.create(
+            user=project.user, project=project, start_time=start, end_time=start + timedelta(minutes=minutes)
+        ).pk
+
+    def _days(self):
+        self.client.force_login(self.user)
+        response = self.client.get("/api/v2/on-this-day/")
+        self.assertEqual(response.status_code, 200)
+        return {d["date"]: [s["id"] for s in d["sessions"]] for d in response.json()["days"]}
+
+    @freeze_time("2026-12-22T10:00:00Z")
+    def test_same_local_day_in_earlier_years_only(self):
+        # The account is in Europe/Prague, an hour ahead of UTC in winter.
+        just_after_midnight = self._session("2024-12-21T23:30:00+00:00")
+        evening = self._session("2024-12-22T20:00:00+00:00")
+        oldest = self._session("2022-12-22T09:00:00+00:00")
+        self._session("2024-12-22T23:30:00+00:00")  # The 23rd in Prague.
+        self._session("2026-12-22T08:00:00+00:00")  # Today is not a memory.
+        other = User.objects.create_user(username="other", email="other@example.com", password="pw")
+        self._session("2024-12-22T09:00:00+00:00", Projects.objects.create(user=other, name="Theirs"))
+        days = self._days()
+        self.assertEqual(list(days), ["2024-12-22", "2022-12-22"])
+        self.assertEqual(days, {"2024-12-22": [just_after_midnight, evening], "2022-12-22": [oldest]})
+
+    @freeze_time("2028-02-29T10:00:00Z")
+    def test_leap_day_looks_at_leap_years(self):
+        leap = self._session("2024-02-29T09:00:00+00:00")
+        self._session("2025-03-01T09:00:00+00:00")
+        self.assertEqual(self._days(), {"2024-02-29": [leap]})

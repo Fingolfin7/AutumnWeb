@@ -473,6 +473,14 @@ LOGGING = {
     },
 }
 
+# Email the owner about new errors (core/error_alerts.py): ERROR_ALERT_EMAILS,
+# or every superuser when it is empty.
+ERROR_ALERT_EMAILS = env.list("ERROR_ALERT_EMAILS", default=[])
+if env.bool("ERROR_ALERTS", default=bool(EMAIL_HOST) and not DEBUG):
+    LOG_HANDLERS["alerts"] = {"level": "ERROR", "class": "core.error_alerts.ErrorAlertHandler"}
+    for _logger in (LOGGING["root"], *LOGGING["loggers"].values()):
+        _logger["handlers"] = [*_logger["handlers"], "alerts"]
+
 # Internationalization
 # https://docs.djangoproject.com/en/4.2/topics/i18n/
 

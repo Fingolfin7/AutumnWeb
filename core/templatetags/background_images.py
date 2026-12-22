@@ -88,7 +88,7 @@ def bing_background():
         return _cached_bing_url
 
     except Exception as e:
-        logger.error("Failed to fetch Bing background: %s", e)
+        logger.warning("Failed to fetch Bing background: %s", e)
         if _cached_bing_url:
             logger.info("Using cached Bing background image URL")
             return _cached_bing_url
@@ -141,7 +141,7 @@ def nasa_apod_media():
         logger.info("Fetched NASA APOD for %s (%s)", _cached_nasa_data["date"], _cached_nasa_data["media_type"])
         return _cached_nasa_data
     except Exception as e:
-        logger.error("Failed to fetch NASA APOD: %s", e)
+        logger.warning("Failed to fetch NASA APOD: %s", e)
         return _cached_nasa_data
 
 

@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 
 from django.db.models import prefetch_related_objects
@@ -6,13 +7,18 @@ from .base import *
 
 from core.api_v2.commitments import serialize_commitment
 from core.api_v2.serializers import (
+    ClientErrorRequestSerializer,
     DashboardResponseSerializer,
+    OnThisDayResponseSerializer,
     TimelineQuerySerializer,
     TimelineResponseSerializer,
 )
-from core.services.dashboard import build_dashboard, build_dashboard_timeline
+from core.services.dashboard import build_dashboard, build_dashboard_timeline, on_this_day
 from core.templatetags.markdown_render import markdown as render_markdown
 from core.utils import get_active_context
+from users.throttle import over_limit
+
+logger = logging.getLogger("core.client")
 
 
 def _serialize_timeline(timeline):
@@ -142,6 +148,49 @@ class DashboardAPIView(V2APIView):
                 build_dashboard(request.user, context=context_request)
             )
         )
+
+
+class OnThisDayView(V2APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses=OnThisDayResponseSerializer)
+    def get(self, request):
+        today = timezone.localdate()
+        return Response({
+            "date": today,
+            "days": [
+                {
+                    "date": day,
+                    "total_minutes": round(
+                        sum((s.end_time - s.start_time).total_seconds() for s in sessions) / 60, 2
+                    ),
+                    "sessions": _serialize(sessions, many=True, include_note_html=True),
+                }
+                for day, sessions in on_this_day(_session_queryset(request.user), today)
+            ],
+        })
+
+
+class ClientErrorsView(V2APIView):
+    """A page of the web app crashed: log it, so the owner is alerted (core/error_alerts.py)."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=ClientErrorRequestSerializer, responses={204: None})
+    def post(self, request):
+        report = ClientErrorRequestSerializer(data=request.data)
+        report.is_valid(raise_exception=True)
+        data = report.validated_data
+        if not over_limit("client-error", request.user.pk, 20):
+            logger.error(
+                "Page crashed: %r at %r (user %s)", data["message"], data["path"], request.user.pk,
+                extra={
+                    "alert_source": "browser",
+                    "alert_key": data["message"],
+                    "alert_detail": data.get("stack", ""),
+                },
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class TimelineAPIView(V2APIView):

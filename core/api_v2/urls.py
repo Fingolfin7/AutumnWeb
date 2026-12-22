@@ -1,10 +1,12 @@
 from django.urls import path
 
 from core.api_v2.views import (
+    ClientErrorsView,
     ContextDetailView,
     ContextsView,
     DashboardAPIView,
     MeView,
+    OnThisDayView,
     PreferencesView,
     ProjectDetailView,
     ProjectMergePreviewView,
@@ -167,6 +169,8 @@ urlpatterns = [
     ),
     path("push/test/", PushTestView.as_view(), name="push-test"),
     path("dashboard/", DashboardAPIView.as_view(), name="dashboard"),
+    path("on-this-day/", OnThisDayView.as_view(), name="on-this-day"),
+    path("client-errors/", ClientErrorsView.as_view(), name="client-errors"),
     path("reports/timeline/", TimelineAPIView.as_view(), name="report-timeline"),
     path(
         "reports/weekly-review/",

@@ -285,7 +285,7 @@ def download_background(request):
             response['Content-Disposition'] = f'attachment; filename="{filename}"'
             return response
         except Exception as e:
-            logger.error('Failed to fetch automatic background for download: %s', e)
+            logger.warning('Failed to fetch automatic background for download: %s', e)
             messages.error(request, 'Failed to download automatic background image.')
             return redirect('settings_account')
 

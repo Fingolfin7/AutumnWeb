@@ -14,6 +14,7 @@ export const keys = {
   contexts: () => ["contexts"] as const,
   commitments: () => ["commitments"] as const,
   dashboard: (context?: string) => ["dashboard", context ?? "all"] as const,
+  onThisDay: (day: string) => ["on-this-day", day] as const,
   reports: (kind: string, params?: object) => ["reports", kind, params ?? {}] as const,
   preferences: () => ["me", "preferences"] as const,
   recommendations: (kind: string) => ["recommendations", kind] as const,
@@ -23,8 +24,8 @@ export const keys = {
    session lists (a stopped timer becomes a session), so they fan out. */
 export const staleAfter = {
   timers: [["timers"], ["dashboard"], ["sessions"], ["reports"], ["commitments"], ["recommendations"]],
-  sessions: [["sessions"], ["dashboard"], ["reports"], ["projects"], ["commitments"]],
-  projects: [["projects"], ["sessions"], ["dashboard"], ["reports"]],
+  sessions: [["sessions"], ["dashboard"], ["on-this-day"], ["reports"], ["projects"], ["commitments"]],
+  projects: [["projects"], ["sessions"], ["dashboard"], ["on-this-day"], ["reports"]],
   commitments: [["commitments"], ["dashboard"]],
   meta: [["tags"], ["contexts"], ["projects"]],
 } as const;

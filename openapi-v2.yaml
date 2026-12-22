@@ -117,6 +117,33 @@ paths:
                 $ref: '#/components/schemas/BackupSummary'
           description: ''
       x-autumn-mcp: exclude
+  /api/v2/client-errors/:
+    post:
+      operationId: client_errors_create
+      description: 'A page of the web app crashed: log it, so the owner is alerted
+        (core/error_alerts.py).'
+      tags:
+      - client-errors
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientErrorRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ClientErrorRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ClientErrorRequest'
+        required: true
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '204':
+          description: No response body
+      x-autumn-mcp: exclude
   /api/v2/commitments/:
     get:
       operationId: commitments_list
@@ -1579,6 +1606,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Schedule'
+          description: ''
+      x-autumn-mcp: exclude
+  /api/v2/on-this-day/:
+    get:
+      operationId: on_this_day_retrieve
+      tags:
+      - on-this-day
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnThisDayResponse'
           description: ''
       x-autumn-mcp: exclude
   /api/v2/projects/:
@@ -4421,6 +4465,21 @@ components:
         * `15m` - 15m
         * `1h` - 1h
         * `tomorrow` - tomorrow
+    ClientErrorRequest:
+      type: object
+      properties:
+        message:
+          type: string
+          maxLength: 500
+        path:
+          type: string
+          maxLength: 200
+        stack:
+          type: string
+          maxLength: 8000
+      required:
+      - message
+      - path
     CommitmentAdjustmentRequest:
       type: object
       properties:
@@ -6025,6 +6084,21 @@ components:
     NullEnum:
       enum:
       - null
+    OnThisDayResponse:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardRecentDay'
+          description: This calendar day in earlier years, newest first; empty years
+            are left out.
+      required:
+      - date
+      - days
     OpenaiSourceEnum:
       enum:
       - codex

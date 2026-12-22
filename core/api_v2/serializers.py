@@ -1610,6 +1610,19 @@ class DashboardRecentDaySerializer(serializers.Serializer):
     sessions = SessionResourceSerializer(many=True)
 
 
+class OnThisDayResponseSerializer(serializers.Serializer):
+    date = serializers.DateField()
+    days = DashboardRecentDaySerializer(
+        many=True, help_text="This calendar day in earlier years, newest first; empty years are left out."
+    )
+
+
+class ClientErrorRequestSerializer(serializers.Serializer):
+    message = serializers.CharField(max_length=500)
+    path = serializers.CharField(max_length=200)
+    stack = serializers.CharField(max_length=8000, required=False, allow_blank=True)
+
+
 class DashboardCommitmentProgressSerializer(serializers.Serializer):
     actual = serializers.FloatField()
     target = serializers.FloatField()

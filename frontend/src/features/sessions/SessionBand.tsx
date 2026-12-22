@@ -29,8 +29,9 @@ export function JournalDay({ date, minutes, children }: { date: string; minutes:
 /* One journal row, on Sessions and Home: project and duration, then
    subprojects and times, then the note read in full. Desktop shows the
    actions on hover; a phone opens them from "…" or a left swipe. `showDate`
-   adds the day for rows outside a day group; `search` marks matched words. */
-export function SessionBand({ session, showDate, search }: { session: SessionRow; showDate?: boolean; search?: string }) {
+   adds the day for rows outside a day group; `search` marks matched words;
+   `clamp` opens the note as a preview whatever the device's journal density. */
+export function SessionBand({ session, showDate, search, clamp }: { session: SessionRow; showDate?: boolean; search?: string; clamp?: boolean }) {
   const start = useStartTimer();
   const remove = useDeleteSession();
   const toast = useToast();
@@ -150,7 +151,7 @@ export function SessionBand({ session, showDate, search }: { session: SessionRow
       {editing ? (
         <InlineNoteWriter session={session} onDone={() => setEditing(false)} />
       ) : hasNote ? (
-        <SessionNote id={`note-${session.id}`} html={session.note_html} text={session.note} passage={session.match_passage} search={search} />
+        <SessionNote id={`note-${session.id}`} html={session.note_html} text={session.note} passage={session.match_passage} search={search} clamp={clamp} />
       ) : !pending ? (
         <button className="journal-add-note quiet-link" type="button" onClick={editNote}>Add a note</button>
       ) : null}

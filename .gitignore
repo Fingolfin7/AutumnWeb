@@ -175,8 +175,6 @@ db.sqlite3.bak-*
 .claude/settings.local.json
 /resource-snapshots/
 
-# Managed Sites checkout (retired MCP connection guide).
-/hosted-autumn-mcp/
 /.autumn-mcp-*.log
 
 # ts-react frontend

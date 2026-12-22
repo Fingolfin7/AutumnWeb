@@ -14,6 +14,7 @@ import { useNow, useStartTimer, useTimers } from "@/features/timers/api";
 import { SessionBand } from "@/features/sessions/SessionBand";
 import { CommitmentsPanel } from "./CommitmentsPanel";
 import { DayTimeline } from "./DayTimeline";
+import { OnThisDay } from "./OnThisDay";
 import { ProjectHealth } from "./ProjectHealth";
 import { useDashboard, useRefreshOnRunningChange, useTimeline, type Dashboard, type TimelineRange } from "./api";
 
@@ -88,6 +89,7 @@ function HomeContent({ data }: { data: Dashboard }) {
 
       <div className="desk">
         <div className="desk-main">
+          <OnThisDay />
           <Disclose
             id="home-recent"
             className="session-list"

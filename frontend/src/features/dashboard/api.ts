@@ -9,6 +9,7 @@ import type { Timer } from "@/api/types";
 
 export type Dashboard = components["schemas"]["DashboardResponse"];
 export type Timeline = components["schemas"]["TimelineResponse"];
+export type MemoryDay = components["schemas"]["OnThisDayResponse"]["days"][number];
 export type TimelineRange = "today" | "d3" | "wk";
 export type DashboardCommitment = components["schemas"]["DashboardCommitment"];
 
@@ -23,6 +24,16 @@ export const dashboardQuery = (contextIdsParam: string | undefined) =>
 
 export function useDashboard() {
   return useQuery(dashboardQuery(useActiveContext().contextIdsParam));
+}
+
+/* Its own request, not part of the dashboard: old days hardly change, so this
+   is fetched about once a day while the dashboard refreshes with every timer. */
+export function useOnThisDay() {
+  return useQuery({
+    queryKey: keys.onThisDay(localDateKey(new Date())),
+    queryFn: () => unwrap(api.GET("/api/v2/on-this-day/")),
+    staleTime: 12 * 60 * 60_000,
+  });
 }
 
 /* Day range ending today, in the browser's calendar. */

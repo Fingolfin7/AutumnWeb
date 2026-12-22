@@ -75,6 +75,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/client-errors/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A page of the web app crashed: log it, so the owner is alerted (core/error_alerts.py). */
+        post: operations["client_errors_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/commitments/": {
         parameters: {
             query?: never;
@@ -621,6 +638,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["notifications_schedules_snooze_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/on-this-day/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["on_this_day_retrieve"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1485,6 +1518,11 @@ export interface components {
          * @enum {string}
          */
         ChoiceEnum: "15m" | "1h" | "tomorrow";
+        ClientErrorRequest: {
+            message: string;
+            path: string;
+            stack?: string;
+        };
         CommitmentAdjustmentRequest: {
             amount: number;
             /** @default  */
@@ -2174,6 +2212,12 @@ export interface components {
         };
         /** @enum {unknown} */
         NullEnum: null;
+        OnThisDayResponse: {
+            /** Format: date */
+            date: string;
+            /** @description This calendar day in earlier years, newest first; empty years are left out. */
+            days: components["schemas"]["DashboardRecentDay"][];
+        };
         /**
          * @description * `codex` - codex
          *     * `profile` - profile
@@ -3440,6 +3484,30 @@ export interface operations {
             };
         };
     };
+    client_errors_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientErrorRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ClientErrorRequest"];
+                "multipart/form-data": components["schemas"]["ClientErrorRequest"];
+            };
+        };
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     commitments_list: {
         parameters: {
             query?: {
@@ -4642,6 +4710,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Schedule"];
+                };
+            };
+        };
+    };
+    on_this_day_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnThisDayResponse"];
                 };
             };
         };

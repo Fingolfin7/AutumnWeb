@@ -60,6 +60,8 @@ MCP_INCLUDED_OPERATION_IDS = {
 }
 
 MCP_EXCLUDED_OPERATION_IDS = {
+    "client_errors_create",
+    "on_this_day_retrieve",
     "backup_retrieve",
     "backup_summary_retrieve",
     "backup_preview_create",

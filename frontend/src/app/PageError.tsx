@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useRouteError } from "react-router";
+import { api } from "@/api/client";
 import { useOnline } from "@/lib/useOnline";
 import { isUnreachable, subscribeUnreachable } from "./savedData";
 import { setPageTitle } from "./title";
@@ -22,6 +23,16 @@ function reloadOnce() {
   window.location.reload();
 }
 
+/* A crash is a bug nobody would otherwise hear about: the server logs it and
+   emails the owner. */
+function reportCrash(error: unknown) {
+  const message = (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 500) || "Unknown error";
+  const stack = error instanceof Error ? (error.stack ?? "").slice(0, 8000) : "";
+  api
+    .POST("/api/v2/client-errors/", { body: { message, stack, path: window.location.pathname.slice(0, 200) } })
+    .catch(() => undefined);
+}
+
 /** Shown in place of a page that failed to load or crashed while rendering. */
 export function PageError() {
   const error = useRouteError();
@@ -34,6 +45,9 @@ export function PageError() {
   useEffect(() => {
     if (notLoaded && !offline) reloadOnce();
   }, [notLoaded, offline]);
+  useEffect(() => {
+    if (!notLoaded) reportCrash(error);
+  }, [notLoaded, error]);
 
   return (
     <section className="slab" style={{ padding: "var(--s5)" }} role="alert">

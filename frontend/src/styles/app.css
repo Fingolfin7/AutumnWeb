@@ -570,6 +570,49 @@
 .last-note .session-note.is-compact:not(.is-open) .session-note-body { -webkit-line-clamp: 6; }
 .last-note-empty { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 
+/* ----------------------------------------------------------- On this day
+   A page from the same date in an earlier year. The rail runs oldest to
+   today; a year's dot grows with the time tracked that day. */
+.otd-page { position: relative; padding: var(--s4) 0 var(--s2); }
+.otd-page::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(34rem 15rem at 0 0, rgba(209, 139, 76, .13), transparent 72%);
+}
+.otd-page > * { position: relative; }
+.otd-rail { display: flex; padding: 0 var(--s3); overflow-x: auto; scrollbar-width: none; }
+.otd-rail::-webkit-scrollbar { display: none; }
+.otd-stop {
+  position: relative; display: grid; flex: 1 0 4.25rem; justify-items: center; gap: var(--s1);
+  min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted);
+  font: 500 var(--fs-xs)/1.4 var(--font-ui); font-variant-numeric: tabular-nums;
+}
+/* The line joins dot centres, so it starts and ends on a dot. */
+.otd-stop + .otd-stop::before {
+  content: ""; position: absolute; top: calc(.75rem - .5px); right: 50%; width: 100%; height: 1px;
+  background: var(--hairline-2);
+}
+.otd-dot { position: relative; display: grid; place-items: center; height: 1.5rem; }
+.otd-dot::before {
+  content: ""; width: var(--dot, .5rem); height: var(--dot, .5rem); border-radius: var(--r-pill);
+  background: #6d5238; box-shadow: 0 0 0 4px var(--slab-solid);
+  transition: background .2s var(--ease), box-shadow .2s var(--ease);
+}
+button.otd-stop { cursor: pointer; }
+button.otd-stop:hover { color: var(--ink); }
+button.otd-stop:hover .otd-dot::before { background: var(--brand-hover); }
+.otd-stop[aria-pressed="true"] { color: var(--brand); font-weight: 650; }
+.otd-stop[aria-pressed="true"] .otd-dot::before {
+  background: var(--brand); box-shadow: 0 0 0 4px var(--slab-solid), 0 0 0 5px var(--brand), 0 0 18px rgba(209, 139, 76, .5);
+}
+.otd-stop--today .otd-dot::before { background: var(--slab-solid); border: 1.5px solid var(--muted); }
+.otd-day { animation: otd-turn .32s var(--ease); }
+@keyframes otd-turn { from { opacity: 0; transform: translateY(6px); } }
+.otd-title { margin: var(--s4) var(--s4) 0; color: #e6dfd5; font: 400 1.75rem/1.2 var(--font-reading); letter-spacing: -.01em; }
+.otd-when { margin: var(--s1) var(--s4) var(--s1); color: var(--muted); font-size: var(--fs-sm); }
+.otd-when strong { color: var(--duration); font-weight: 600; font-variant-numeric: tabular-nums; }
+.otd-day .session-note.is-compact:not(.is-open) .session-note-body { -webkit-line-clamp: 4; }
+.otd-more { margin: 0 var(--s4) var(--s1); }
+
 /* Luna's last good picks, shown while it can't answer. */
 .suggest.suggest-stale { font-size: var(--fs-xs); color: var(--muted); padding-bottom: 0; }
 
