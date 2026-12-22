@@ -141,7 +141,7 @@
 .sessions-page .day-group + .day-group { border-top: 2px solid var(--ink); margin-top: 0; }
 @media (min-width: 760px) {
   .sessions-page .day-group { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 0 2.5rem; padding-top: 1.5rem; }
-  .sessions-page .day-group .day-head { position: sticky; top: 1.5rem; align-self: start; flex-direction: column; align-items: start; gap: .25rem; padding: 0; }
+  .sessions-page .day-group .day-head { position: sticky; top: 5.5rem; align-self: start; flex-direction: column; align-items: start; gap: .25rem; padding: 0; }
   .sessions-page .day-ring { width: 7rem; height: 7rem; margin-bottom: .75rem; }
   .sessions-page .day-group .day-total { margin: 0; font-weight: 400; color: var(--muted); }
   .sessions-page .day-group .journal-entry:first-child { padding-top: 0; }
@@ -351,3 +351,32 @@
 .split + .form-actions, .split .form-actions { margin-bottom: 2.5rem; }
 .split-session-box { margin-top: 1.5rem; }
 .quiet-link > svg:first-child { margin-right: .375rem; }
+@media (max-width: 999px) {
+  /* The Look back tabs already say where you are. */
+  .charts-head .page-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .journal-title .markdown-actions { flex-wrap: nowrap; gap: 1rem; }
+  .journal-title .markdown-actions .btn { min-height: 2.25rem; font-size: var(--fs-xs); white-space: nowrap; }
+}
+
+/* What to start next: a list beside a running timer, columns when it is the page. */
+.suggestions .disclose-body { display: grid; gap: 1.75rem 3rem; padding-top: 1rem; }
+.desk-main .suggestions .disclose-body { grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
+.suggest-group { min-width: 0; }
+.suggest-group h3 { margin-bottom: .25rem; font: 650 1rem/1.3 var(--ui); }
+.suggest-group > .muted { font-size: var(--fs-sm); }
+.suggest { display: flex; align-items: center; gap: .875rem; padding: .75rem 0; }
+.suggest + .suggest { border-top: 1px solid var(--line); }
+.suggest-main { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--muted); }
+.suggest-main > span { display: block; overflow-wrap: anywhere; }
+.suggest-main > .suggest-project { font-size: 1rem; font-weight: 600; color: var(--ink); }
+.suggest .suggest-score { float: right; font-variant-numeric: tabular-nums; }
+.suggest .play { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%; font-size: .8125rem; color: var(--on-flood); background: var(--flood); }
+.suggest .play:hover { filter: brightness(1.12); }
+.luna-recommendation-controls { display: flex; align-items: center; gap: .5rem; margin-top: .5rem; font-size: var(--fs-sm); }
+.luna-recommendation-controls .select { width: auto; min-height: 2.5rem; padding-block: 0; }
+.luna-recommendation-controls .text-link { margin-left: auto; }
+/* A white line drawing, so it needs the dark side of the page. */
+.empty-state-container img { filter: brightness(0) opacity(.45); }
+:root[data-theme="dark"] .empty-state-container img { filter: opacity(.5); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .empty-state-container img { filter: opacity(.5); } }
+.attr-mini-btn > svg { margin-right: .3rem; }

@@ -272,3 +272,15 @@ body.bg-active .flood-layer.is-idle::after {
 .timer-note-editor .attr-mini-btn, .timer-note-editor .attr-mini-btn:hover { min-height: 0; padding: .25rem 0; border: 0; background: none; box-shadow: none; color: inherit; font: 500 var(--fs-sm)/1.4 var(--ui); text-decoration: underline; text-underline-offset: 3px; }
 main > .btn:first-child, .project-page > .btn:first-child { min-height: 0; margin-bottom: 1.25rem; padding: 0; background: none; box-shadow: none; }
 main > .btn:first-child:hover, .project-page > .btn:first-child:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+/* From 1000px up the bar stays in reach while the page scrolls under it. */
+@media (min-width: 1000px) {
+  .page-bar { position: sticky; z-index: 15; top: 0; padding-bottom: .625rem; background: var(--paper); }
+}
+.trunk-head .context-switch { flex: 0 1 9.5rem; }
+.trunk-head .context-switch select { width: 100%; }
+@media (min-width: 1000px) and (max-width: 1180px) {
+  .page-bar { padding-inline: 1.5rem; }
+  .screen { padding-inline: 1.5rem; }
+  .nav { flex-wrap: nowrap; gap: .875rem; font-size: var(--fs-sm); }
+}

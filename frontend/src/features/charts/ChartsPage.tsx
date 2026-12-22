@@ -157,7 +157,7 @@ export default function ChartsPage() {
 
   return (
     <>
-      <header className="desk-head">
+      <header className="desk-head charts-head">
         <h1 className="page-title">Charts</h1>
         <SegmentedControl
           label="Period"

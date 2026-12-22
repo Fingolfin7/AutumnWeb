@@ -240,7 +240,7 @@ export default function ProjectsPage() {
               iconClass="muted"
               title="Quiet"
               summary={sections.quiet.length}
-              defaultOpen={filtered}
+              defaultOpen={filtered || !sections.current.length}
             >
               <p className="section-note">
                 Active, but no session in {QUIET_AFTER_DAYS} days. Pause or close them from the{" "}

@@ -17,10 +17,10 @@ export function ProjectHealth({ items }: { items: Dashboard["project_health"] })
       <ul className="health-list">
         {items.map((item) => (
           <li className="health-row" key={item.project.id}>
-            <AppLink href={urls.updateProject(item.project.id)} className={TONE[item.severity]}>
+            <AppLink href={urls.updateProject(item.project.id)}>
               {item.project.name}
             </AppLink>
-            <span className="health-why">{item.reasons.join(", ")}</span>
+            <span className={`health-why ${TONE[item.severity]}`}>{item.reasons.join(", ")}</span>
           </li>
         ))}
       </ul>

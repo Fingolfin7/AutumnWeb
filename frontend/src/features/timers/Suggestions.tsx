@@ -1,15 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  faBullseye,
-  faCalendarDay,
-  faHistory,
-  faLightbulb,
-  faPlay,
-  faSeedling,
-  faSyncAlt,
-  type IconDefinition,
-} from "@fortawesome/free-solid-svg-icons";
+import { faPlay, faSeedling, faSyncAlt } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { Disclose } from "@/components/Disclose";
 import { api, requestJson, unwrap } from "@/api/client";
@@ -19,6 +10,7 @@ import { errorMessage } from "@/api/errors";
 import { useToast } from "@/app/toasts";
 import { useActiveContext } from "@/app/context";
 import { bootstrap } from "@/bootstrap";
+import { useHue } from "@/lib/hue";
 import { effortLabel } from "@/lib/effort";
 import { useStartTimer } from "./api";
 
@@ -56,7 +48,8 @@ function since(iso: string): string {
   return format.format(-Math.round(minutes / 1440), "day");
 }
 
-/* The Timers page side panel (timers.html "Suggestions"). */
+/* What to start next: beside a running timer, or the whole page while nothing
+   runs. */
 export function Suggestions() {
   const { contextIdsParam } = useActiveContext();
   const client = useQueryClient();
@@ -95,72 +88,60 @@ export function Suggestions() {
   const hasHeuristics = !!groups && (groups.commitments.length > 0 || groups.habits.length > 0 || groups.recent.length > 0);
 
   return (
-    <Disclose id="timers-suggestions" icon={faSeedling} iconClass="text-green" title="Suggestions">
-      <div aria-live="polite">
+    <Disclose id="timers-suggestions" icon={faSeedling} title="Suggestions" className="suggestions">
+      <section className="suggest-group suggest-group--luna" aria-live="polite">
+        <h3>Luna recommends</h3>
         {luna.isPending ? (
-          <>
-            <p className="suggest-head suggest-head--luna">Luna Recommends</p>
-            <p className="suggest">Considering your recent work…</p>
-          </>
+          <p className="muted">Considering your recent work…</p>
         ) : luna.isError ? (
-          <>
-            <p className="suggest-head suggest-head--luna">Luna Recommends</p>
-            <p className="suggest">Luna is unavailable right now. Try again on your next visit.</p>
-          </>
+          <p className="muted">Luna is unavailable right now. Try again on your next visit.</p>
         ) : (
-          <div className="suggest-group suggest-group--luna">
-            <p className="suggest-head suggest-head--luna">
-              <Icon icon={faLightbulb} className="text-orange" /> Luna Recommends
-            </p>
-            {luna.data.stale_since && luna.data.suggestions.length ? (
-              <p className="suggest suggest-stale">
-                Luna is unavailable right now. These are its picks from {since(luna.data.stale_since)}.
-              </p>
-            ) : null}
-            <div className="band-list">
-              {luna.data.suggestions.length ? (
-                luna.data.suggestions.map((s, index) => <SuggestionCard key={`${s.label}-${index}`} suggestion={s} />)
-              ) : (
-                <p className="suggest">{luna.data.advice_status}</p>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-      <form
-        className="suggest luna-recommendation-controls"
-        onSubmit={(event) => {
-          event.preventDefault();
-          refresh.mutate();
-        }}
-      >
-        {bootstrap().profile.ai_features_enabled ? (
           <>
-            <label className="sr-only" htmlFor="luna-effort">
-              Reasoning effort
-            </label>
-            <select className="select" id="luna-effort" title="Reasoning effort" value={effort} onChange={(event) => setEffort(event.target.value)}>
-              {EFFORTS.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            {luna.data.stale_since && luna.data.suggestions.length ? (
+              <p className="muted">Luna is unavailable right now. These are its picks from {since(luna.data.stale_since)}.</p>
+            ) : null}
+            {luna.data.suggestions.length ? (
+              luna.data.suggestions.map((s, index) => <SuggestionCard key={`${s.label}-${index}`} suggestion={s} />)
+            ) : (
+              <p className="muted">{luna.data.advice_status}</p>
+            )}
           </>
-        ) : null}
-        <button type="submit" className="btn-icon" title="Refresh recommendations" disabled={refresh.isPending}>
-          <Icon icon={faSyncAlt} spin={refresh.isPending} />
-          <span className="sr-only">Refresh recommendations</span>
-        </button>
-        <a className="luna-usage-link" href="/timers/recommendation-usage/">
-          Usage
-        </a>
-      </form>
+        )}
+        <form
+          className="luna-recommendation-controls"
+          onSubmit={(event) => {
+            event.preventDefault();
+            refresh.mutate();
+          }}
+        >
+          {bootstrap().profile.ai_features_enabled ? (
+            <>
+              <label className="sr-only" htmlFor="luna-effort">
+                Reasoning effort
+              </label>
+              <select className="select" id="luna-effort" title="Reasoning effort" value={effort} onChange={(event) => setEffort(event.target.value)}>
+                {EFFORTS.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : null}
+          <button type="submit" className="btn-icon" title="Refresh recommendations" disabled={refresh.isPending}>
+            <Icon icon={faSyncAlt} spin={refresh.isPending} />
+            <span className="sr-only">Refresh recommendations</span>
+          </button>
+          <a className="text-link" href="/timers/recommendation-usage/">
+            Usage
+          </a>
+        </form>
+      </section>
       {hasHeuristics ? (
         <>
-          <SuggestionGroup id="commitments" title="Commitment Push" icon={faBullseye} iconClass="text-yellow" items={groups!.commitments} />
-          <SuggestionGroup id="habits" title="Usually Now" icon={faCalendarDay} iconClass="text-blue" items={groups!.habits} />
-          <SuggestionGroup id="recent" title="Recent Presets" icon={faHistory} iconClass="text-green" items={groups!.recent} />
+          <SuggestionGroup title="For your commitments" items={groups!.commitments} />
+          <SuggestionGroup title="Usually around now" items={groups!.habits} />
+          <SuggestionGroup title="Started recently" items={groups!.recent} />
         </>
       ) : heuristics.isPending ? null : !luna.data?.suggestions.length ? (
         <p className="empty">No suggestions yet. They appear once you have a few sessions to learn from.</p>
@@ -169,46 +150,25 @@ export function Suggestions() {
   );
 }
 
-function SuggestionGroup({
-  id,
-  title,
-  icon,
-  iconClass,
-  items,
-}: {
-  id: string;
-  title: string;
-  icon: IconDefinition;
-  iconClass: string;
-  items: Suggestion[];
-}) {
+function SuggestionGroup({ title, items }: { title: string; items: Suggestion[] }) {
   if (!items.length) return null;
   return (
-    <Disclose
-      id={`suggest-${id}`}
-      icon={icon}
-      iconClass={iconClass}
-      title={title}
-      defaultOpen={false}
-      slab={false}
-      className="suggest-group"
-      headClassName="suggest-disclose-head"
-    >
-      <div className="band-list">
-        {items.map((s, index) => (
-          <SuggestionCard key={`${s.label}-${index}`} suggestion={s} />
-        ))}
-      </div>
-    </Disclose>
+    <section className="suggest-group">
+      <h3>{title}</h3>
+      {items.map((s, index) => (
+        <SuggestionCard key={`${s.label}-${index}`} suggestion={s} />
+      ))}
+    </section>
   );
 }
 
 function SuggestionCard({ suggestion }: { suggestion: Suggestion }) {
   const start = useStartTimer();
   const toast = useToast();
+  const hue = useHue();
   const project = suggestion.project;
   return (
-    <article className={`band suggest suggest--${suggestion.kind}`}>
+    <article className={`suggest ${project ? hue(project.id) : ""}`}>
       <div className="suggest-main">
         <span className="suggest-project">{suggestion.no_activity || !project ? suggestion.label : project.name}</span>
         {suggestion.kind === "luna" && suggestion.recommendation_score != null ? (
@@ -217,13 +177,7 @@ function SuggestionCard({ suggestion }: { suggestion: Suggestion }) {
           </span>
         ) : null}
         {suggestion.subprojects.length ? (
-          <div className="suggest-subs">
-            {suggestion.subprojects.map((sub) => (
-              <span className="sub-chip" key={sub.id}>
-                {sub.name}
-              </span>
-            ))}
-          </div>
+          <span className="suggest-subs">{suggestion.subprojects.map((sub) => sub.name).join(", ")}</span>
         ) : null}
         {suggestion.detail ? <span className="suggest-detail">{suggestion.detail}</span> : null}
         {suggestion.kind === "commitment" && suggestion.metric ? <span className="suggest-metric">{suggestion.metric}</span> : null}
@@ -231,7 +185,7 @@ function SuggestionCard({ suggestion }: { suggestion: Suggestion }) {
       {!suggestion.no_activity && project ? (
         <button
           type="button"
-          className="suggest-start"
+          className="play"
           title={`Start ${project.name}`}
           disabled={start.isPending}
           onClick={() =>

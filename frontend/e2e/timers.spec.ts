@@ -33,7 +33,7 @@ test("timer lifecycle: start, see it running, stop with a note, find the session
   await expect(page.getByRole("textbox", { name: "Note", exact: true })).toHaveValue(note);
   const end = page.locator("#id_end_time");
   const initialEnd = await end.inputValue();
-  const duration = page.locator(".timer-duration");
+  const duration = page.locator(".stop-poster-time");
   const initialDuration = await duration.textContent();
   await page.waitForTimeout(2_000);
   await expect(end).toHaveValue(initialEnd);
@@ -58,7 +58,7 @@ test("log a past session from the Timers page and find it on Sessions", async ({
 Second paragraph.`;
 
   await page.goto("/timers/");
-  await page.getByRole("link", { name: "Log past session" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Log past session" }).click();
   await expect(page).toHaveURL(/\/start_timer\/\?mode=log$/);
   await pickProject(page, "Piano Practice");
   await page.getByRole("button", { name: "45m" }).click();
@@ -93,11 +93,11 @@ test.describe("offline", () => {
 
     const card = page.getByRole("article", { name: "Running timer: Piano Practice" });
     await expect(card).toBeVisible();
-    await expect(card.getByText("Running · saved offline")).toBeVisible();
+    await expect(card.getByText("Running, saved offline")).toBeVisible();
 
     await context.setOffline(false);
     await expect(toasts(page).getByText(/Synced 1 offline change/)).toBeVisible({ timeout: 30_000 });
-    await expect(card.getByText("Running · saved offline")).toHaveCount(0);
+    await expect(card.getByText("Running, saved offline")).toHaveCount(0);
     await expect(card.getByText("Running", { exact: true })).toBeVisible();
   });
 
@@ -114,13 +114,13 @@ test.describe("offline", () => {
     await page.getByRole("button", { name: "Create project" }).click();
     await expect(page).toHaveURL(/\/projects\/$/);
     await expect(toasts(page).getByText(`Saved ${name} on this device.`, { exact: false })).toBeVisible();
-    const band = page.locator(".band", { hasText: name });
-    await expect(band.getByText("Saved offline · waiting to sync")).toBeVisible();
+    const band = page.locator(".tile", { hasText: name });
+    await expect(band.getByText("Saved offline, waiting to sync")).toBeVisible();
 
     await band.getByRole("button", { name: `Start a timer on ${name}` }).click();
     await page.getByRole("link", { name: "Timers" }).first().click();
     const card = page.getByRole("article", { name: `Running timer: ${name}` });
-    await expect(card.getByText("Running · saved offline")).toBeVisible();
+    await expect(card.getByText("Running, saved offline")).toBeVisible();
 
     await context.setOffline(false);
     await expect(toasts(page).getByText(/Synced 2 offline changes/)).toBeVisible({ timeout: 30_000 });
@@ -138,27 +138,27 @@ test.describe("offline", () => {
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload();
     await buildSavedOffline(page);
-    await page.getByRole("link", { name: "Sessions" }).first().click();
+    await page.getByRole("link", { name: "Journal" }).first().click();
     await expect(page.getByRole("region", { name: "Sessions" })).toBeVisible();
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(2_500); // the query cache is persisted on a throttle
 
     await context.setOffline(true);
     await page.getByRole("link", { name: "Timers" }).first().click();
-    await page.getByRole("link", { name: "Log past session" }).click();
+    await page.getByRole("main").getByRole("link", { name: "Log past session" }).click();
     await pickProject(page, "Piano Practice");
     await page.getByRole("button", { name: "45m" }).click();
     await page.getByRole("textbox", { name: "Note", exact: true }).fill(note);
     await page.getByRole("button", { name: "Log session" }).click();
     await expect(toasts(page).getByText(/Saved 45 minutes of Piano Practice on this device/)).toBeVisible();
 
-    await page.getByRole("link", { name: "Sessions" }).first().click();
+    await page.getByRole("link", { name: "Journal" }).first().click();
     const row = page.locator(".band", { hasText: note });
-    await expect(row.getByText("Saved offline · waiting to sync")).toBeVisible();
+    await expect(row.getByText("Saved offline, waiting to sync")).toBeVisible();
 
     await context.setOffline(false);
     await expect(toasts(page).getByText(/Synced 1 offline change/)).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Saved offline · waiting to sync")).toHaveCount(0);
+    await expect(page.getByText("Saved offline, waiting to sync")).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Sessions" }).getByText(note).first()).toBeVisible();
   });
 });

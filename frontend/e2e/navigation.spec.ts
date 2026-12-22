@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("the entire navigation pill is clickable after scrolling", async ({ page, isMobile }) => {
+test("every navigation link is clickable after scrolling", async ({ page, isMobile }) => {
   await page.goto("/sessions/");
   await expect(page.locator(".session-project").first()).toBeVisible();
   const nav = page.getByRole("navigation", { name: "Primary" });
@@ -8,15 +8,15 @@ test("the entire navigation pill is clickable after scrolling", async ({ page, i
     await page.setViewportSize({ width, height: 800 });
     await page.evaluate(() => window.scrollTo(0, 900));
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
-    const blocked = await nav.locator(".tab:visible").evaluateAll((tabs) => tabs.flatMap((tab) => {
+    const blocked = await nav.locator("a:visible").evaluateAll((tabs) => tabs.flatMap((tab) => {
       const { x, y, width, height } = tab.getBoundingClientRect();
       const hit = document.elementFromPoint(x + width / 2, y + height / 2);
       return tab.contains(hit) ? [] : [tab.textContent + " covered by " + hit?.className];
     }));
     expect.soft(blocked, String(width)).toEqual([]);
   }
-  await nav.getByRole("button", { name: "More" }).click();
-  await expect(page.getByRole("dialog").getByRole("link", { name: "Settings" })).toBeVisible();
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
   await page.keyboard.press("Escape");
   await nav.getByRole("link", { name: "Projects" }).click();
   await expect(page).toHaveURL(/\/projects\/$/);
@@ -65,7 +65,7 @@ test("a direct visit has an in-app fallback, and switching modes preserves Back"
   const back = page.getByRole("link", { name: "Back", exact: true });
   await back.click();
   await expect(page).toHaveURL(/\/timers\/$/);
-  await page.getByRole("link", { name: "New timer" }).click();
+  await page.getByRole("main").getByRole("link", { name: "New timer" }).click();
   await page.getByRole("tab", { name: "Log past" }).click();
   await back.click();
   await expect(page).toHaveURL(/\/timers\/$/);

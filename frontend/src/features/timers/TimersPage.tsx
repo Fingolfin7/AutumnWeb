@@ -24,6 +24,7 @@ export default function TimersPage() {
   const { featured } = useFeaturedTimer();
   const hueOf = useHue();
   const loaded = !!timers.data;
+  const idle = timers.data?.length === 0;
 
   /* Today's "Continue the note" lands on #timer-note-<id>: focus that note. */
   useEffect(() => {
@@ -49,7 +50,7 @@ export default function TimersPage() {
   return (
     <>
       <div className="desk-head">
-        <h1 className="page-title">{loaded && !timers.data.length ? "Nothing running" : "Running now"}</h1>
+        <h1 className="page-title">{idle ? "Nothing running" : "Running now"}</h1>
         <div className="form-actions">
           <AppLink className="btn btn--primary" href={urls.startTimer()}>
             <Icon icon={faPlay} /> New timer
@@ -59,17 +60,19 @@ export default function TimersPage() {
           </AppLink>
         </div>
       </div>
-      <div className="desk">
+      <div className={idle ? undefined : "desk"}>
         <div className="desk-main">
           {timers.isPending ? <Skeleton lines={6} height="2rem" /> : null}
-          {loaded && !timers.data.length ? <p className="empty">Start a timer and its note opens here. Everything you write is saved as you go.</p> : null}
+          {idle ? <Suggestions /> : null}
           {(timers.data ?? []).map((timer) => (
             <Writing key={timer.uuid ?? timer.id} timer={timer} hue={hueOf(timer.project.id)} />
           ))}
         </div>
-        <aside className="desk-side">
-          <Suggestions />
-        </aside>
+        {idle ? null : (
+          <aside className="desk-side">
+            <Suggestions />
+          </aside>
+        )}
       </div>
     </>
   );

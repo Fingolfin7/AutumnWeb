@@ -277,10 +277,10 @@
 .journal-entry:hover .journal-row-actions, .journal-entry:focus-within .journal-row-actions { opacity: 1; pointer-events: auto; }
 .journal-row-actions .btn-icon, .journal-meta-overflow { background: transparent; }
 .journal-row-actions .journal-delete:hover { color: var(--project); }
-.journal-meta-overflow { display: none; }
+.journal-meta .journal-meta-overflow { display: none; }
 @media (max-width: 999px), (hover: none) {
   .journal-row-actions { display: none; }
-  .journal-meta-overflow { display: grid; width: 2.25rem; height: 2.25rem; margin: -6px 0 -6px auto; }
+  .journal-meta .journal-meta-overflow { display: grid; width: 2.25rem; height: 2.25rem; margin: -6px 0 -6px auto; }
 }
 .session-action-context { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .session-actions-sheet .journal-actions { display: flex; flex-direction: column; gap: var(--s1); margin-top: var(--s3); }
@@ -479,7 +479,6 @@
 .otd-more { margin: 0 var(--s4) var(--s1); }
 
 /* Luna's last good picks, shown while it can't answer. */
-.suggest.suggest-stale { font-size: var(--fs-xs); color: var(--muted); padding-bottom: 0; }
 
 /* ------------------------------------------------- Projects: folded rows
    Only what's in play gets a full card. Quiet, paused and past projects are
@@ -812,7 +811,7 @@ main > .btn:has(+ .desk-head) { margin-bottom: var(--s3); }
   padding: var(--s2) var(--s4); border-top: 1px solid var(--hairline); font-size: var(--fs-sm);
 }
 .health-row a { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.health-why { color: var(--muted); font-size: var(--fs-xs); text-align: right; }
+.health-why { font-size: var(--fs-xs); text-align: right; }
 
 /* ---------------------------------------- Weekly review: metric progress */
 .metric-week-list { margin: 0; padding: 0; list-style: none; }
