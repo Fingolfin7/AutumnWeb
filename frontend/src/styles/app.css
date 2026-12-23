@@ -796,6 +796,36 @@ main > .btn:has(+ .desk-head) { margin-bottom: var(--s3); }
   .nx-quiet-row, .nx-quiet-all { min-height: 44px; }
 }
 
+/* ------------------------------------------------------ Charts: rings
+   A square clock with its key beside it, or below it where there is no room. */
+.rings { display: grid; gap: var(--s4) var(--s5); align-items: start; justify-items: center; width: 100%; }
+@media (min-width: 1000px) { .chart-lanes .rings { grid-template-columns: minmax(0, 1fr) 17rem; } }
+.rings-box { position: relative; width: 100%; max-width: min(46rem, calc(100vh - 6rem)); aspect-ratio: 1; cursor: crosshair; touch-action: pan-y; }
+.rings-box canvas { display: block; }
+.rings-hover { position: absolute; border: 1.5px solid var(--ink-2); border-radius: 50%; pointer-events: none; }
+.rings-tip {
+  position: absolute; z-index: 2; display: grid; gap: .125rem;
+  width: max-content; max-width: min(16rem, 46%); padding: var(--s2) var(--s3); translate: 1rem -50%;
+  border: 1px solid var(--hairline-2); border-radius: var(--r-xs); background: var(--slab-solid); box-shadow: var(--e2);
+  color: var(--ink); font-size: var(--fs-sm); pointer-events: none;
+}
+.rings-tip.is-left { translate: calc(-100% - 1rem) -50%; }
+.rings-tip i, .rings-key i { display: inline-block; flex: none; width: .7rem; height: .7rem; border-radius: 50%; }
+.rings-key { width: 100%; font-size: var(--fs-sm); }
+.rings-key p { margin: 0 0 var(--s3); color: var(--ink-2); }
+.rings-key ul { margin: 0; padding: 0; list-style: none; }
+.rings-key button {
+  display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 2.25rem; padding: 0 var(--s2);
+  border: 0; border-radius: var(--r-xs); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+}
+.rings-key button:hover { background: var(--raised); }
+.rings-key button[aria-pressed="true"] { background: var(--raised-2); }
+.rings-key button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rings-key button b { font-weight: 400; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.rings-key .is-dim { opacity: .5; }
+.chart-panels--rings .chart-panel-box { height: auto; }
+@media (pointer: coarse) { .rings-key button { min-height: 44px; } }
+
 /* ------------------------------------------- Charts: projects over time
    One lane per project; the grid scrolls inside its box. */
 #canvas_container.chart-lanes {

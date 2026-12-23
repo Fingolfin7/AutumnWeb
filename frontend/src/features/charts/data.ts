@@ -49,6 +49,8 @@ export interface ChartOptions {
   previous?: unknown;
   /** [smallest, largest] value across both periods' panels, so they share a scale. */
   extent?: [number, number];
+  /** Rings: the series ranking that both periods' panels take their colours from. */
+  order?: string[];
 }
 
 /* ---- periods ------------------------------------------------------------ */
