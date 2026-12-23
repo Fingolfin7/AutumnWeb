@@ -167,6 +167,7 @@ export function FocusCard({
 /* Phone carousel position dots (.focus-dots). Inert on the desk, where CSS
    turns the track into a grid and hides them. */
 export function FocusDots({ count, active, onPick }: { count: number; active: number; onPick: (index: number) => void }) {
+  if (count < 2) return null;
   return (
     <div className="focus-dots" aria-hidden="true">
       {Array.from({ length: count }, (_, index) => (

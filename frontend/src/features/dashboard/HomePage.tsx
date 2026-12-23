@@ -1,16 +1,14 @@
 import { useState } from "react";
-import { faArrowRight, faCalendarAlt, faHistory, faEdit, faPlay } from "@fortawesome/free-solid-svg-icons";
+import { faArrowRight, faCalendarAlt, faHistory, faEdit } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { Disclose } from "@/components/Disclose";
 import { ErrorState, Skeleton } from "@/components/states";
 import { AppLink, urls } from "@/app/links";
-import { useToast } from "@/app/toasts";
-import { errorMessage } from "@/api/errors";
 import { formatDayDate, formatDuration, pluralize } from "@/lib/format";
 import type { Timer } from "@/api/types";
 import { FocusCard } from "@/features/timers/FocusCard";
 import { FocusDeck } from "@/features/timers/FocusDeck";
-import { useNow, useStartTimer, useTimers } from "@/features/timers/api";
+import { useNow, useTimers } from "@/features/timers/api";
 import { SessionBand } from "@/features/sessions/SessionBand";
 import { CommitmentsPanel } from "./CommitmentsPanel";
 import { DayTimeline } from "./DayTimeline";
@@ -18,8 +16,8 @@ import { OnThisDay } from "./OnThisDay";
 import { ProjectHealth } from "./ProjectHealth";
 import { useDashboard, useRefreshOnRunningChange, useTimeline, type Dashboard, type TimelineRange } from "./api";
 
-/* Home (dashboard.html): quick stats, the focus deck of running timers plus
-   quick starts, the day timeline, recent sessions, commitments and activity.
+/* Home (dashboard.html): quick stats, the focus deck of running timers
+   (when there are any), the day timeline, recent sessions, commitments and activity.
    One /dashboard/ request paints everything; running timers then come from
    the shared, polled timers query so they stay live. */
 export default function HomePage() {
@@ -76,14 +74,15 @@ function HomeContent({ data }: { data: Dashboard }) {
         </section>
       </div>
 
-      <FocusDeck label="What you are working on right now">
-        {running.map((timer) => (
-          <FocusCard key={timer.id} timer={timer} now={now}>
-            <NoteLink timer={timer} />
-          </FocusCard>
-        ))}
-        <StartCard quickStarts={data.quick_starts} />
-      </FocusDeck>
+      {running.length ? (
+        <FocusDeck label="What you are working on right now">
+          {running.map((timer) => (
+            <FocusCard key={timer.id} timer={timer} now={now}>
+              <NoteLink timer={timer} />
+            </FocusCard>
+          ))}
+        </FocusDeck>
+      ) : null}
 
       {timeline.data ? <DayTimeline timeline={timeline.data} range={range} onRange={setRange} /> : null}
 
@@ -148,48 +147,6 @@ function NoteLink({ timer }: { timer: Timer }) {
       </AppLink>
       {words ? <span>{pluralize(words, "word")}</span> : null}
     </p>
-  );
-}
-
-function StartCard({ quickStarts }: { quickStarts: Dashboard["quick_starts"] }) {
-  const start = useStartTimer();
-  const toast = useToast();
-  return (
-    <article className="focus-card focus-card--start" aria-label="Start a new timer">
-      {quickStarts.length ? (
-        <div className="focus-subs focus-quick">
-          {quickStarts.map((quick) => (
-            <button
-              key={quick.label}
-              className="quick-chip"
-              type="button"
-              disabled={start.isPending}
-              onClick={() =>
-                start.mutate(
-                  {
-                    project_id: quick.project.id,
-                    subproject_ids: quick.subprojects.map((s) => s.id),
-                    optimistic: { projectName: quick.project.name, subprojects: quick.subprojects },
-                  },
-                  {
-                    onSuccess: () => toast.success(`Started ${quick.project.name}.`),
-                    onError: (error) => toast.error(`Couldn't start the timer: ${errorMessage(error)}`),
-                  },
-                )
-              }
-            >
-              <Icon icon={faHistory} className="muted" /> {quick.project.name}
-              {quick.subprojects.length ? <span className="muted"> &middot; {quick.subprojects.map((s) => s.name).join(", ")}</span> : null}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <div className="focus-actions">
-        <AppLink className="btn btn--primary btn--lg" href={urls.startTimer()}>
-          <Icon icon={faPlay} /> Start a timer
-        </AppLink>
-      </div>
-    </article>
   );
 }
 
