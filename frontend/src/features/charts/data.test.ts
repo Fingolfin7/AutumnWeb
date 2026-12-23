@@ -3,6 +3,7 @@ import { groupScatter, pieConfig, previousTallies } from "./basic";
 import { flattenHierarchy } from "./hierarchy";
 import { radarMetrics } from "./analysis";
 import { fontSizer } from "./wordcloud";
+import { buildRings } from "./rings";
 import { buildChart, isEmptyPayload, parseKind, valueExtent } from "./build";
 
 describe("top N + Other", () => {
@@ -104,6 +105,20 @@ describe("previous period", () => {
   });
 });
 
+describe("rings", () => {
+  const at = (day: number, hour: number, hours: number, series: string) => ({ x: new Date(2026, 9, day, hour).toISOString(), y: hours, series });
+
+  it("gives every day a ring and cuts a session at midnight", () => {
+    const { rings } = buildRings([at(2, 1, 3, "a")], { range: { start: "2026-10-01", end: "2026-10-04" } })!;
+    expect(rings.map((ring) => ring.day)).toEqual(["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04"]);
+    expect(rings.map((ring) => ring.arcs)).toEqual([[{ from: 1320, to: 1440, name: "a" }], [{ from: 0, to: 60, name: "a" }], [], []]);
+  });
+  it("keeps a project's colour when the other period ranks it differently", () => {
+    const colors = (order?: string[]) => Object.fromEntries(buildRings([at(1, 12, 1, "a"), at(1, 18, 2, "b")], { order })!.series.map((s) => [s.name, s.color]));
+    expect(colors(["a", "b"])).toEqual({ a: colors().b, b: colors().a });
+  });
+});
+
 describe("treemap data", () => {
   const tree = {
     name: "All",
@@ -178,6 +193,7 @@ describe("payload handling", () => {
       ["context", tally],
       ["status", [{ status: "active", count: 1, total_time: 60 }]],
       ["scatter", [{ x: "2026-10-01T10:00:00Z", y: 1, series: "a" }]],
+      ["rings", [{ x: "2026-10-01T10:00:00Z", y: 1, series: "a" }]],
       ["line", series],
       ["stacked_area", series],
       ["cumulative", daily],

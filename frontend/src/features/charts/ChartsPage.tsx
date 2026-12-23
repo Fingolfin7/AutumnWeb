@@ -15,6 +15,8 @@ import { semanticSearchAvailable, useChartData } from "./api";
 import { buildChart, CHART_GROUPS, CIRCULAR_KINDS, COMPARE, NO_COMPARE, parseKind, valueExtent } from "./build";
 import { CompareSummary, rangeLabel, totalHours } from "./CompareSummary";
 import { periodDays, previousRange } from "./data";
+import type { ScatterRow } from "./payloads";
+import { rankSeries } from "./rings";
 import { buildChartQuery, describeFilters, EMPTY_FILTERS, readFilters, writeFilters, type ChartFilters, type ChartQuery } from "./filters";
 import { SimilaritySlider } from "@/features/search/SimilaritySlider";
 import { SavedViews } from "@/features/search/SavedViewsBar";
@@ -78,7 +80,7 @@ export default function ChartsPage() {
     const extent: [number, number] = [Math.min(lo1, lo2), Math.max(hi1, hi2)];
     return [
       { built: buildChart(kind, chart.data.data, { ...options, extent }), label: `This period · ${rangeLabel(range)}` },
-      { built: buildChart(kind, previous, { ...options, range: before, extent }), label: `Previous period · ${rangeLabel(before)}` },
+      { built: buildChart(kind, previous, { ...options, range: before, extent, order: kind === "rings" ? rankSeries(chart.data.data as ScatterRow[]) : undefined }), label: `Previous period · ${rangeLabel(before)}` },
     ];
   }, [chart.data, kind, applied.project_name, range?.start, range?.end, before?.start, previousChart.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const built = panels?.[0]?.built ?? null;
@@ -367,7 +369,7 @@ export default function ChartsPage() {
             ))}
           </div>
         ) : !chart.isError && !empty ? (
-          <div id="canvas_container" className={CIRCULAR_KINDS.includes(kind) ? "chart-circular" : kind === "calendar" ? "chart-calendar" : kind === "lanes" ? "chart-lanes" : undefined}>
+          <div id="canvas_container" className={CIRCULAR_KINDS.includes(kind) ? "chart-circular" : kind === "calendar" ? "chart-calendar" : kind === "lanes" || kind === "rings" ? "chart-lanes" : undefined}>
             {built ? <ChartCanvas key={built.type} built={built} /> : null}
           </div>
         ) : null}

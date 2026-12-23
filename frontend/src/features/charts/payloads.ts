@@ -72,6 +72,7 @@ export type ChartKind =
   | "line"
   | "calendar"
   | "heatmap"
+  | "rings"
   | "stacked_area"
   | "lanes"
   | "cumulative"
