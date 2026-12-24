@@ -84,8 +84,8 @@ async function addSavedViews(page: Page) {
   await page.evaluate((since) => {
     const boot = JSON.parse(document.getElementById("autumn-bootstrap")?.textContent ?? "{}") as { user?: { id?: number } };
     const views = [
-      { id: "a", name: "Czech grammar", query: "search=grammar", from: "sessions", savedAt: new Date().toISOString() },
-      { id: "b", name: "Last two weeks", query: `start_date=${since}`, from: "charts", savedAt: new Date().toISOString() },
+      { id: "a", name: "Czech grammar", query: "search=grammar" },
+      { id: "b", name: "Last two weeks", query: `start_date=${since}` },
     ];
     window.localStorage.setItem(`autumn:saved-views:${boot.user?.id}`, JSON.stringify(views));
   }, isoDate(-14));

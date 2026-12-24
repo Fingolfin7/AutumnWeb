@@ -7,10 +7,11 @@ import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { usePickerProjects, useTags } from "@/api/meta";
 import type { Project } from "@/api/types";
+import { DeskHead, tagStyle } from "@/features/contexts-tags/ui";
 import { resolveId } from "@/lib/offlineQueue";
 import { failure, useCreateSubproject, useProject } from "./api";
 import { splitErrors } from "./forms";
-import { FieldError, FormErrors, LoadState, PageHead } from "./Parts";
+import { FieldError, FormErrors, LoadState } from "./Parts";
 
 export default function CreateSubprojectPage() {
   /* A project created offline has a temporary id until it syncs. The saved
@@ -33,8 +34,6 @@ function CreateSubprojectForm({ project }: { project: Project }) {
   const errors = splitErrors(create.error, ["name", "description"], "name");
   const back = project.pending_sync ? urls.projects() : urls.updateProject(project.id);
 
-  const tagColor = (id: number) => tags.data?.find((tag) => tag.id === id)?.color;
-
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     create.mutate(
@@ -54,7 +53,7 @@ function CreateSubprojectForm({ project }: { project: Project }) {
 
   return (
     <>
-      <PageHead
+      <DeskHead
         eyebrow={
           <AppLink className="text-red" href={back}>
             {project.name}
@@ -82,14 +81,11 @@ function CreateSubprojectForm({ project }: { project: Project }) {
               <span className="field-label">Inherited from {project.name}</span>
               <div className="project-meta">
                 {project.context ? <span className="context-chip">{project.context.name}</span> : null}
-                {project.tags.map((tag) => {
-                  const color = tagColor(tag.id);
-                  return (
-                    <span key={tag.id} className="tag-chip" style={color ? ({ "--tag": color } as React.CSSProperties) : undefined}>
-                      {tag.name}
-                    </span>
-                  );
-                })}
+                {project.tags.map(({ id, name }) => (
+                  <span key={id} className="tag-chip" style={tagStyle(tags.data?.find((tag) => tag.id === id)?.color)}>
+                    {name}
+                  </span>
+                ))}
               </div>
             </div>
           ) : null}

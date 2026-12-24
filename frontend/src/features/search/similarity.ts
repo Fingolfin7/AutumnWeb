@@ -13,7 +13,7 @@ export type SimilarityScale = {
   marks: SimilarityMark[];
 };
 
-export const DEFAULT_MARKS: SimilarityMark[] = [
+const DEFAULT_MARKS: SimilarityMark[] = [
   { label: "Loose", value: 0.3 },
   { label: "Moderate", value: 0.45 },
   { label: "Strict", value: 0.55 },
@@ -66,7 +66,7 @@ export function parseSimilarity(raw: string | null | undefined, scale: Similarit
 }
 
 /* A cutoff that keeps the closest match when ``value`` keeps none: its
-   score rounded down to the step (core.utils.similarity_slider). */
+   score rounded down to the step. */
 export function loosenTo(best: number | null | undefined, value: number, scale: SimilarityScale): number | null {
   if (best == null || best >= value) return null;
   return Math.max(scale.floor, Math.floor(best * 100 + 1e-9) / 100);

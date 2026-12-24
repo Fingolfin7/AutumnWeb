@@ -1,20 +1,17 @@
-import { fmtHours, HOURS_AXIS, paletteColor, withAlpha, type ChartOptions } from "./data";
-import { token } from "./theme";
+import { fmtHours, HOURS_AXIS, withAlpha, type ChartOptions } from "./data";
+import { paletteColor, token } from "./theme";
 import type { AnyConfig, TT, BubbleRow, HistogramRow, RadarRow } from "./payloads";
-
-/* Session histogram, project radar and tag bubble
-   (core/static/core/js/charts/analysis.js). */
 
 /* One hue: the bars differ by height, not identity. A previous period is a
    faded twin beside each bar. */
 export function histogramConfig(data: HistogramRow[], { previous }: ChartOptions): AnyConfig {
   const labels = data.map((row) => row.label);
-  const counts = data.map((row) => Number(row.count));
+  const counts = data.map((row) => row.count);
   const total = counts.reduce((a, b) => a + b, 0);
   const brand = token("--brand");
   const datasets = [{ label: "This period", data: counts, backgroundColor: brand }];
   if (previous) {
-    const before = new Map((previous as HistogramRow[]).map((row) => [row.label, Number(row.count)] as const));
+    const before = new Map((previous as HistogramRow[]).map((row) => [row.label, row.count] as const));
     datasets.push({ label: "Previous period", data: labels.map((label) => before.get(label) ?? 0), backgroundColor: withAlpha(brand, 0.3) });
   }
 
@@ -29,8 +26,7 @@ export function histogramConfig(data: HistogramRow[], { previous }: ChartOptions
             label(context: TT) {
               const count = context.parsed.y!;
               if (context.datasetIndex) return `Previous period: ${count} sessions`;
-              const pct = total > 0 ? Math.round((count / total) * 100) : 0;
-              return `${previous ? "This period: " : ""}${count} sessions (${pct}%)`;
+              return `${previous ? "This period: " : ""}${count} sessions (${Math.round((count / total) * 100)}%)`;
             },
           },
         },
@@ -43,10 +39,7 @@ export function histogramConfig(data: HistogramRow[], { previous }: ChartOptions
   };
 }
 
-export const RADAR_TOP = 6;
-export const RADAR_AXES = ["Total Time", "Sessions", "Avg Length", "Subprojects", "Recency"];
-
-export interface RadarMetric {
+interface RadarMetric {
   name: string;
   totalTime: number;
   sessionCount: number;
@@ -60,15 +53,15 @@ export function radarMetrics(data: RadarRow[]): RadarMetric[] {
   return [...data]
     .filter((project) => project.total_time > 0)
     .sort((a, b) => b.total_time - a.total_time)
-    .slice(0, RADAR_TOP)
+    .slice(0, 6)
     .map((project) => ({
       name: project.name,
       totalTime: project.total_time / 60,
-      sessionCount: project.session_count || 0,
-      avgSessionLength: project.session_count > 0 ? project.total_time / 60 / project.session_count : 0,
-      subprojectCount: project.subproject_count || 0,
+      sessionCount: project.session_count,
+      avgSessionLength: project.total_time / 60 / project.session_count,
+      subprojectCount: project.subproject_count,
       /* Days since the last activity, inverted: 30 is today, 0 a month ago. */
-      recency: project.days_since_update !== undefined ? Math.max(0, 30 - project.days_since_update) : 15,
+      recency: Math.max(0, 30 - project.days_since_update),
     }));
 }
 
@@ -86,7 +79,7 @@ export function radarConfig(data: RadarRow[]): AnyConfig | null {
   return {
     type: "radar",
     data: {
-      labels: RADAR_AXES,
+      labels: ["Total Time", "Sessions", "Avg Length", "Subprojects", "Recency"],
       datasets: metrics.map((m, i) => ({
         label: m.name,
         data: [
@@ -106,9 +99,8 @@ export function radarConfig(data: RadarRow[]): AnyConfig | null {
       })),
     },
     options: {
-      responsive: true,
       plugins: {
-        title: { display: true, align: "center", text: `Top ${metrics.length} projects, each axis scaled to the largest` },
+        title: { display: true, text: `Top ${metrics.length} projects, each axis scaled to the largest` },
         tooltip: {
           callbacks: {
             label(context: TT) {
@@ -132,8 +124,7 @@ export function radarConfig(data: RadarRow[]): AnyConfig | null {
   };
 }
 
-export function bubbleConfig(data: BubbleRow[]): AnyConfig | null {
-  if (!data.length) return null;
+export function bubbleConfig(data: BubbleRow[]): AnyConfig {
   const bubbles = data.map((tag, i) => ({
     x: tag.project_count,
     y: tag.total_time / 60,
@@ -156,7 +147,6 @@ export function bubbleConfig(data: BubbleRow[]): AnyConfig | null {
       ],
     },
     options: {
-      responsive: true,
       plugins: {
         legend: { display: false },
         tooltip: {

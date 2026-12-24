@@ -23,7 +23,7 @@ function sseResponse(chunks: string[], init: ResponseInit = { status: 200 }, hol
 }
 
 const events = [
-  `event: chat\ndata: ${JSON.stringify({ chat_id: CHAT, chat_url: `/insights/${CHAT}/`, stream_url: "x" })}\n\n`,
+  `event: chat\ndata: ${JSON.stringify({ chat_id: CHAT })}\n\n`,
   'event: delta\ndata: {"content":"You "}\n\n',
   ": keep-alive\n\n",
   'event: delta\ndata: {"content":"wrote."}\n\n',

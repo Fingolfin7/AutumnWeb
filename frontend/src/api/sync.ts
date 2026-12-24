@@ -6,8 +6,7 @@ import { staleAfter } from "./keys";
 function invalidateTopics(client: QueryClient, topics: BroadcastTopic[]) {
   const seen = new Set<string>();
   for (const topic of topics) {
-    const prefixes = topic === "meta" ? staleAfter.meta : staleAfter[topic];
-    for (const prefix of prefixes) {
+    for (const prefix of staleAfter[topic]) {
       const id = JSON.stringify(prefix);
       if (seen.has(id)) continue;
       seen.add(id);

@@ -6,7 +6,7 @@ import { focusManager } from "@tanstack/react-query";
    quiet: after this long without input the app counts as unfocused, which
    pauses every refetchInterval. The next input (or showing the tab again)
    refocuses it, refetching whatever went stale. */
-export const IDLE_AFTER_MS = 3 * 60_000;
+const IDLE_AFTER_MS = 3 * 60_000;
 
 const ACTIVITY_EVENTS = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "scroll"] as const;
 

@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from "react";
-import { faSearch, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
+import { faSearch } from "@fortawesome/free-solid-svg-icons";
+import { tagStyle } from "@/features/contexts-tags/ui";
 import { Icon } from "./Icon";
 
 export interface PickerOption {
@@ -9,15 +10,12 @@ export interface PickerOption {
   color?: string | null;
 }
 
-/* The one shape every multi-select filter wears (partials/option_picker.html
-   + option_pickers.js): a bounded well of chips, an optional search field,
-   checked chips pinned to the front so a selection never scrolls out of
-   sight, and an "N selected" button that clears it. With `mode`, the same
-   ticks read as "only these" or "everything but these". */
+/* The one shape every multi-select filter wears: a bounded well of chips, an
+   optional search field, checked chips pinned to the front so a selection
+   never scrolls out of sight, and an "N selected" button that clears it. With
+   `mode`, the same ticks read as "only these" or "everything but these". */
 export function OptionPicker({
   label,
-  icon,
-  iconClass,
   options,
   selected,
   onChange,
@@ -25,11 +23,8 @@ export function OptionPicker({
   emptyText = "Nothing matches that search.",
   mode,
   onModeChange,
-  modeLabels = { exclude: "Exclude", include: "Only these" },
 }: {
   label: string;
-  icon?: IconDefinition;
-  iconClass?: string;
   options: PickerOption[];
   selected: number[];
   onChange: (ids: number[]) => void;
@@ -37,7 +32,6 @@ export function OptionPicker({
   emptyText?: string;
   mode?: "include" | "exclude";
   onModeChange?: (mode: "include" | "exclude") => void;
-  modeLabels?: { include: string; exclude: string };
 }) {
   const [query, setQuery] = useState("");
   const labelId = useId();
@@ -56,9 +50,7 @@ export function OptionPicker({
   return (
     <div className="field" role="group" aria-labelledby={labelId}>
       <div className="field-head">
-        <span className="field-label" id={labelId}>
-          {icon ? <Icon icon={icon} className={iconClass} /> : null} {label}
-        </span>
+        <span className="field-label" id={labelId}>{label}</span>
         <span className="picker-head-controls">
           {mode && onModeChange ? (
             <span className="picker-mode" role="group" aria-label="How this list is applied">
@@ -71,7 +63,7 @@ export function OptionPicker({
                   aria-pressed={mode === value}
                   onClick={() => onModeChange(value)}
                 >
-                  {modeLabels[value]}
+                  {value === "exclude" ? "Exclude" : "Only these"}
                 </button>
               ))}
             </span>
@@ -100,7 +92,7 @@ export function OptionPicker({
         ) : null}
         <div className="picker-options">
           {visible.map((option) => (
-            <label key={option.id} className="option-chip" style={option.color ? ({ "--tag": option.color } as React.CSSProperties) : undefined}>
+            <label key={option.id} className="option-chip" style={tagStyle(option.color)}>
               <input type="checkbox" checked={selectedSet.has(option.id)} onChange={() => toggle(option.id)} />
               <span className="option-label tag-label">{option.label}</span>
             </label>

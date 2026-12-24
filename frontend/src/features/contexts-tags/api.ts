@@ -2,28 +2,25 @@ import { useMutation } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { useInvalidate } from "@/api/sync";
 import { useContexts, useTags } from "@/api/meta";
-import type { Context, Tag } from "@/api/types";
 
 /* Contexts and tags have no single-record read in API v2, so a detail page
-   finds its record in the (cached, shared) list. `missing` means a fresh list
-   loaded and the id is not in it: deleted elsewhere, or never yours. */
+   finds its record in the (cached, shared) list. An id that a fresh list lacks
+   was deleted elsewhere, or never yours. */
 export function useContextById(id: number) {
   const query = useContexts();
-  const item: Context | undefined = query.data?.find((context) => context.id === id);
-  return { query, item, missing: query.isSuccess && !query.isFetching && !item };
+  return { query, item: query.data?.find((context) => context.id === id) };
 }
 
 export function useTagById(id: number) {
   const query = useTags();
-  const item: Tag | undefined = query.data?.find((tag) => tag.id === id);
-  return { query, item, missing: query.isSuccess && !query.isFetching && !item };
+  return { query, item: query.data?.find((tag) => tag.id === id) };
 }
 
 /* Context and tag lists feed pickers, filters and the commitment form, and a
    rename changes what commitments and projects show, so every write
    refreshes the whole "meta" family here and in other tabs. The header's
    context switcher is seeded from the bootstrap blob and is not part of
-   this (see report). */
+   this. */
 export function useCreateContext() {
   const invalidate = useInvalidate();
   return useMutation({

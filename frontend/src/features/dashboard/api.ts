@@ -13,13 +13,12 @@ export type MemoryDay = components["schemas"]["OnThisDayResponse"]["days"][numbe
 export type TimelineRange = "today" | "d3" | "wk";
 export type DashboardCommitment = components["schemas"]["DashboardCommitment"];
 
-export const RANGE_DAYS: Record<TimelineRange, number> = { today: 1, d3: 3, wk: 7 };
+const RANGE_DAYS: Record<TimelineRange, number> = { today: 1, d3: 3, wk: 7 };
 
 export const dashboardQuery = (contextIdsParam: string | undefined) =>
   queryOptions({
     queryKey: keys.dashboard(contextIdsParam),
-    queryFn: () =>
-      unwrap(api.GET("/api/v2/dashboard/", { params: { query: contextIdsParam ? { context: contextIdsParam } : {} } })),
+    queryFn: () => unwrap(api.GET("/api/v2/dashboard/", { params: { query: { context: contextIdsParam } } })),
   });
 
 export function useDashboard() {
@@ -37,7 +36,8 @@ export function useOnThisDay() {
 }
 
 /* Day range ending today, in the browser's calendar. */
-export function rangeDates(range: TimelineRange, today = new Date()): { start: string; end: string } {
+function rangeDates(range: TimelineRange) {
+  const today = new Date();
   const start = new Date(today);
   start.setDate(start.getDate() - (RANGE_DAYS[range] - 1));
   return { start: localDateKey(start), end: localDateKey(today) };
@@ -46,19 +46,13 @@ export function rangeDates(range: TimelineRange, today = new Date()): { start: s
 /* The timeline's shape only changes when sessions do; the live block and the
    now-marker are walked forward locally. A 5-minute backstop catches edits
    made elsewhere (CLI, another device). */
-export function useTimeline(range: TimelineRange, initial?: Timeline) {
+export function useTimeline(range: TimelineRange, initial: Timeline) {
   const { contextIdsParam } = useActiveContext();
   const { start, end } = rangeDates(range);
   return useQuery({
     queryKey: keys.reports("timeline", { range, start, end, context: contextIdsParam ?? "all" }),
-    queryFn: () =>
-      unwrap(
-        api.GET("/api/v2/reports/timeline/", {
-          params: { query: { start, end, ...(contextIdsParam ? { context: contextIdsParam } : {}) } },
-        }),
-      ),
+    queryFn: () => unwrap(api.GET("/api/v2/reports/timeline/", { params: { query: { start, end, context: contextIdsParam } } })),
     initialData: range === "today" ? initial : undefined,
-    initialDataUpdatedAt: range === "today" && initial ? Date.now() : undefined,
     placeholderData: keepPreviousData,
     refetchInterval: 5 * 60_000,
   });

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   faCheckCircle,
   faExclamationCircle,
@@ -9,11 +9,12 @@ import {
 import { Icon } from "@/components/Icon";
 import { bootstrap } from "@/bootstrap";
 
-export type ToastKind = "success" | "info" | "warning" | "error";
+type ToastKind = "success" | "info" | "warning" | "error";
 export type Celebration = "completion" | "progress";
 
-export interface ToastInput {
-  kind?: ToastKind;
+interface Toast {
+  id: number;
+  kind: ToastKind;
   message: string;
   /** Leaves fall for a commitment met (completion) or a step forward (progress). */
   celebration?: Celebration;
@@ -22,16 +23,12 @@ export interface ToastInput {
   duration?: number;
 }
 
-interface Toast extends ToastInput {
-  id: number;
-}
+type Show = (message: string, extra?: Omit<Toast, "id" | "kind" | "message">) => void;
 
 interface ToastApi {
-  push: (toast: ToastInput) => number;
-  dismiss: (id: number) => void;
-  success: (message: string, extra?: Omit<ToastInput, "message" | "kind">) => number;
-  error: (message: string, extra?: Omit<ToastInput, "message" | "kind">) => number;
-  info: (message: string, extra?: Omit<ToastInput, "message" | "kind">) => number;
+  success: Show;
+  error: Show;
+  info: Show;
 }
 
 const ToastContext = createContext<ToastApi | null>(null);
@@ -51,30 +48,21 @@ const ICONS = {
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>(() =>
-    (bootstrap().messages ?? []).map((flash, index) => ({ id: index + 1, kind: flash.kind, message: flash.text })),
+    bootstrap().messages.map((flash, index) => ({ id: index + 1, kind: flash.kind, message: flash.text })),
   );
   const nextId = useRef(toasts.length + 1);
 
-  const dismiss = useCallback((id: number) => {
-    setToasts((current) => current.filter((toast) => toast.id !== id));
-  }, []);
+  const dismiss = (id: number) => setToasts((current) => current.filter((toast) => toast.id !== id));
 
-  const push = useCallback((input: ToastInput) => {
-    const id = nextId.current++;
-    setToasts((current) => [...current.slice(-3), { ...input, id }]);
-    return id;
+  const api = useMemo<ToastApi>(() => {
+    const show =
+      (kind: ToastKind): Show =>
+      (message, extra) => {
+        const id = nextId.current++;
+        setToasts((current) => [...current.slice(-3), { ...extra, id, kind, message }]);
+      };
+    return { success: show("success"), error: show("error"), info: show("info") };
   }, []);
-
-  const api = useMemo<ToastApi>(
-    () => ({
-      push,
-      dismiss,
-      success: (message, extra) => push({ ...extra, message, kind: "success" }),
-      error: (message, extra) => push({ ...extra, message, kind: "error" }),
-      info: (message, extra) => push({ ...extra, message, kind: "info" }),
-    }),
-    [push, dismiss],
-  );
 
   return (
     <ToastContext.Provider value={api}>
@@ -89,7 +77,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 function ToastView({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
-  const kind = toast.kind ?? "success";
+  const { kind } = toast;
   const ref = useRef<HTMLDivElement>(null);
   const duration = toast.duration ?? (kind === "error" ? 8000 : toast.action ? 7000 : 4000);
 
@@ -132,11 +120,9 @@ function ToastView({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
   );
 }
 
-/* The leaf fall from focus_desk.js, driven by the same .celebration-* CSS. */
+/* The leaf fall, driven by the .celebration-* CSS. */
 function playCelebration(kind: Celebration, anchor: HTMLElement) {
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-  const src = bootstrap().static.leaf;
-  if (!src) return;
   const layer = document.createElement("div");
   layer.className = "celebration-layer";
   layer.setAttribute("aria-hidden", "true");
@@ -144,7 +130,7 @@ function playCelebration(kind: Celebration, anchor: HTMLElement) {
   const makeLeaf = (single: boolean, index: number) => {
     const leaf = document.createElement("img");
     leaf.className = "celebration-leaf" + (single ? " celebration-leaf--single" : "");
-    leaf.src = src;
+    leaf.src = bootstrap().static.leaf;
     leaf.alt = "";
     if (!single) {
       leaf.style.setProperty("--leaf-left", `${8 + Math.random() * 84}%`);

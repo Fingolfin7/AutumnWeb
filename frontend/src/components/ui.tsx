@@ -1,9 +1,8 @@
 import { useId, useState, type InputHTMLAttributes } from "react";
 
 /** Native checkbox semantics and keyboard behavior, with a switch-shaped track. */
-export function Toggle({ label, id, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label: string }) {
-  const generated = useId();
-  return <label className="toggle" htmlFor={id ?? generated}><input {...props} id={id ?? generated} type="checkbox" role="switch" /><span>{label}</span></label>;
+export function Toggle({ label, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label: string }) {
+  return <label className="toggle"><input {...props} type="checkbox" role="switch" /><span>{label}</span></label>;
 }
 
 /** A native radio group: Tab enters, arrow keys select. Values must be unique. */

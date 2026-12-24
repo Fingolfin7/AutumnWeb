@@ -1,12 +1,12 @@
 import type { AttachmentView } from "./attachments";
 import type { Source, Usage } from "./types";
 
-/* One question being answered. The event names and payloads are exactly the
-   ones the old stream_insights view emitted (insights_stream.js):
+/* One question being answered, from the events llm_insights/services/streaming.py
+   sends:
 
-     chat   {chat_id, chat_url, stream_url}        the chat exists now
+     chat   {chat_id}                              the chat exists now
      delta  {content}                              a fragment of the answer
-     done   {content, html, sources, usage, model, chat_title, error?}
+     done   {chat_id, content, html, sources, usage, model, error?}
      error  {message}                              the stream itself broke
 
    `done` with an `error` field is a failed answer the server did save. */

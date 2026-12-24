@@ -5,12 +5,12 @@ import { ApiError, errorMessage } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { fetchAllProjects, useQueuedOps, withPendingProjects, withPendingSubprojects } from "@/api/meta";
 import { useInvalidate } from "@/api/sync";
-import type { Commitment, Context, Project, ProjectDetail, ProjectStatus, Subproject, Tag } from "@/api/types";
+import type { Context, Project, ProjectDetail, Subproject, Tag } from "@/api/types";
 import { enqueue, isNetworkFailure, newTempId, queuedOps, resolveRefs } from "@/lib/offlineQueue";
 import { useActiveContext } from "@/app/context";
 import { conflictCurrent } from "./forms";
 import type { PlanPatch } from "./plan";
-import { onlyIncluded, relatedOnly, serverQuery, type ProjectFilters } from "./logic";
+import { onlyIncluded, relatedOnly, serverQuery, type ProjectFilters, type ProjectValues } from "./logic";
 
 /* ------------------------------------------------------------------ lists */
 
@@ -63,13 +63,6 @@ export function useProjectLists(filters: ProjectFilters) {
   return { ...query, data };
 }
 
-export function useCommitments() {
-  return useQuery({
-    queryKey: keys.commitments(),
-    queryFn: async (): Promise<Commitment[]> => (await unwrap(api.GET("/api/v2/commitments/"))).commitments,
-  });
-}
-
 /* ---------------------------------------------------------------- details */
 
 /* `enabled: false` is how a delete page stops its own record being refetched
@@ -82,22 +75,19 @@ export function useProject(id: number, enabled = true) {
   });
 }
 
-const subprojectKey = (id: number) => ["projects", "subproject", id] as const;
-
-export function useSubproject(id: number, enabled = true) {
-  return useQuery({
-    queryKey: subprojectKey(id),
-    enabled,
+const subprojectQuery = (id: number) =>
+  queryOptions({
+    queryKey: ["projects", "subproject", id] as const,
     queryFn: (): Promise<Subproject> => unwrap(api.GET("/api/v2/subprojects/{subproject_id}", { params: { path: { subproject_id: id } } })),
   });
-}
 
-/* The API does not return a subproject's creation date, so the page shows the
-   day of its first session instead: one request for the oldest session. */
-export function useFirstSessionDate(subprojectId: number, sessionCount: number | undefined) {
+export const useSubproject = (id: number, enabled = true) => useQuery({ ...subprojectQuery(id), enabled });
+
+/* The day of a subproject's first session: one request for the oldest one. */
+export function useFirstSessionDate(subprojectId: number, sessionCount: number) {
   return useQuery({
-    queryKey: ["sessions", "subproject-first", subprojectId, sessionCount ?? 0] as const,
-    enabled: !!sessionCount,
+    queryKey: ["sessions", "subproject-first", subprojectId, sessionCount] as const,
+    enabled: sessionCount > 0,
     queryFn: async (): Promise<string | null> => {
       const data = await unwrap(
         api.GET("/api/v2/sessions/", {
@@ -107,7 +97,7 @@ export function useFirstSessionDate(subprojectId: number, sessionCount: number |
               active: false,
               ordering: "newest",
               limit: 1,
-              offset: Math.max(0, (sessionCount ?? 1) - 1),
+              offset: sessionCount - 1,
             },
           },
         }),
@@ -119,32 +109,13 @@ export function useFirstSessionDate(subprojectId: number, sessionCount: number |
 
 /** Names for subproject ids a commitment's rules mention. */
 export function useSubprojectNames(ids: number[]) {
-  const results = useQueries({
-    queries: ids.map((id) => ({
-      queryKey: ["projects", "subproject", id] as const,
-      queryFn: (): Promise<Subproject> => unwrap(api.GET("/api/v2/subprojects/{subproject_id}", { params: { path: { subproject_id: id } } })),
-      staleTime: 5 * 60_000,
-    })),
-  });
-  return new Map(results.flatMap((result) => (result.data ? [[result.data.id, result.data.name] as [number, string]] : [])));
+  const results = useQueries({ queries: ids.map((id) => ({ ...subprojectQuery(id), staleTime: 5 * 60_000 })) });
+  return new Map(results.flatMap((result) => (result.data ? [[result.data.id, result.data.name]] : [])));
 }
 
 /* -------------------------------------------------------------- mutations */
 
-function useMutationEffects() {
-  return { invalidate: useInvalidate() };
-}
-
-export interface ProjectInput {
-  name: string;
-  description: string;
-  status?: ProjectStatus;
-  context_id: number | null;
-  tag_ids: number[];
-  due_date?: string | null;
-  estimate_minutes?: number | null;
-  metric?: PlanPatch["metric"];
-}
+export type ProjectInput = ProjectValues & PlanPatch;
 
 /* With no connection, a create is kept on the device (lib/offlineQueue) and
    the hook resolves to "queued"; the new record shows at once, marked
@@ -154,28 +125,27 @@ const nameTaken = (what: string) => new ApiError(409, "conflict", `${what} name 
 const offline = (error: unknown) => error instanceof ApiError && isNetworkFailure(error.status);
 
 export function useCreateProject() {
-  const { invalidate } = useMutationEffects();
+  const invalidate = useInvalidate();
   const client = useQueryClient();
   return useMutation({
     networkMode: "always",
     mutationFn: async (input: ProjectInput): Promise<Project | "queued"> => {
-      const body = { ...input, status: input.status ?? "active" };
       try {
-        return await unwrap(api.POST("/api/v2/projects/", { body }));
+        return await unwrap(api.POST("/api/v2/projects/", { body: input }));
       } catch (error) {
         if (!offline(error)) throw error;
         const known = withPendingProjects(client.getQueryData<Project[]>(keys.projects({ all: true })) ?? [], queuedOps());
-        if (known.some((project) => project.name === body.name)) throw nameTaken("Project");
+        if (known.some((project) => project.name === input.name)) throw nameTaken("Project");
         const contexts = client.getQueryData<Context[]>(keys.contexts()) ?? [];
         const tags = client.getQueryData<Tag[]>(keys.tags()) ?? [];
-        const context = contexts.find((c) => c.id === body.context_id);
+        const context = contexts.find((c) => c.id === input.context_id);
         enqueue({
           kind: "project",
           tempId: newTempId(),
-          body: { ...body, description: body.description ?? "" },
+          body: input,
           display: {
             context: context ? { id: context.id, name: context.name } : null,
-            tags: tags.filter((tag) => body.tag_ids.includes(tag.id)).map((tag) => ({ id: tag.id, name: tag.name })),
+            tags: tags.filter((tag) => input.tag_ids.includes(tag.id)).map((tag) => ({ id: tag.id, name: tag.name })),
           },
         });
         return "queued";
@@ -191,7 +161,7 @@ export function useCreateProject() {
    server answers 409 version_conflict, with the current record in
    error.details, when the project changed meanwhile (see conflictCurrent). */
 export function useUpdateProject(id: number) {
-  const { invalidate } = useMutationEffects();
+  const invalidate = useInvalidate();
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ patch, version }: { patch: Partial<ProjectInput>; version?: number }) =>
@@ -215,7 +185,7 @@ export function useUpdateProject(id: number) {
 }
 
 export function useDeleteProject() {
-  const { invalidate } = useMutationEffects();
+  const invalidate = useInvalidate();
   return useMutation({
     mutationFn: ({ id, version }: { id: number; version?: number }) =>
       unwrap(
@@ -240,7 +210,7 @@ export interface MergeProjectsInput {
 }
 
 export function useMergeProjects() {
-  const { invalidate } = useMutationEffects();
+  const invalidate = useInvalidate();
   return useMutation({
     mutationFn: (input: MergeProjectsInput) => unwrap(api.POST("/api/v2/projects/merge/", { body: input })),
     onSuccess: () => invalidate("projects", "commitments"),
@@ -249,10 +219,9 @@ export function useMergeProjects() {
 
 /** What merging the two would do, and what blocks it or needs a choice. */
 export function useMergePreview(firstId: number | undefined, secondId: number | undefined) {
-  const ready = !!firstId && !!secondId && firstId !== secondId && firstId > 0 && secondId > 0;
   return useQuery({
     queryKey: [...keys.projects(), "merge-preview", firstId, secondId] as const,
-    enabled: ready,
+    enabled: !!firstId && !!secondId && firstId !== secondId,
     queryFn: () =>
       unwrap(api.GET("/api/v2/projects/merge/preview/", { params: { query: { source_ids: `${firstId},${secondId}` } } })),
   });
@@ -260,7 +229,7 @@ export function useMergePreview(firstId: number | undefined, secondId: number | 
 
 /** `project` may be one created offline that hasn't synced yet. */
 export function useCreateSubproject(project: Pick<Project, "id" | "name">) {
-  const { invalidate } = useMutationEffects();
+  const invalidate = useInvalidate();
   const client = useQueryClient();
   return useMutation({
     networkMode: "always",
@@ -288,7 +257,7 @@ export function useCreateSubproject(project: Pick<Project, "id" | "name">) {
 
 /* Same If-Match contract as projects. */
 export function useUpdateSubproject(id: number) {
-  const { invalidate } = useMutationEffects();
+  const invalidate = useInvalidate();
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ patch, version }: { patch: { name?: string; description?: string; completed_at?: string | null }; version?: number }) =>
@@ -299,7 +268,7 @@ export function useUpdateSubproject(id: number) {
         }),
       ),
     onSuccess: (saved) => {
-      client.setQueryData<Subproject>(subprojectKey(id), (old) => (old ? { ...old, ...saved } : old));
+      client.setQueryData(subprojectQuery(id).queryKey, (old) => (old ? { ...old, ...saved } : old));
       invalidate("projects", "commitments");
     },
     onError: (error) => {
@@ -309,7 +278,7 @@ export function useUpdateSubproject(id: number) {
 }
 
 export function useDeleteSubproject() {
-  const { invalidate } = useMutationEffects();
+  const invalidate = useInvalidate();
   return useMutation({
     mutationFn: ({ id, version }: { id: number; version?: number }) =>
       unwrap(
@@ -325,7 +294,7 @@ export function useDeleteSubproject() {
 }
 
 export function useMergeSubprojects() {
-  const { invalidate } = useMutationEffects();
+  const invalidate = useInvalidate();
   return useMutation({
     mutationFn: (input: { project_id: number; source_ids: number[]; new_name: string }) =>
       unwrap(api.POST("/api/v2/subprojects/merge/", { body: input })),
@@ -340,14 +309,11 @@ export function failure(action: string, error: unknown): string {
 
 /* --------------------------------------------------------------- readings */
 
-const readingsKey = (projectId: number) => [...keys.project(projectId), "readings"] as const;
-
 /* A project's metric readings, newest first. Under the project's key, so a
    project invalidation (its metric_summary changes too) refreshes both. */
-export function useReadings(projectId: number, enabled = true) {
+export function useReadings(projectId: number) {
   return useQuery({
-    queryKey: readingsKey(projectId),
-    enabled: enabled && projectId > 0,
+    queryKey: [...keys.project(projectId), "readings"] as const,
     queryFn: async () =>
       (
         await unwrap(
@@ -358,16 +324,16 @@ export function useReadings(projectId: number, enabled = true) {
 }
 
 export function useLogReading(projectId: number) {
-  const { invalidate } = useMutationEffects();
+  const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: (body: { value: number; note?: string; recorded_at?: string }) =>
+    mutationFn: (body: { value: number }) =>
       unwrap(api.POST("/api/v2/projects/{project_id}/readings/", { params: { path: { project_id: projectId } }, body })),
     onSuccess: () => invalidate("projects"),
   });
 }
 
 export function useDeleteReading(projectId: number) {
-  const { invalidate } = useMutationEffects();
+  const invalidate = useInvalidate();
   return useMutation({
     mutationFn: (readingId: number) =>
       unwrap(
@@ -379,18 +345,15 @@ export function useDeleteReading(projectId: number) {
   });
 }
 
-/* ------------------------------------------------------ commitment record */
-
 /* The last closed periods of a commitment, for "met in 6 of the last 8". */
-export function useRecentPeriods(commitmentId: number, enabled = true, limit = 8) {
+export function useRecentPeriods(commitmentId: number) {
   return useQuery({
-    queryKey: [...keys.commitments(), "periods", commitmentId, limit] as const,
-    enabled: enabled && commitmentId > 0,
+    queryKey: [...keys.commitments(), "periods", commitmentId] as const,
     queryFn: async () =>
       (
         await unwrap(
           api.GET("/api/v2/commitments/{commitment_id}/periods/", {
-            params: { path: { commitment_id: commitmentId }, query: { limit } },
+            params: { path: { commitment_id: commitmentId }, query: { limit: 8 } },
           }),
         )
       ).periods,

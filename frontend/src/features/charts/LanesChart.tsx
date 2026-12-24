@@ -44,7 +44,7 @@ export function Lanes({ model }: { model: LanesModel }) {
               </span>
               <span className="lanes-track">
                 {lane.cells.map((cell) => {
-                  const text = cellTitle(model, lane, cell, fmtHours(cell.hours));
+                  const text = cellTitle(model, lane, cell);
                   return (
                     <span
                       key={cell.index}

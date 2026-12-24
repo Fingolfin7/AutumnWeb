@@ -1,6 +1,4 @@
-/* Duration and time formatting. These mirror core/templatetags/time_formats.py
-   so server-rendered pages and the app read the same; durations from the API
-   are minutes (float). */
+/* Duration and time formatting. Durations from the API are minutes (float). */
 
 interface Parts {
   days: number;
@@ -9,12 +7,10 @@ interface Parts {
   seconds: number;
 }
 
-/* Python's timedelta(minutes=x) keeps microseconds and the filters then read
-   whole seconds. Rounding to the millisecond first stops 59.99999 float dust
-   from showing a second short. */
+/* Rounding to the millisecond first stops 59.99999 float dust from showing a
+   second short. */
 export function splitMinutes(totalMinutes: number): Parts {
-  const totalSeconds = Math.max(0, Math.floor(Math.round(totalMinutes * 60 * 1000) / 1000));
-  return splitSeconds(totalSeconds);
+  return splitSeconds(Math.round(totalMinutes * 60 * 1000) / 1000);
 }
 
 export function splitSeconds(totalSeconds: number): Parts {
@@ -30,7 +26,7 @@ export function splitSeconds(totalSeconds: number): Parts {
 const pad = (n: number) => String(n).padStart(2, "0");
 const plural = (n: number, word: string) => (n === 1 ? word : word + "s");
 
-/** "01d 02h 30m", "02h 05m" or "45m 30s" (the `duration_formatter` filter). */
+/** "01d 02h 30m", "02h 05m" or "45m 30s". */
 export function formatDuration(minutes: number | null | undefined): string {
   const { days, hours, minutes: m, seconds } = splitMinutes(minutes ?? 0);
   if (days > 0) return `${pad(days)}d ${pad(hours)}h ${pad(m)}m`;
@@ -38,18 +34,18 @@ export function formatDuration(minutes: number | null | undefined): string {
   return `${pad(m)}m ${pad(seconds)}s`;
 }
 
-/** "3 hours 10 minutes": at most two non-zero units (`min_formatter_two`). */
+/** "3 hours 10 minutes": at most two non-zero units. */
 export function formatDurationWords(minutes: number | null | undefined): string {
   const { days, hours, minutes: m, seconds } = splitMinutes(minutes ?? 0);
   const parts: string[] = [];
-  if (days > 0) parts.push(`${days} ${plural(days, "day")}`);
-  if (hours > 0) parts.push(`${hours} ${plural(hours, "hour")}`);
-  if (m > 0) parts.push(`${m} ${plural(m, "minute")}`);
-  if (seconds > 0) parts.push(`${seconds} ${plural(seconds, "second")}`);
+  if (days > 0) parts.push(pluralize(days, "day"));
+  if (hours > 0) parts.push(pluralize(hours, "hour"));
+  if (m > 0) parts.push(pluralize(m, "minute"));
+  if (seconds > 0) parts.push(pluralize(seconds, "second"));
   return parts.length ? parts.slice(0, 2).join(" ") : "0 seconds";
 }
 
-/** The two-unit hero split used by the focus cards (`hero_duration`). */
+/** The two-unit hero split used by the focus cards. */
 export function heroParts(totalSeconds: number): { value: number; unit: string }[] {
   const { days, hours, minutes, seconds } = splitSeconds(totalSeconds);
   const pairs: [number, string][] =
@@ -85,7 +81,7 @@ export function formatTime(value: string | Date | null | undefined, withSeconds 
   });
 }
 
-/** "Saturday 12 Jun 2021" (`day_date_formatter`). */
+/** "Saturday 12 Jun 2021". */
 export function formatDayDate(value: string | Date | null | undefined): string {
   const date = value instanceof Date ? value : parseDateish(value);
   if (!date) return "";
@@ -94,7 +90,7 @@ export function formatDayDate(value: string | Date | null | undefined): string {
   return `${weekday} ${pad(date.getDate())} ${month} ${date.getFullYear()}`;
 }
 
-/** "12 June 2021" (`date_formatter`). */
+/** "12 June 2021". */
 export function formatDate(value: string | Date | null | undefined): string {
   const date = value instanceof Date ? value : parseDateish(value);
   if (!date) return "";
@@ -103,11 +99,11 @@ export function formatDate(value: string | Date | null | undefined): string {
 }
 
 /** "13 Aug" this year, "13 Aug 2025" otherwise. */
-export function formatShortDate(value: string | Date | null | undefined, now = new Date()): string {
+export function formatShortDate(value: string | Date | null | undefined): string {
   const date = value instanceof Date ? value : parseDateish(value);
   if (!date) return "";
   const base = `${date.getDate()} ${date.toLocaleDateString("en-GB", { month: "short" })}`;
-  return date.getFullYear() === now.getFullYear() ? base : `${base} ${date.getFullYear()}`;
+  return date.getFullYear() === new Date().getFullYear() ? base : `${base} ${date.getFullYear()}`;
 }
 
 /* The session journal reads at a glance: "3h 15m", "40m", "<1m". */
@@ -120,10 +116,10 @@ export function formatJournalDuration(minutes: number | null | undefined): strin
 }
 
 /** "Fri 6 Nov", with the year when it isn't this one. */
-export function formatJournalDate(value: string | Date | null | undefined, now = new Date()): string {
+export function formatJournalDate(value: string | Date | null | undefined): string {
   const date = value instanceof Date ? value : parseDateish(value);
   if (!date) return "";
-  const year = date.getFullYear() !== now.getFullYear();
+  const year = date.getFullYear() !== new Date().getFullYear();
   return date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) }).replaceAll(",", "").replace("Sept", "Sep");
 }
 
@@ -205,8 +201,7 @@ export function utcOffsetLabel(value: string | Date): string {
 
 /** "first, UTC+02:00" / "second, UTC+01:00" for one occurrence of a repeated time. */
 export function occurrenceLabel(index: number, instant: string): string {
-  const ordinal = ["first", "second", "third"][index] ?? `#${index + 1}`;
-  return `${ordinal}, ${utcOffsetLabel(instant)}`;
+  return `${index ? "second" : "first"}, ${utcOffsetLabel(instant)}`;
 }
 
 /** Field error for a wall time that clocks skipped, or null if it exists. */
@@ -237,6 +232,6 @@ export function elapsedSeconds(start: string | null | undefined, now = Date.now(
   return Math.max(0, Math.floor((now - date.getTime()) / 1000));
 }
 
-export function pluralize(count: number, word: string, pluralWord = word + "s"): string {
-  return `${count} ${count === 1 ? word : pluralWord}`;
+export function pluralize(count: number, word: string): string {
+  return `${count} ${plural(count, word)}`;
 }

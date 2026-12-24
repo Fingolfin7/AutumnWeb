@@ -2,10 +2,10 @@ import { useState, type FormEvent } from "react";
 import { faPlus, faTimes } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { useToast } from "@/app/toasts";
-import { formatJournalDuration, formatShortDate } from "@/lib/format";
+import { formatJournalDuration, formatShortDate, pluralize } from "@/lib/format";
 import type { ProjectDetail } from "@/api/types";
 import { failure, useDeleteReading, useLogReading, useReadings } from "./api";
-import { budgetUsed, deadline, formatValue, metricProgress, targetGap, withUnit, type MetricKind } from "./plan";
+import { deadline, formatValue, metricProgress, parseNumber, targetGap, withUnit, type MetricKind } from "./plan";
 
 type Reading = NonNullable<ReturnType<typeof useReadings>["data"]>[number];
 
@@ -45,7 +45,7 @@ function DeadlineTile({ due, finished }: { due: string; finished: boolean }) {
 }
 
 function BudgetTile({ used, estimate }: { used: number; estimate: number }) {
-  const share = budgetUsed(used, estimate);
+  const share = used / estimate;
   const over = used - estimate;
   return (
     <div className="plan-tile">
@@ -74,18 +74,19 @@ function MetricTile({ project }: { project: ProjectDetail }) {
   const [value, setValue] = useState("");
   const [showAll, setShowAll] = useState(false);
 
-  const kind = metric.kind as MetricKind;
+  const kind = metric.kind;
   const current = summary?.current ?? null;
-  const ordered = [...(readings.data ?? [])].reverse(); // oldest first
-  const firstValue = ordered[0]?.value ?? null;
+  const newestFirst = readings.data ?? [];
+  const oldestFirst = [...newestFirst].reverse();
+  const firstValue = oldestFirst[0]?.value ?? null;
   const start = kind === "latest" ? (metric.start_value ?? firstValue) : 0;
   const progress = metricProgress(kind, current, start, metric.target_value);
   const hours = project.total_minutes / 60;
 
   const onLog = (event: FormEvent) => {
     event.preventDefault();
-    const parsed = Number(value.trim().replace(",", "."));
-    if (!value.trim() || !Number.isFinite(parsed)) {
+    const parsed = parseNumber(value);
+    if (parsed === null || Number.isNaN(parsed)) {
       toast.error("Enter a number to log.");
       return;
     }
@@ -103,7 +104,7 @@ function MetricTile({ project }: { project: ProjectDetail }) {
 
   let detail: string | null = null;
   if (current !== null && metric.target_value !== null) {
-    detail = targetGap(kind, current, start, metric.target_value, metric.unit).label;
+    detail = targetGap(kind, current, start, metric.target_value, metric.unit);
   } else if (metric.target_value !== null) {
     detail = `target ${withUnit(metric.target_value, metric.unit)}`;
   }
@@ -116,7 +117,7 @@ function MetricTile({ project }: { project: ProjectDetail }) {
     }
   }
 
-  const listed = showAll ? readings.data ?? [] : (readings.data ?? []).slice(0, 5);
+  const listed = showAll ? newestFirst : newestFirst.slice(0, 5);
 
   return (
     <div className="plan-tile plan-tile--metric">
@@ -152,14 +153,12 @@ function MetricTile({ project }: { project: ProjectDetail }) {
         </div>
       ) : null}
 
-      {ordered.length >= 2 ? <Sparkline readings={ordered} kind={kind} target={metric.target_value} /> : null}
+      {oldestFirst.length >= 2 ? <Sparkline readings={oldestFirst} kind={kind} target={metric.target_value} /> : null}
       {rate ? <p className="plan-sub">{rate}</p> : null}
 
-      {readings.data?.length ? (
+      {newestFirst.length ? (
         <details className="plan-readings">
-          <summary>
-            {readings.data.length} reading{readings.data.length === 1 ? "" : "s"}
-          </summary>
+          <summary>{pluralize(newestFirst.length, "reading")}</summary>
           <ul>
             {listed.map((reading) => (
               <li key={reading.id}>
@@ -179,7 +178,7 @@ function MetricTile({ project }: { project: ProjectDetail }) {
               </li>
             ))}
           </ul>
-          {!showAll && (readings.data?.length ?? 0) > listed.length ? (
+          {newestFirst.length > listed.length ? (
             <button type="button" className="quiet-link" onClick={() => setShowAll(true)}>
               Show all
             </button>

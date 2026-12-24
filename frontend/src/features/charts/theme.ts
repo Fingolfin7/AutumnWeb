@@ -25,7 +25,7 @@ const read = new Map<Token, string>();
 export function token(name: Token): string {
   let value = read.get(name);
   if (value === undefined) {
-    value = (typeof document !== "undefined" && getComputedStyle(document.documentElement).getPropertyValue(name).trim()) || FALLBACK[name];
+    value = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || FALLBACK[name];
     read.set(name, value);
   }
   return value;
@@ -38,7 +38,7 @@ export function token(name: Token): string {
 const SERIES: Token[] = ["--brand", "--time", "--project", "--note", "--sub", "--duration", "--magenta"];
 const EXTRA = ["#a87854", "#66837f", "#8c7656", "#6f8465", "#596d80"];
 
-export function seriesColor(index: number): string {
+export function paletteColor(index: number): string {
   const all = SERIES.length + EXTRA.length;
   const i = index % all;
   return i < SERIES.length ? token(SERIES[i]!) : EXTRA[i - SERIES.length]!;

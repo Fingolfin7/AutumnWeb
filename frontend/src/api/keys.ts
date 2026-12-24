@@ -15,7 +15,7 @@ export const keys = {
   commitments: () => ["commitments"] as const,
   dashboard: (context?: string) => ["dashboard", context ?? "all"] as const,
   onThisDay: (day: string) => ["on-this-day", day] as const,
-  reports: (kind: string, params?: object) => ["reports", kind, params ?? {}] as const,
+  reports: (kind: string, params: object) => ["reports", kind, params] as const,
   preferences: () => ["me", "preferences"] as const,
   recommendations: (kind: string) => ["recommendations", kind] as const,
 };

@@ -1,26 +1,20 @@
+import type { Project, ProjectStatus } from "@/api/types";
 import { splitMinutes } from "@/lib/format";
 
-/* Edit-page sidebar numbers (views/contexts_tags.py _sidebar_project_stats),
-   worked out from the project list instead of a server-side aggregate. */
-export interface StatsProject {
-  status: string;
-  total_minutes: number;
-  session_count: number;
-}
-
+/* The numbers in the edit pages' sidebar. */
 export interface ProjectSummary {
   total: number;
-  statusCounts: Record<"active" | "paused" | "complete" | "archived", number>;
+  statusCounts: Record<ProjectStatus, number>;
   totalMinutes: number;
   averageMinutes: number;
 }
 
-export function summarizeProjects(projects: StatsProject[]): ProjectSummary {
+export function summarizeProjects(projects: Pick<Project, "status" | "total_minutes" | "session_count">[]): ProjectSummary {
   const statusCounts = { active: 0, paused: 0, complete: 0, archived: 0 };
   let totalMinutes = 0;
   let sessions = 0;
   for (const project of projects) {
-    if (project.status in statusCounts) statusCounts[project.status as keyof typeof statusCounts] += 1;
+    statusCounts[project.status] += 1;
     totalMinutes += project.total_minutes;
     sessions += project.session_count;
   }
@@ -32,7 +26,7 @@ export function summarizeProjects(projects: StatsProject[]): ProjectSummary {
   };
 }
 
-/** "(2 active, 1 paused)", or "" when every count is zero (`project_status_counts_formatter`). */
+/** "(2 active, 1 paused)", or "" when every count is zero. */
 export function formatStatusCounts(counts: ProjectSummary["statusCounts"]): string {
   const parts = (["active", "paused", "complete", "archived"] as const)
     .filter((key) => counts[key] > 0)
@@ -40,7 +34,7 @@ export function formatStatusCounts(counts: ProjectSummary["statusCounts"]): stri
   return parts.length ? `(${parts.join(", ")})` : "";
 }
 
-/** Every non-zero unit: "1 hour 2 minutes 33 seconds" (`min_formatter`). */
+/** Every non-zero unit: "1 hour 2 minutes 33 seconds". */
 export function formatMinutesFull(minutes: number): string {
   const { days, hours, minutes: m, seconds } = splitMinutes(minutes);
   const unit = (n: number, word: string) => (n > 0 ? [`${n} ${word}${n === 1 ? "" : "s"}`] : []);
@@ -48,9 +42,7 @@ export function formatMinutesFull(minutes: number): string {
   return parts.length ? parts.join(" ") : "0 seconds";
 }
 
-export const NAME_MAX = 100;
-
-/** The context/tag name rules, checked before the request goes out. */
+/** The context/tag name rules, checked before the request goes out (the inputs cap the length). */
 export function validateName(
   raw: string,
   kind: "context" | "tag",
@@ -59,7 +51,6 @@ export function validateName(
 ): string | null {
   const name = raw.trim();
   if (!name) return "This field is required.";
-  if (name.length > NAME_MAX) return `Ensure this value has at most ${NAME_MAX} characters (it has ${name.length}).`;
   const clash = others.some((other) => other.id !== selfId && other.name.toLowerCase() === name.toLowerCase());
   return clash ? `You already have a ${kind} with this name.` : null;
 }

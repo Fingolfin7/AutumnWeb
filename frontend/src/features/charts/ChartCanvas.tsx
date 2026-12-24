@@ -5,15 +5,15 @@ import { Lanes } from "./LanesChart";
 import { RingsChart } from "./RingsChart";
 import type { Built } from "./build";
 
-/* Owns one canvas and the one Chart.js instance (or word cloud) drawn on it.
-   The effect's cleanup destroys the chart, so a type change, new data or an
-   unmount never leaves an instance behind or draws twice on a canvas. */
 export function ChartCanvas({ built, label }: { built: Built; label?: string }) {
   if (built.type === "lanes") return <Lanes model={built.model} />;
   if (built.type === "rings") return <RingsChart model={built.model} label={label} />;
   return <CanvasChart built={built} label={label} />;
 }
 
+/* Owns one canvas and the one Chart.js instance (or word cloud) drawn on it.
+   The effect's cleanup destroys the chart, so a type change, new data or an
+   unmount never leaves an instance behind or draws twice on a canvas. */
 function CanvasChart({ built, label }: { built: Exclude<Built, { type: "lanes" | "rings" }>; label?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
 
@@ -52,5 +52,5 @@ function CanvasChart({ built, label }: { built: Exclude<Built, { type: "lanes" |
   }, [built]);
 
   const name = built.type === "wordcloud" ? "Word cloud of session notes" : "Chart of tracked time";
-  return <canvas id={label ? undefined : "chart"} ref={canvas} role="img" aria-label={label ? `${name}, ${label}` : name} />;
+  return <canvas ref={canvas} role="img" aria-label={label ? `${name}, ${label}` : name} />;
 }

@@ -1,14 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { faCheckCircle } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { urls } from "@/app/links";
 import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { useContexts } from "@/api/meta";
+import { DeskHead } from "@/features/contexts-tags/ui";
 import { failure, useCreateProject } from "./api";
 import { splitErrors } from "./forms";
 import type { ProjectValues } from "./logic";
-import { FormErrors, PageHead, ProjectFields } from "./Parts";
+import { FormErrors, ProjectFields } from "./Parts";
 import { PlanFields } from "./PlanFields";
 import { emptyPlan, planErrors, planPatch, type PlanValues } from "./plan";
 
@@ -19,17 +20,14 @@ export default function CreateProjectPage() {
   const toast = useToast();
   const contexts = useContexts();
   const create = useCreateProject();
-  const [values, setValues] = useState<ProjectValues>({ name: "", description: "", status: "active", context_id: null, tag_ids: [] });
+  const [draft, setDraft] = useState<ProjectValues>({ name: "", description: "", status: "active", context_id: null, tag_ids: [] });
   const [touchedContext, setTouchedContext] = useState(false);
   const [plan, setPlan] = useState<PlanValues>(emptyPlan);
   const [planProblems, setPlanProblems] = useState<Record<string, string>>({});
 
-  /* New projects default to the user's "General" context, as the old form did. */
-  useEffect(() => {
-    if (touchedContext) return;
-    const general = contexts.data?.find((context) => context.name === "General");
-    if (general) setValues((current) => (current.context_id === general.id ? current : { ...current, context_id: general.id }));
-  }, [contexts.data, touchedContext]);
+  /* New projects default to the user's "General" context. */
+  const general = contexts.data?.find((context) => context.name === "General");
+  const values = touchedContext || !general ? draft : { ...draft, context_id: general.id };
 
   const errors = splitErrors(create.error, FIELDS, "name");
 
@@ -56,7 +54,7 @@ export default function CreateProjectPage() {
 
   return (
     <>
-      <PageHead title="New project" />
+      <DeskHead title="New project" />
       <form className="fields" onSubmit={onSubmit}>
         <FormErrors errors={errors} />
         <section className="slab slab-pad">
@@ -64,7 +62,7 @@ export default function CreateProjectPage() {
             values={values}
             onChange={(next) => {
               if (next.context_id !== values.context_id) setTouchedContext(true);
-              setValues(next);
+              setDraft(next);
             }}
             errors={errors}
           />

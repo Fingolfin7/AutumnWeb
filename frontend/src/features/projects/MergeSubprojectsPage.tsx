@@ -6,10 +6,11 @@ import { AppLink, urls } from "@/app/links";
 import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { useSubprojects } from "@/api/meta";
+import { DeskHead } from "@/features/contexts-tags/ui";
 import { formatDurationWords, pluralize } from "@/lib/format";
 import { failure, useMergeSubprojects, useProject } from "./api";
 import { splitErrors } from "./forms";
-import { FieldError, FormErrors, LoadState, PageHead } from "./Parts";
+import { FieldError, FormErrors, LoadState } from "./Parts";
 
 const FIELDS = ["source_ids", "new_name"];
 
@@ -55,19 +56,15 @@ function MergeSubprojectsForm({ projectId, projectName }: { projectId: number; p
     );
   };
 
-  const options = (
-    <>
-      {list.map((sub) => (
-        <option key={sub.id} value={sub.id}>
-          {sub.name}
-        </option>
-      ))}
-    </>
-  );
+  const options = list.map((sub) => (
+    <option key={sub.id} value={sub.id}>
+      {sub.name}
+    </option>
+  ));
 
   return (
     <>
-      <PageHead
+      <DeskHead
         eyebrow={
           <AppLink className="text-red" href={urls.updateProject(projectId)}>
             {projectName}

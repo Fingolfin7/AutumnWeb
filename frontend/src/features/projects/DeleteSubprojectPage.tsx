@@ -7,17 +7,15 @@ import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { formatDate, formatDurationWords } from "@/lib/format";
 import type { ProjectDetail, Subproject } from "@/api/types";
+import { DeskHead } from "@/features/contexts-tags/ui";
 import { failure, useDeleteSubproject, useProject, useSubproject } from "./api";
 import { conflictCurrent, splitErrors } from "./forms";
-import { ConflictBanner, FormErrors, LoadState, PageHead } from "./Parts";
+import { ConflictBanner, FormErrors, LoadState } from "./Parts";
 
-/* "Are you sure?" page kept at its old URL; a 409 from a commitment that
-   targets the subproject shows the server's message. */
+/* The server refuses (409) while a commitment targets the subproject; its message is shown as is. */
 export default function DeleteSubprojectPage() {
   const subprojectId = Number(useParams().subprojectId);
   const [deleting, setDeleting] = useState(false);
-  /* `deleting` stops the records being refetched (and answering 404) between
-     the delete and the navigation away. */
   const subproject = useSubproject(subprojectId, !deleting);
   const project = useProject(subproject.data?.project_id ?? 0, !deleting);
   const query = subproject.isError || !subproject.data ? subproject : project;
@@ -69,7 +67,7 @@ function ConfirmDelete({
 
   return (
     <>
-      <PageHead
+      <DeskHead
         eyebrow={
           <AppLink className="text-red" href={urls.updateProject(parent.id)}>
             {parent.name}

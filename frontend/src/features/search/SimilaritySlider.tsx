@@ -27,11 +27,10 @@ type Props = {
   title?: string;
 };
 
-/* The Related slider (core/partials/similarity_slider.html). The native
-   range keeps pointer, touch and keyboard handling; the track, fill and
-   markers are drawn underneath by the Night Ledger CSS. While dragging, the
-   readout shows how many related matches the position would keep, from
-   ``counts``, so no request is made until it settles. */
+/* The native range keeps pointer, touch and keyboard handling; the track,
+   fill and markers are drawn underneath by the Night Ledger CSS. While
+   dragging, the readout shows how many related matches the position would
+   keep, from ``counts``, so no request is made until it settles. */
 export function SimilaritySlider({
   value,
   defaultValue,
@@ -162,7 +161,7 @@ export function SimilaritySlider({
       </p>
       {hasCounts && count === 0 ? (
         <p className="similarity-hint">
-          {looser !== null && best != null ? (
+          {looser !== null ? (
             <>
               <span>
                 Nothing related at <b>{fixed2(draft)}</b>. The closest match is <b>{fixed2(looser)}</b>.
@@ -185,7 +184,7 @@ export function SimilaritySlider({
   return (
     <div className={classes} style={style}>
       {collapsible ? (
-        <details className="similarity-disclosure" open={open || undefined}>
+        <details className="similarity-disclosure" open={open}>
           <summary className="similarity-head">{head}</summary>
           {body}
         </details>

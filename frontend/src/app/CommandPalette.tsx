@@ -132,7 +132,6 @@ export function CommandPalette() {
       });
     }
     return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, query, projects.data, timers.data]);
 
   useEffect(() => {

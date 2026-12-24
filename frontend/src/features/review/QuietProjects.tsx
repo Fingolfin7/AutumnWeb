@@ -7,9 +7,9 @@ import type { Project, ProjectStatus } from "@/api/types";
 import { AppLink, urls } from "@/app/links";
 import { useToast } from "@/app/toasts";
 import { conflictCurrent } from "@/features/projects/forms";
-import { useCommitments } from "@/features/projects/api";
+import { useCommitments } from "@/features/commitments/api";
 import { QUIET_AFTER_DAYS, committedProjectIds, daysIdle, isQuiet } from "@/features/projects/logic";
-import { formatJournalDuration, formatShortDate } from "@/lib/format";
+import { formatJournalDuration, formatShortDate, pluralize } from "@/lib/format";
 
 type Action = { status: Exclude<ProjectStatus, "active">; label: string; done: string };
 const ACTIONS: Action[] = [
@@ -18,13 +18,11 @@ const ACTIONS: Action[] = [
   { status: "archived", label: "Archive", done: "Archived" },
 ];
 
-const plural = (count: number) => (count === 1 ? "" : "s");
-
 /** Quiet projects, most idle first. */
-export function quietProjects(projects: Project[], committed: Set<number>, today = new Date()): Project[] {
+function quietProjects(projects: Project[], committed: Set<number>): Project[] {
   return projects
-    .filter((project) => isQuiet(project, committed, today))
-    .sort((a, b) => daysIdle(b, today) - daysIdle(a, today) || a.name.localeCompare(b.name));
+    .filter((project) => isQuiet(project, committed))
+    .sort((a, b) => daysIdle(b) - daysIdle(a) || a.name.localeCompare(b.name));
 }
 
 async function setStatus(project: Project, status: ProjectStatus) {
@@ -72,11 +70,9 @@ export function QuietProjects() {
     });
 
   const apply = async (action: Action) => {
-    const targets = selected;
-    if (!targets.length || busy) return;
     setBusy(true);
     const failed: { name: string; reason: string }[] = [];
-    for (const project of targets) {
+    for (const project of selected) {
       try {
         await setStatus(project, action.status);
       } catch (error) {
@@ -86,12 +82,12 @@ export function QuietProjects() {
     setBusy(false);
     setPicked(new Set());
     invalidate("projects", "commitments");
-    const done = targets.length - failed.length;
+    const done = selected.length - failed.length;
     if (!failed.length) {
-      toast.success(`${action.done} ${done} project${plural(done)}.`);
+      toast.success(`${action.done} ${pluralize(done, "project")}.`);
     } else {
       const names = failed.map((item) => item.name).join(", ");
-      const message = `${action.done} ${done} of ${targets.length}; ${failed.length} failed: ${names}`;
+      const message = `${action.done} ${done} of ${selected.length}; ${failed.length} failed: ${names}`;
       toast.error(done || failed.length > 1 ? message : `${message} (${failed[0]?.reason})`);
     }
   };
@@ -101,7 +97,7 @@ export function QuietProjects() {
       <div className="slab-pad nx-quiet-head">
         <h2 className="nx-title" id="quiet-title">Quiet projects</h2>
         <p className="nx-quiet-lede">
-          {rows.length} active project{plural(rows.length)} {rows.length === 1 ? "hasn't" : "haven't"} had a session in {QUIET_AFTER_DAYS}+ days.
+          {pluralize(rows.length, "active project")} {rows.length === 1 ? "hasn't" : "haven't"} had a session in {QUIET_AFTER_DAYS}+ days.
           Close out what's finished; pause what's waiting.
         </p>
       </div>
@@ -142,7 +138,7 @@ export function QuietProjects() {
                 aria-label={`Select ${project.name}`}
               />
               <div className="nx-quiet-main">
-                <AppLink className="nx-review-project text-red" href={urls.updateProject(project.id)} onClick={(event) => event.stopPropagation()}>
+                <AppLink className="nx-review-project text-red" href={urls.updateProject(project.id)}>
                   {project.name}
                 </AppLink>
                 <small className="nx-quiet-meta">

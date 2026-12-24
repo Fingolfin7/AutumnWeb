@@ -16,7 +16,8 @@ import type { Timer } from "@/api/types";
 import { elapsedSeconds, formatDurationWords, toDateTimeLocal } from "@/lib/format";
 import { updateQueuedStart } from "@/lib/offlineQueue";
 import { clearNoteDraft, holdNoteDraft, mergeNote, readNoteDraft, writeNoteDraft } from "@/lib/noteDrafts";
-import { ReadingField, readingValue } from "@/features/projects/ReadingField";
+import { parseNumber } from "@/features/projects/plan";
+import { ReadingField } from "@/features/projects/ReadingField";
 import { useStopTimer, useTimers } from "./api";
 
 /* Stop a timer (stop_timer.html): adjust start/end, write the note (a draft
@@ -97,7 +98,7 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
     if (!startIso) nextErrors.start = [startTime.error ?? "Enter a valid date and time."];
     if (!endIso) nextErrors.end = [endTime.error ?? "Enter a valid date and time."];
     if (startIso && endIso && new Date(endIso) < new Date(startIso)) nextErrors.end = ["End time cannot be earlier than start time."];
-    const readingNumber = readingValue(reading);
+    const readingNumber = parseNumber(reading);
     if (Number.isNaN(readingNumber)) nextErrors.reading = ["Enter a number, or leave it blank."];
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) return;

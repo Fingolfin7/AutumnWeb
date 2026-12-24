@@ -2,7 +2,6 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { keys } from "@/api/keys";
-import type { SimilarityScale } from "./similarity";
 
 export type RelatedSummary = components["schemas"]["RelatedSummary"];
 
@@ -18,11 +17,7 @@ export function useRelatedSummary(resource: "sessions" | "projects", query: Reco
     placeholderData: keepPreviousData,
     queryFn: (): Promise<RelatedSummary> =>
       resource === "sessions"
-        ? unwrap(api.GET("/api/v2/sessions/related-summary/", { params: { query: query as never } }))
-        : unwrap(api.GET("/api/v2/projects/related-summary/", { params: { query: query as never } })),
+        ? unwrap(api.GET("/api/v2/sessions/related-summary/", { params: { query } }))
+        : unwrap(api.GET("/api/v2/projects/related-summary/", { params: { query } })),
   });
-}
-
-export function summaryScale(summary: RelatedSummary): SimilarityScale {
-  return { floor: summary.floor, ceiling: summary.ceiling, step: summary.step, marks: summary.marks };
 }

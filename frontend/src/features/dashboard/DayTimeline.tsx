@@ -2,33 +2,17 @@ import { useId, type CSSProperties } from "react";
 import { faPlus } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { AppLink, urls } from "@/app/links";
-import { formatDuration, formatTime, parseInstant } from "@/lib/format";
+import { formatDuration, formatTime } from "@/lib/format";
 import { useNow } from "@/features/timers/api";
 import { useQueuedOps } from "@/api/meta";
 import { pendingSessions } from "@/features/sessions/api";
 import type { Timeline, TimelineRange } from "./api";
 
-/* start/end are the gap's exact instants. A timeline saved on this device
-   before the server sent them has neither: that gap is still drawn, but
-   offers no action, since its edges could only be guessed from percentages. */
-type Gap = Timeline["gaps"][number] & { start?: string | null; end?: string | null };
-
-interface GapAction {
-  href: string;
-  range: string;
-  duration: string;
-}
-
-export function gapAction(gap: Gap): GapAction | null {
-  const start = parseInstant(gap.start);
-  const end = parseInstant(gap.end);
-  if (!gap.start || !gap.end || !start || !end || end.getTime() <= start.getTime()) return null;
-  return {
-    href: urls.logSession({ start: gap.start, end: gap.end, next: urls.home() }),
-    range: `${formatTime(start, false)}–${formatTime(end, false)}`,
-    duration: gap.label,
-  };
-}
+const gapAction = (gap: Timeline["gaps"][number]) => ({
+  href: urls.logSession({ start: gap.start, end: gap.end, next: urls.home() }),
+  range: `${formatTime(gap.start, false)}–${formatTime(gap.end, false)}`,
+  duration: gap.label,
+});
 
 const RANGES: { key: TimelineRange; label: string }[] = [
   { key: "today", label: "Today" },
@@ -45,9 +29,9 @@ function compactMinutes(minutes: number) {
   return hours ? `${hours}h ${pad(whole % 60)}m` : `${whole % 60}m`;
 }
 
-/* The day timeline (partials/day_timeline.html). The server draws the
-   geometry; between fetches the live blocks and the now-marker are walked
-   forward here every 30 s, mapping the same absolute window onto 0-100%. */
+/* The day timeline. The server draws the geometry; between fetches the live
+   blocks and the now-marker are walked forward here every 30 s, mapping the
+   same absolute window onto 0-100%. */
 export function DayTimeline({
   timeline,
   range,
@@ -60,18 +44,16 @@ export function DayTimeline({
   const now = useNow(30_000);
   const windowStart = Date.parse(timeline.window_start);
   const windowEnd = Date.parse(timeline.window_end);
-  const valid = !Number.isNaN(windowStart) && !Number.isNaN(windowEnd) && windowEnd > windowStart;
   const pct = (stamp: number) => Math.max(0, Math.min(100, ((stamp - windowStart) / (windowEnd - windowStart)) * 100));
-  const nowInWindow = valid && now >= windowStart && now <= windowEnd;
+  const nowInWindow = now >= windowStart && now <= windowEnd;
   const gapsTitle = useId();
   const queued = pendingSessions(useQueuedOps());
   const gaps = timeline.gaps.map((gap) => {
-    const action = gapAction(gap);
-    const waiting = !!action && queued.some((session) =>
+    const waiting = queued.some((session) =>
       Date.parse(session.start) < Date.parse(gap.end) &&
       Date.parse(session.end ?? "") > Date.parse(gap.start),
     );
-    return { gap, action: waiting ? null : action };
+    return { gap, action: waiting ? null : gapAction(gap) };
   });
   const actions = gaps.flatMap(({ action }) => (action ? [action] : []));
 
@@ -133,15 +115,12 @@ export function DayTimeline({
                     let end = block.end_pct;
                     let width = block.width_pct;
                     let durationLabel = block.duration_label;
-                    if (block.is_live && valid) {
-                      const started = parseInstant(block.start)?.getTime();
-                      if (started !== undefined) {
-                        const from = Math.max(started, windowStart);
-                        start = pct(from);
-                        end = pct(now);
-                        width = Math.max(0, end - start);
-                        durationLabel = compactMinutes((now - from) / 60000);
-                      }
+                    if (block.is_live) {
+                      const from = Math.max(Date.parse(block.start), windowStart);
+                      start = pct(from);
+                      end = pct(now);
+                      width = Math.max(0, end - start);
+                      durationLabel = compactMinutes((now - from) / 60000);
                     }
                     const label = `${lane.project.name}${block.label ? `, ${block.label}` : ""}, ${durationLabel}${block.is_live ? ", running" : ""}`;
                     return (
@@ -193,7 +172,7 @@ export function DayTimeline({
               {gaps.map(({ gap, action }) => (
                 <div
                   className="fd-tl-gap"
-                  key={`${gap.start ?? gap.start_pct}`}
+                  key={gap.start}
                   style={{ "--start": `${gap.start_pct}%`, "--w": `${gap.width_pct}%` } as Vars}
                 >
                   {/* A pointer shortcut only: this layer is hidden from

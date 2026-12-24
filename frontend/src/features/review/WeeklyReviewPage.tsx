@@ -13,14 +13,13 @@ import { SessionNote } from "@/components/SessionNote";
 import { ErrorState, Skeleton } from "@/components/states";
 import { addDays, formatDateKey, formatInstant, todayKey } from "@/features/notifications/dates";
 import { fetchAllSessionPages, mergeSessionPages, type SessionRow } from "@/features/sessions/api";
-import { formatJournalDuration } from "@/lib/format";
+import { formatJournalDuration, pluralize } from "@/lib/format";
 import { sessionsByProject, weeklyReviewMarkdown } from "@/lib/journalMarkdown";
 import { QuietProjects } from "./QuietProjects";
 import { describeMetricWeek, type WeekMetric } from "./metrics";
 import { canGoNext, defaultStart, nextStart, selectedStart, sessionsLink, shiftWeek, weekParamFor } from "./weeks";
 import "./review.css";
 
-const plural = (count: number) => (count === 1 ? "" : "s");
 type Week = components["schemas"]["WeeklyReview"];
 type WeekProject = Week["per_project"][number];
 
@@ -29,9 +28,9 @@ const weekHref = (start: string, latest: string) => {
   return param ? `${urls.weeklyReview()}?week=${param}` : urls.weeklyReview();
 };
 
-/* Weekly review (templates/core/weekly_review.html): seven days at a time,
-   by default the seven ending yesterday. The window's first day is kept in
-   the URL so a week can be bookmarked and Back steps through the weeks. */
+/* Weekly review: seven days at a time, by default the seven ending yesterday.
+   The window's first day is kept in the URL so a week can be bookmarked and
+   Back steps through the weeks. */
 export default function WeeklyReviewPage() {
   const [params] = useSearchParams();
   const timezone = bootstrap().profile.timezone;
@@ -100,9 +99,7 @@ export default function WeeklyReviewPage() {
             <h2 className="nx-review-number" id="review-summary-title">
               {data.duration_label}
             </h2>
-            <p className="nx-review-sub">
-              across {data.project_count} project{plural(data.project_count)}
-            </p>
+            <p className="nx-review-sub">across {pluralize(data.project_count, "project")}</p>
             <div className="stat-strip nx-review-stats">
               <div className="stat">
                 <span className="stat-label">Sessions</span>
@@ -135,7 +132,7 @@ export default function WeeklyReviewPage() {
                           {item.target_name}
                         </AppLink>
                         <small className="muted">
-                          {item.met_period_count} of {item.period_count} period{plural(item.period_count)} met
+                          {item.met_period_count} of {pluralize(item.period_count, "period")} met
                         </small>
                       </div>
                       {item.met ? (
@@ -247,7 +244,6 @@ function WeekProjects({ week, stale }: { week: Week; stale: boolean }) {
             filename={`autumn-week-${week.week_start}.md`}
             load={async () => weeklyReviewMarkdown(week, await queryClient.fetchQuery(options))}
             disabled={stale}
-            showDownload
           />
         ) : null}
       </div>
@@ -312,7 +308,7 @@ function ProjectNotes({ project, timeZone, sessions, error, retry, request }: {
       <div className="nx-review-row">
         <div>
           <AppLink className="nx-review-project text-red" href={urls.updateProject(project.project_id)}>{project.project_name}</AppLink>
-          <small className="muted">{project.session_count} session{plural(project.session_count)}</small>
+          <small className="muted">{pluralize(project.session_count, "session")}</small>
         </div>
         <div className="nx-review-actions">
           <strong className="mono text-green">{formatJournalDuration(project.total_minutes)}</strong>

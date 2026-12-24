@@ -5,7 +5,7 @@ const fresh = () => startRunState({ id: 1, chatId: null, prompt: "What did I do?
 describe("applyStreamEvent", () => {
   it("follows the event sequence of a normal answer", () => {
     let run = fresh();
-    run = applyStreamEvent(run, "chat", { chat_id: "c1", chat_url: "/insights/c1/", stream_url: "/insights/c1/stream/" });
+    run = applyStreamEvent(run, "chat", { chat_id: "c1" });
     expect(run.chatId).toBe("c1");
     run = applyStreamEvent(run, "delta", { content: "You " });
     run = applyStreamEvent(run, "delta", { content: "wrote." });
@@ -17,7 +17,6 @@ describe("applyStreamEvent", () => {
       sources: [{ link: "https://example.com", title: "Doc" }],
       usage: { prompt: 10, response: 5 },
       model: "gpt-a-2",
-      chat_title: "Writing",
     });
     expect(run).toMatchObject({ status: "done", html: "<p>You wrote.</p>", model: "gpt-a-2", usage: { prompt: 10, response: 5 } });
     expect(run.sources).toHaveLength(1);

@@ -7,9 +7,8 @@ const day = (date: string, notes: string[]) =>
 
 test("opens on the day with the most to read, the latest on a tie", () => {
   const days = [day("2025-12-22", ["short"]), day("2024-12-22", ["", "a much longer entry"]), day("2023-12-22", ["short"])];
-  expect(openingDay(days)?.date).toBe("2024-12-22");
-  expect(openingDay([days[0]!, days[2]!])?.date).toBe("2025-12-22");
-  expect(openingDay([])).toBeUndefined();
+  expect(openingDay(days).date).toBe("2024-12-22");
+  expect(openingDay([days[0]!, days[2]!]).date).toBe("2025-12-22");
 });
 
 test("shows the session with the most written first", () => {

@@ -1,8 +1,8 @@
 import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 
-/* Web Push for this browser (formerly window.AutumnPush in pwa.js). The
-   server holds the subscriptions; the VAPID private key never leaves it. */
+/* Web Push for this browser. The server holds the subscriptions; the VAPID
+   private key never leaves it. */
 
 export type PushStatus = components["schemas"]["PushStatus"];
 
@@ -16,7 +16,7 @@ export function pushStatus(): Promise<PushStatus> {
 
 export function decodeBase64Url(value: string): Uint8Array<ArrayBuffer> {
   const invalid = "Autumn's Web Push public key is invalid. Check PUSH_VAPID_PUBLIC_KEY.";
-  if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value) || value.length > 128) throw new Error(invalid);
+  if (!/^[A-Za-z0-9_-]+$/.test(value) || value.length > 128) throw new Error(invalid);
   const padding = "=".repeat((4 - (value.length % 4)) % 4);
   let binary: string;
   try {
@@ -84,17 +84,12 @@ export async function disablePush(): Promise<void> {
   const registration = await navigator.serviceWorker.ready;
   const subscription = await registration.pushManager.getSubscription();
   if (!subscription) return;
-  await removeSubscription(subscription.endpoint);
+  await unwrap(api.DELETE("/api/v2/push/subscriptions/", { body: { endpoint: subscription.endpoint } }));
   await subscription.unsubscribe();
 }
 
-/* DELETE names the device in its body. */
-function removeSubscription(endpoint: string) {
-  return unwrap(api.DELETE("/api/v2/push/subscriptions/", { body: { endpoint } }));
-}
-
 /** Queues a test notification; the dispatcher delivers it, so nothing is sent from the request. */
-export function sendTestPush(): Promise<{ queued?: boolean; sent?: number }> {
+export function sendTestPush() {
   return unwrap(api.POST("/api/v2/push/test/"));
 }
 

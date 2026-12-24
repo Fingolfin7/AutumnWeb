@@ -49,8 +49,8 @@ export function useLocalTime(value: string, original?: string | null): LocalTime
   return { value, candidates, index, setIndex: (next) => setPick({ value, index: next }), instant, error };
 }
 
-/** Choice between the two occurrences, or the field error. Renders nothing
- *  for an ordinary time, so the normal case looks the same as before. */
+/** Choice between the two occurrences, or the field error; nothing for an
+ *  ordinary time. */
 export function LocalTimeNotice({ field, label }: { field: LocalTimeField; label: string }) {
   const hintId = useId();
   if (field.error) {

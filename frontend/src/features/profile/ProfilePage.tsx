@@ -213,7 +213,6 @@ function ProfileEditor({
       if (newAccount) {
         qc.setQueryData(meKeys.account(), newAccount);
         bootstrap().user.username = newAccount.username;
-        bootstrap().user.email = newAccount.email;
         setAccountD(current => {
           const next = accountDraft(newAccount!);
           return Object.fromEntries(Object.entries(current).map(([key, value]) => [key, value === accountD[key as keyof AccountDraft] ? next[key as keyof AccountDraft] : value])) as unknown as AccountDraft;

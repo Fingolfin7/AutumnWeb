@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/api/client";
-import { ApiError, toApiError } from "@/api/errors";
+import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { bootstrap, type Bootstrap } from "@/bootstrap";
-import type { ChartQuery, RelatedState } from "./filters";
+import type { RelatedState } from "./filters";
+import type { ChartQuery } from "./payloads";
 
-export interface ChartResult {
+interface ChartResult {
   data: unknown;
   /** X-Autumn-Related of this very response, kept with the payload so a
       cached chart brings back its own state. */
@@ -16,18 +16,13 @@ export function parseRelatedHeader(value: string | null): RelatedState {
   return value === "included" || value === "unavailable" ? value : null;
 }
 
-/* GET /api/v2/reports/charts/. The schema's chart_type enum lacks the legacy
-   kinds (pie, bar, context, status, bubble, treemap, radar) the server still
-   answers, and types the context as a number, so the query is cast. */
+/* The schema types the context as a number, without "all", so the query is
+   cast. */
 export async function fetchChart(query: ChartQuery): Promise<ChartResult> {
-  let result;
-  try {
-    result = await api.GET("/api/v2/reports/charts/", { params: { query: query as never } });
-  } catch (cause) {
-    throw new ApiError(0, "network", "Can't reach Autumn. Check your connection.", cause);
-  }
-  if (!result.response.ok) throw toApiError(result.response.status, result.error);
-  return { data: result.data, related: parseRelatedHeader(result.response.headers.get("X-Autumn-Related")) };
+  const request = api.GET("/api/v2/reports/charts/", { params: { query: query as never } });
+  const data = await unwrap(request);
+  const { response } = await request;
+  return { data, related: parseRelatedHeader(response.headers.get("X-Autumn-Related")) };
 }
 
 /* Reports are cheap to recompute but not free: a payload per query stays

@@ -17,51 +17,30 @@ import {
   type AllocationWrite,
 } from "@/lib/allocation";
 
-/* The "time split" editor (allocation_editor.js): divides a session across
-   the subprojects it was spent on, in whole percents, with sliders, number
-   boxes and per-row locks. The maths lives in lib/allocation.ts.
-
-   Props
-     items        The currently selected subprojects, {id, name, bp?}. `bp` is
-                  the stored allocation in basis points (0 or missing when
-                  there is none). The editor renders nothing for fewer than 2
-                  items: one subproject always gets the whole session, so
-                  callers send `subproject_ids` instead.
-     onChange     Called on mount and after every edit with the API-ready
-                  allocations ({subproject_id, allocation_bp}, id order, each
-                  >= 100bp, total <= 10000bp), or null while fewer than 2
-                  items are selected. Safe to put straight into state.
-     collapsible  Wear the stop-timer look: a "Time split" header with a
-                  one-line summary and mini bar that expands the editor.
-                  Default false (always open, as on the edit-session page).
-     defaultOpen  Initial state of a collapsible editor. Default false.
-
-   Behaviour: the first set of items starts from their stored `bp`; whenever
-   the set of selected ids changes the split resets to even, as the old page
-   did on every checkbox change. "Distribute evenly" resets the values and
-   releases every lock. A total under 100% is legitimate: the remainder is
-   time that belongs to the project but to no subproject. */
+/* The "time split" editor: divides a session across the subprojects it was
+   spent on, in whole percents. The maths lives in lib/allocation.ts.
+   `onChange` gets the API-ready allocations on mount and after every edit, or
+   null for fewer than 2 items: one subproject always gets the whole session,
+   so the editor renders nothing and callers send `subproject_ids` instead.
+   The first set of items starts from their stored `bp`; whenever the set of
+   selected ids changes the split resets to even. */
 export function AllocationEditor({
   items,
   onChange,
   collapsible = false,
-  defaultOpen = false,
 }: {
   items: AllocationItem[];
   onChange: (allocations: AllocationWrite[] | null) => void;
   collapsible?: boolean;
-  defaultOpen?: boolean;
 }) {
   const idKey = items
     .map((item) => item.id)
     .sort((a, b) => a - b)
     .join(",");
   const [state, setState] = useState(() => ({ idKey, rows: makeRows(items, false) }));
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(false);
 
-  /* The selection changed: start over evenly. Adjusting state while rendering
-     is React's sanctioned way to derive state from props without an effect
-     round-trip (no flash of stale rows). */
+  /* Set while rendering, not in an effect, so stale rows never flash. */
   let rows = state.rows;
   if (state.idKey !== idKey) {
     rows = makeRows(items, true);
@@ -168,9 +147,8 @@ function AllocationRowView({
   onValue: (value: number) => void;
   onLock: () => void;
 }) {
-  /* The number box keeps what is being typed until Enter/blur (the old page
-     applied it on `change`), so "5" on the way to "50" doesn't rebalance the
-     other rows twice. */
+  /* The number box keeps what is being typed until Enter/blur, so "5" on the
+     way to "50" doesn't rebalance the other rows twice. */
   const [draft, setDraft] = useState<string | null>(null);
 
   const commit = () => {

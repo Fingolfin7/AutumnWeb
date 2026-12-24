@@ -44,24 +44,22 @@ export async function unwrap<T>(
   return data as T;
 }
 
-/* For endpoints that are not (yet) in the OpenAPI schema. */
+/* Outside the typed client, which has no FormData bodies (file uploads). */
 export async function requestJson<T>(
   method: string,
   url: string,
   body?: unknown,
-  init: RequestInit = {},
+  { signal }: { signal?: AbortSignal } = {},
 ): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set("X-Requested-With", "XMLHttpRequest");
-  headers.set("Accept", "application/json");
+  const headers = new Headers({ "X-Requested-With": "XMLHttpRequest", Accept: "application/json" });
   if (body !== undefined && !(body instanceof FormData)) headers.set("Content-Type", "application/json");
   if (UNSAFE.has(method)) headers.set("X-CSRFToken", csrfToken());
   let response: Response;
   try {
     response = await fetch(url, {
-      ...init,
       method,
       headers,
+      signal,
       credentials: "same-origin",
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
     });
@@ -70,13 +68,11 @@ export async function requestJson<T>(
   }
   if (response.status === 401) redirectToLogin();
   const text = await response.text();
-  let parsed: unknown = undefined;
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = undefined;
-    }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    /* empty, or not JSON */
   }
   if (!response.ok) throw toApiError(response.status, parsed);
   return parsed as T;

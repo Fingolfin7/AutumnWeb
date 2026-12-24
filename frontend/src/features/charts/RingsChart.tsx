@@ -132,7 +132,7 @@ export function RingsChart({ model, label }: { model: RingsModel; label?: string
     const minute = minuteAt(dx, dy);
     const within = (r: Ring) => r.arcs.find((arc) => minute >= arc.from - 3 && minute <= arc.to + 3 && (!shown || arc.name === shown));
     /* Rings thinner than a finger: the nearest session within three pixels wins. */
-    for (let away = 0; away * pitch <= 3 || away === 0; away++) {
+    for (let away = 0; away * pitch <= 3; away++) {
       for (const at of [index - away, index + away]) {
         const near = model.rings[at];
         const arc = near && within(near);
@@ -146,7 +146,7 @@ export function RingsChart({ model, label }: { model: RingsModel; label?: string
   return (
     <div className="rings">
       <div className="rings-box" ref={box} onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={(event) => event.pointerType === "mouse" && setHover(null)}>
-        <canvas id={label ? undefined : "chart"} ref={canvas} style={{ width: size, height: size }} role="img" aria-label={`${label ?? "Tracked time"}: ${count} days as rings of a 24-hour clock`} />
+        <canvas ref={canvas} style={{ width: size, height: size }} role="img" aria-label={`${label ?? "Tracked time"}: ${count} days as rings of a 24-hour clock`} />
         {hover ? (
           <>
             <span className="rings-hover" style={{ inset: size / 2 - inner - pitch * (hover.index + 0.5) }} />

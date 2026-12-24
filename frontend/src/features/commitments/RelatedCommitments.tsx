@@ -65,7 +65,7 @@ export function RelatedCommitments({ kind, id }: { kind: EntityKind; id: number 
   );
 }
 
-function CommitmentTarget({ c, tagColor }: { c: Commitment; tagColor?: string | null }) {
+export function CommitmentTarget({ c, tagColor }: { c: Commitment; tagColor?: string | null }) {
   switch (c.aggregation_type) {
     case "project":
       return (

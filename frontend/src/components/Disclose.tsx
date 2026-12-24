@@ -19,7 +19,7 @@ export function Disclose({
 }: {
   id: string;
   icon: IconDefinition;
-  iconClass?: string;
+  iconClass: string;
   title: ReactNode;
   summary?: ReactNode;
   className?: string;
@@ -53,7 +53,7 @@ export function Disclose({
   return (
     <section className={`${slab ? "slab " : ""}disclose${open ? "" : " is-closed"}${className ? " " + className : ""}`}>
       <button className={`disclose-head${headClassName ? " " + headClassName : ""}`} type="button" aria-expanded={open} onClick={toggle}>
-        <Icon icon={icon} className={`disclose-icon${iconClass ? " " + iconClass : ""}`} />
+        <Icon icon={icon} className={`disclose-icon ${iconClass}`} />
         <span className="disclose-title">{title}</span>
         {summary !== undefined ? <span className="disclose-summary">{summary}</span> : null}
         <Icon icon={faChevronDown} className="disclose-chevron" />

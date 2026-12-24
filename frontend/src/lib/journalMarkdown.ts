@@ -1,6 +1,6 @@
 import { formatInstant } from "@/features/notifications/dates";
 import type { SessionRow } from "@/features/sessions/api";
-import { formatJournalDuration, formatTimeRange, localDateKey, parseInstant } from "./format";
+import { formatJournalDuration, formatTimeRange, localDateKey, parseInstant, pluralize } from "./format";
 import { groupByDay } from "./sessions";
 
 // The generated labels are literal text. The note itself is Markdown, and
@@ -10,7 +10,6 @@ const dated = (session: SessionRow) => {
   const instant = parseInstant(session.end ?? session.start);
   return instant ? localDateKey(instant) : "";
 };
-const count = (size: number) => `${size} session${size === 1 ? "" : "s"}`;
 
 function entry(session: SessionRow, context: string[]): string {
   const subprojects = session.subproject_allocations.map((subproject) => label(subproject.name)).join(", ");
@@ -22,7 +21,7 @@ function entry(session: SessionRow, context: string[]): string {
 }
 
 export function sessionListMarkdown(sessions: SessionRow[], { search = "", best = false }: { search?: string; best?: boolean } = {}): string {
-  const lines = ["# Sessions", `${count(sessions.length)}${search ? ` matching “${label(search)}”` : ""}`];
+  const lines = ["# Sessions", `${pluralize(sessions.length, "session")}${search ? ` matching “${label(search)}”` : ""}`];
   const row = (session: SessionRow, showDate: boolean) => entry(session, [
     label(session.project.name),
     showDate ? dated(session) : "",
@@ -61,7 +60,7 @@ export function sessionsByProject(sessions: SessionRow[]) {
 }
 
 export function weeklyReviewMarkdown(week: WeekSummary, sessions: SessionRow[]): string {
-  const lines = [`# Weekly review · ${week.week_start} to ${week.week_end}`, count(sessions.length)];
+  const lines = [`# Weekly review · ${week.week_start} to ${week.week_end}`, pluralize(sessions.length, "session")];
   const projects = sessionsByProject(sessions);
   const order = new Set([...week.per_project.map((project) => project.project_id), ...projects.keys()]);
   for (const project of order) {
@@ -71,7 +70,7 @@ export function weeklyReviewMarkdown(week: WeekSummary, sessions: SessionRow[]):
     const total = group.reduce((sum, session) => sum + (session.duration_minutes ?? 0), 0);
     lines.push(
       `## ${label(first.project.name)}`,
-      `${count(group.length)} · ${formatJournalDuration(total)}`,
+      `${pluralize(group.length, "session")} · ${formatJournalDuration(total)}`,
       ...group.map((session) => entry(session, [formatInstant(session.end, week.timezone)])),
     );
   }

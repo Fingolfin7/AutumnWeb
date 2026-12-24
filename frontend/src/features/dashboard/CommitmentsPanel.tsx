@@ -1,25 +1,17 @@
-import type { CSSProperties } from "react";
 import { faBullseye, faCheck, faFire, faHourglassHalf, faTimes } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { Disclose } from "@/components/Disclose";
 import { AppLink, urls } from "@/app/links";
 import { useTags } from "@/api/meta";
+import { aggregationLabel } from "@/features/commitments/scope";
+import { tagStyle } from "@/features/contexts-tags/ui";
+import { pluralize } from "@/lib/format";
 import type { DashboardCommitment } from "./api";
 
-const AGGREGATION_LABEL: Record<string, string> = {
-  project: "Project",
-  subproject: "Subproject",
-  context: "Context",
-  tag: "Tag",
-};
-
-/* Whole numbers read cleaner than the old "-180.0m"; keep one decimal only
-   when there is a real fraction. */
 const tidy = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1));
 const signed = (value: number) => (value >= 0 ? `+${tidy(value)}` : tidy(value));
 
-/* Active commitments with progress, bank and streak strip (the dashboard's
-   commitments slab). */
+/* Active commitments with progress, bank and streak strip. */
 export function CommitmentsPanel({ items }: { items: DashboardCommitment[] }) {
   return (
     <Disclose id="home-commitments" icon={faBullseye} iconClass="text-cyan" title="Commitments" summary={`${items.length} active`}>
@@ -64,11 +56,7 @@ function CommitmentTarget({ item }: { item: DashboardCommitment }) {
   }
   const color = tags.data?.find((tag) => tag.id === target.id)?.color;
   return (
-    <AppLink
-      className="commit-target tag-chip"
-      href={urls.updateTag(target.id)}
-      style={color ? ({ "--tag": color } as CSSProperties) : undefined}
-    >
+    <AppLink className="commit-target tag-chip" href={urls.updateTag(target.id)} style={tagStyle(color)}>
       {target.name}
     </AppLink>
   );
@@ -82,7 +70,7 @@ function CommitmentBand({ item }: { item: DashboardCommitment }) {
     <article className="band commit">
       <header className="commit-head">
         <CommitmentTarget item={item} />{" "}
-        <span className="commit-kind">({AGGREGATION_LABEL[commitment.aggregation_type] ?? commitment.aggregation_type})</span>{" "}
+        <span className="commit-kind">({aggregationLabel(commitment.aggregation_type)})</span>{" "}
         <span className="commit-period">{progress.period}</span>
       </header>
       <p className="commit-figures">
@@ -116,9 +104,7 @@ function CommitmentBand({ item }: { item: DashboardCommitment }) {
       ) : null}
       <div className="streak-row">
         <Icon icon={faFire} className={`streak-flame${streak.current_streak ? " is-hot" : ""}`} />
-        <span className="streak-count">
-          {streak.current_streak} period{streak.current_streak === 1 ? "" : "s"}
-        </span>
+        <span className="streak-count">{pluralize(streak.current_streak, "period")}</span>
         <div className="period-strip">
           {streak.periods.map((period) => {
             const state = period.is_current ? "current" : period.saved_by_bank ? "banked" : period.met ? "met" : "missed";

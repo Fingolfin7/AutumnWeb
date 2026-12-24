@@ -9,8 +9,8 @@ import { formatJournalDate, formatJournalDuration, formatShortDate, formatTime, 
 import { useStartTimer } from "@/features/timers/api";
 import { useToast } from "@/app/toasts";
 import { ApiError, errorMessage } from "@/api/errors";
-import { withUnit } from "@/features/projects/plan";
-import { ReadingField, readingValue } from "@/features/projects/ReadingField";
+import { parseNumber, withUnit } from "@/features/projects/plan";
+import { ReadingField } from "@/features/projects/ReadingField";
 import { useDeleteSession, useUpdateSession, type SessionRow } from "./api";
 
 /** A day of the journal: its heading shares the rows' duration column. */
@@ -209,7 +209,7 @@ function InlineNoteWriter({ session, onDone }: { session: SessionRow; onDone: ()
     const body: { note?: string; reading?: number | null } = {};
     if (value !== (session.note ?? "")) body.note = value;
     if (reading !== savedReading) {
-      const parsed = readingValue(reading);
+      const parsed = parseNumber(reading);
       if (Number.isNaN(parsed)) return setReadingError("Enter a number, or leave it blank.");
       body.reading = parsed;
     }

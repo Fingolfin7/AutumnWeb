@@ -27,7 +27,7 @@ export async function fetchAllProjects(query: Omit<ProjectListQuery, "limit" | "
   return all;
 }
 
-export const allProjectsQuery = () =>
+const allProjectsQuery = () =>
   queryOptions({ queryKey: keys.projects({ all: true }), queryFn: () => fetchAllProjects(), staleTime: META_STALE });
 
 /* Every project with its subprojects in one response, and each project's

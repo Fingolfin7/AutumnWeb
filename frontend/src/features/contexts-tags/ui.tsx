@@ -1,21 +1,22 @@
 import type { CSSProperties, ReactNode } from "react";
 
-/* The page heading every desk page wears (.desk-head > .page-title). */
-export function DeskHead({ title }: { title: ReactNode }) {
+/* The page heading, with an optional eyebrow link above the title. */
+export function DeskHead({ eyebrow, title, titleClass }: { eyebrow?: ReactNode; title: ReactNode; titleClass?: string }) {
   return (
     <div className="desk-head">
       <div>
-        <h1 className="page-title">{title}</h1>
+        {eyebrow ? <p className="page-eyebrow">{eyebrow}</p> : null}
+        <h1 className={`page-title${titleClass ? ` ${titleClass}` : ""}`}>{title}</h1>
       </div>
     </div>
   );
 }
 
 /* Field errors, in the markup Django renders so focus_desk.css styles them. */
-export function FieldErrors({ id, errors }: { id?: string; errors?: string[] }) {
+export function FieldErrors({ errors }: { errors?: string[] }) {
   if (!errors?.length) return null;
   return (
-    <ul className="errorlist" id={id}>
+    <ul className="errorlist">
       {errors.map((message) => (
         <li key={message}>{message}</li>
       ))}
@@ -23,7 +24,6 @@ export function FieldErrors({ id, errors }: { id?: string; errors?: string[] }) 
   );
 }
 
-/* Form-level errors (the old form.non_field_errors). */
 export function FormLevelErrors({ errors }: { errors: string[] }) {
   if (!errors.length) return null;
   return (

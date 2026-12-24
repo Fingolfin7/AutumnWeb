@@ -1,5 +1,5 @@
 import { DEFAULT_KIND, parseKind, serverKind } from "./build";
-import type { ChartKind } from "./payloads";
+import type { ChartKind, ChartQuery } from "./payloads";
 import { accountSimilarity, fixed2, parseSimilarity, similarityScale } from "@/features/search/similarity";
 
 /* URL <-> filter state for the Charts page. The URL is the source of truth so
@@ -82,23 +82,6 @@ export function writeFilters(state: ChartFilters): URLSearchParams {
   return params;
 }
 
-/* ---- API query ---------------------------------------------------------- */
-
-export interface ChartQuery {
-  chart_type: ChartKind;
-  aggregate?: boolean;
-  search?: string;
-  related?: boolean;
-  similarity?: number;
-  project_name?: string;
-  start_date?: string;
-  end_date?: string;
-  context: string;
-  tags?: number[];
-  include_projects?: number[];
-  exclude_projects?: number[];
-}
-
 /* `defaults` fills an empty date; `activeContextId` is the header's context
    (null = all), passed explicitly because the endpoint does not guess it. */
 export function buildChartQuery(
@@ -129,22 +112,18 @@ export function buildChartQuery(
   return query;
 }
 
-/* ---- related pill ------------------------------------------------------- */
-
 /* X-Autumn-Related on a charts response: "included", or "unavailable" when the
    server had to count keyword matches only (no OpenAI key, nothing embedded
    yet, or the provider failing). Missing when related was not requested. */
 export type RelatedState = "included" | "unavailable" | null;
 
-export const RELATED_UNAVAILABLE_TITLE = "Meaning-based matches couldn't be added right now, so only keyword matches are counted.";
+const RELATED_UNAVAILABLE_TITLE = "Meaning-based matches couldn't be added right now, so only keyword matches are counted.";
 
-export function relatedPill(state: RelatedState): { label: string; value: string; title?: string } {
+export function relatedPill(state: RelatedState): Pill {
   return state === "unavailable"
     ? { label: "Related", value: "unavailable", title: RELATED_UNAVAILABLE_TITLE }
     : { label: "Including", value: "related" };
 }
-
-/* ---- summary pills ------------------------------------------------------ */
 
 export interface Pill {
   label: string;

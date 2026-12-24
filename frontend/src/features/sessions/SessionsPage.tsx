@@ -177,7 +177,6 @@ export default function SessionsPage() {
             filename="autumn-sessions.md"
             load={loadMarkdown}
             disabled={aiOrder.isPending && best && depth !== "off"}
-            showDownload
           />
         ) : null}
         {all.length || waiting.length ? <JournalDensityControl /> : null}

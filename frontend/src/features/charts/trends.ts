@@ -1,11 +1,8 @@
-import { bucketedSeries, SERIES_TOOLTIP } from "./basic";
 import { addDays } from "date-fns";
-import { bucketTotals, fmtHours, HOURS_AXIS, parseDay, periodDays, timeAxis, withAlpha, type ChartOptions, type DailySeriesRow, type Range } from "./data";
+import { bucketedSeries, SERIES_TOOLTIP } from "./basic";
+import { bucketTotals, fmtHours, HOURS_AXIS, parseDay, periodDays, timeAxis, withAlpha, type ChartOptions, type Range } from "./data";
 import { token } from "./theme";
-import type { AnyConfig, TT, DailyTotalRow } from "./payloads";
-
-/* Stacked area (projects / subprojects) and the cumulative line
-   (core/static/core/js/charts/trends.js). */
+import type { AnyConfig, TT, DailySeriesRow, DailyTotalRow } from "./payloads";
 
 /* The previous period drawn over a time chart: a thin dashed line in quiet
    ink, never stacked or filled. */
@@ -47,13 +44,10 @@ export const stackedAreaSubprojectsConfig = (data: DailySeriesRow[], options: Ch
 /* Running total from zero at the start of the range; `shift` moves a
    previous period's days onto this one's. */
 function runningTotal(rows: DailyTotalRow[], range: Range | undefined, shift = 0) {
-  const daily = new Map<string, number>();
-  for (const row of rows) daily.set(row.date, (daily.get(row.date) ?? 0) + Number(row.hours));
   let running = 0;
-  const points = [...daily.keys()].sort().map((day) => {
-    const hours = daily.get(day)!;
+  const points = rows.map(({ date, hours }) => {
     running += hours;
-    return { x: addDays(parseDay(day), shift), y: running, daily: hours };
+    return { x: addDays(parseDay(date), shift), y: running, daily: hours };
   });
   if (range) points.unshift({ x: parseDay(range.start), y: 0, daily: 0 });
   return points;

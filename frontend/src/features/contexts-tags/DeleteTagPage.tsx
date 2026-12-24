@@ -9,12 +9,11 @@ import { errorMessage } from "@/api/errors";
 import { useDeleteTag, useTagById } from "./api";
 import { DeskHead, tagStyle } from "./ui";
 
-/* "Delete tag?" confirmation (templates/core/delete_tag.html). */
 export default function DeleteTagPage() {
   const id = Number(useParams().tagId);
   const finish = useFinishForm();
   const toast = useToast();
-  const { query, item, missing } = useTagById(id);
+  const { query, item } = useTagById(id);
   const remove = useDeleteTag();
 
   if (query.isPending) {
@@ -28,7 +27,7 @@ export default function DeleteTagPage() {
     );
   }
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  if (missing || !item) {
+  if (!item) {
     return (
       <>
         <DeskHead title="Delete tag?" />

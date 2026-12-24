@@ -15,16 +15,16 @@ import { semanticSearchAvailable, useChartData } from "./api";
 import { buildChart, CHART_GROUPS, CIRCULAR_KINDS, COMPARE, NO_COMPARE, parseKind, valueExtent } from "./build";
 import { CompareSummary, rangeLabel, totalHours } from "./CompareSummary";
 import { periodDays, previousRange } from "./data";
-import type { ScatterRow } from "./payloads";
+import type { ChartQuery, ScatterRow } from "./payloads";
 import { rankSeries } from "./rings";
-import { buildChartQuery, describeFilters, EMPTY_FILTERS, readFilters, writeFilters, type ChartFilters, type ChartQuery } from "./filters";
+import { buildChartQuery, describeFilters, EMPTY_FILTERS, readFilters, writeFilters, type ChartFilters } from "./filters";
 import { SimilaritySlider } from "@/features/search/SimilaritySlider";
 import { SavedViews } from "@/features/search/SavedViewsBar";
 import { accountSimilarity, sameCutoff, similarityScale } from "@/features/search/similarity";
 
 export default function ChartsPage() {
   const [params, setParams] = useSearchParams();
-  const applied = useMemo(() => readFilters(params), [params]);
+  const applied = readFilters(params);
   const { contextId } = useActiveContext();
   const queryClient = useQueryClient();
   const projects = useAllProjects();
@@ -35,13 +35,8 @@ export default function ChartsPage() {
   /* The range opens on the profile's default filter (computed by the server,
      in the profile's timezone), so the fields read as "this is the window"
      rather than as an empty form. */
-  const { default_chart_start_date: defaultStart, default_chart_end_date: defaultEnd } = bootstrap().profile;
-  const defaults = useMemo(() => ({ start: defaultStart, end: defaultEnd }), [defaultStart, defaultEnd]);
-
-  const effective: ChartFilters = useMemo(
-    () => ({ ...applied, start_date: applied.start_date || defaults.start, end_date: applied.end_date || defaults.end }),
-    [applied, defaults],
-  );
+  const { default_chart_start_date: start, default_chart_end_date: end } = bootstrap().profile;
+  const effective: ChartFilters = { ...applied, start_date: applied.start_date || start, end_date: applied.end_date || end };
 
   /* Edits wait for Apply; the chart type is the exception and redraws at
      once. The draft follows the URL whenever the filters in it change. */
@@ -50,7 +45,7 @@ export default function ChartsPage() {
   useEffect(() => setDraft((current) => ({ ...effective, chart_type: current.chart_type, compare: current.compare })), [filtersKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const semantic = semanticSearchAvailable();
-  const query = useMemo(() => buildChartQuery(applied, defaults, contextId), [applied, defaults, contextId]);
+  const query = buildChartQuery(applied, { start, end }, contextId);
   const chart = useChartData(query, true);
   const kind = applied.chart_type;
 
@@ -71,7 +66,7 @@ export default function ChartsPage() {
      scale (an empty previous period still gets its panel, drawn empty). */
   const panels = useMemo((): { built: ReturnType<typeof buildChart>; label?: string }[] | null => {
     if (!chart.data) return null;
-    const options = { projectLimit: bootstrap().profile.default_chart_project_count || 7, subprojects: !!applied.project_name, range };
+    const options = { projectLimit: bootstrap().profile.default_chart_project_count, subprojects: !!applied.project_name, range };
     const previous = before ? previousChart.data?.data : undefined;
     if (compare?.draw !== "panels" || !before || !range) return [{ built: buildChart(kind, chart.data.data, { ...options, previous }) }];
     if (previous === undefined) return [];
@@ -111,8 +106,7 @@ export default function ChartsPage() {
   };
 
   /* The project picker narrows itself to the context and tags chosen beside
-     it (option_pickers.js, EXCLUDE_PROJECT_META); a ticked project always
-     stays visible. */
+     it; a ticked project always stays visible. */
   const projectOptions = useMemo(() => {
     const scopeContext = draft.context === "all" ? null : draft.context ? Number(draft.context) : contextId;
     return (projects.data ?? [])
@@ -134,7 +128,7 @@ export default function ChartsPage() {
   return (
     <>
       <h1 className="sr-only">Charts</h1>
-      <form className="fields" id="search_form" onSubmit={onApply}>
+      <form className="fields" onSubmit={onApply}>
         <div className="searchbar searchbar--range">
           <Icon icon={faCalendarAlt} className="fas muted" />
           <span className="range-fields">
@@ -169,9 +163,7 @@ export default function ChartsPage() {
             <button
               className="btn btn--quiet"
               type="button"
-              onClick={() => {
-                setParams(new URLSearchParams());
-              }}
+              onClick={() => setParams(new URLSearchParams())}
             >
               Clear
             </button>
@@ -204,7 +196,6 @@ export default function ChartsPage() {
           <button
             type="button"
             className="btn-icon"
-            id="refresh-chart"
             title="Re-fetch this chart's data, picking up anything tracked since the page loaded"
             onClick={() => void queryClient.invalidateQueries({ queryKey: ["reports", "charts"] })}
           >
@@ -324,7 +315,7 @@ export default function ChartsPage() {
 
       <section className="slab slab-pad" id="chart_section">
         {loading ? (
-          <div id="chart-loading" className="loading-overlay" role="status" aria-live="polite" aria-busy="true">
+          <div className="loading-overlay" role="status" aria-live="polite" aria-busy="true">
             <div className="loading-card">
               <span className="loading-leaf" aria-hidden="true">
                 {bootstrap().static.leaf ? <img src={bootstrap().static.leaf} alt="" /> : null}
@@ -352,7 +343,7 @@ export default function ChartsPage() {
         ) : null}
 
         {empty ? (
-          <p id="chart-empty" className="empty">
+          <p className="empty">
             Nothing to chart for these filters. Widen the range, or <AppLink href={urls.sessions()}>check what you have tracked</AppLink>.
           </p>
         ) : null}

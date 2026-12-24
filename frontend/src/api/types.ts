@@ -15,19 +15,13 @@ export type Timer = SessionResource & { pending_sync?: boolean };
    unreachable and still in the offline queue (its id is temporary, < 0). */
 export type Project = S["ProjectResource"] & { pending_sync?: boolean };
 export type ProjectDetail = S["ProjectDetailResource"];
-export type ProjectSummary = S["ProjectSummary"];
 export type Subproject = S["SubprojectResource"] & { pending_sync?: boolean };
-export type SubprojectAllocation = S["SubprojectAllocation"];
 export type Context = S["ContextResource"];
 export type Tag = S["TagResource"];
 export type Commitment = S["CommitmentResource"];
 /** Query parameters of GET /api/v2/projects/. */
 export type ProjectListQuery = NonNullable<operations["projects_list"]["parameters"]["query"]>;
 export type ProjectStatus = S["ProjectStatusEnum"];
-export type CommitmentFilters = S["CommitmentFilters"];
-export type NamedResource = S["NamedResource"];
 export type SessionPatch = S["PatchedSessionPatchRequest"];
-export type SubprojectAllocationWrite = S["SubprojectAllocationWrite"];
 export type CommitmentCreate = S["CommitmentCreateRequest"];
 export type CommitmentChanges = S["PatchedCommitmentChangesRequest"];
-export type CommitmentPeriod = S["CommitmentPeriod"];

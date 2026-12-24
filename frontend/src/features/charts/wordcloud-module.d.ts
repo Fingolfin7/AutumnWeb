@@ -9,9 +9,7 @@ declare module "wordcloud" {
     rotateRatio?: number;
     rotationSteps?: number;
     backgroundColor?: string;
-    drawOutOfBound?: boolean;
     shrinkToFit?: boolean;
-    click?: (item: [string, number]) => void;
   }
   function WordCloud(element: HTMLCanvasElement | HTMLElement, options: WordCloudOptions): void;
   namespace WordCloud {

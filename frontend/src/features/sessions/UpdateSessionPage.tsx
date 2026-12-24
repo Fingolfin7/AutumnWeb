@@ -6,7 +6,8 @@ import { Icon } from "@/components/Icon";
 import { LocalTimeNotice, useLocalTime } from "@/components/LocalTimeNotice";
 import { ProjectCombobox } from "@/components/ProjectCombobox";
 import { NoteEditor } from "@/components/NoteEditor";
-import { ReadingField, readingValue } from "@/features/projects/ReadingField";
+import { parseNumber } from "@/features/projects/plan";
+import { ReadingField } from "@/features/projects/ReadingField";
 import { Empty, ErrorState, Skeleton } from "@/components/states";
 import { urls } from "@/app/links";
 import { BackLink } from "@/app/PageHistory";
@@ -168,7 +169,7 @@ function SessionForm({ session }: { session: SessionRow }) {
 
     if (form.note !== initial.note) body.note = form.note;
     if (form.reading !== initial.reading) {
-      const reading = readingValue(form.reading);
+      const reading = parseNumber(form.reading);
       if (Number.isNaN(reading)) errors.reading = ["Enter a number, or leave it blank."];
       else body.reading = reading;
     }

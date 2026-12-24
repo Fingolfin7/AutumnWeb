@@ -1,6 +1,5 @@
 import { bootstrap } from "@/bootstrap";
-import { csrfToken } from "@/lib/csrf";
-import { isNetworkFailure, queuedOps } from "@/lib/offlineQueue";
+import { isWorthRetrying, queuedOps, request } from "@/lib/offlineQueue";
 
 /* A note typed on a running timer is kept on this device from the first
    keystroke until the server has it, keyed by the session's uuid (the same
@@ -62,16 +61,14 @@ function notify() {
   for (const listener of listeners) listener();
 }
 
-if (typeof window !== "undefined") {
-  window.addEventListener("storage", (event) => {
-    if (event.key === null || event.key.startsWith(prefix())) {
-      /* Another tab wrote; keep what only this tab holds (storage failed). */
-      drafts = new Map([...(drafts ?? []), ...load()]);
-      if (event.key && event.newValue === null) drafts.delete(event.key.slice(prefix().length));
-      notify();
-    }
-  });
-}
+window.addEventListener("storage", (event) => {
+  if (event.key === null || event.key.startsWith(prefix())) {
+    /* Another tab wrote; keep what only this tab holds (storage failed). */
+    drafts = new Map([...(drafts ?? []), ...load()]);
+    if (event.key && event.newValue === null) drafts.delete(event.key.slice(prefix().length));
+    notify();
+  }
+});
 
 export function readNoteDraft(uuid: string | null | undefined): NoteDraft | null {
   return (uuid && all().get(uuid)) || null;
@@ -132,27 +129,6 @@ export function mergeNote(server: string, base: string, draft: string): string {
   return server.trim() ? `${server.trimEnd()}\n\n${added}` : added;
 }
 
-async function request(method: string, url: string, body?: unknown, version?: number): Promise<{ status: number; data: unknown }> {
-  try {
-    const response = await fetch(url, {
-      method,
-      credentials: "same-origin",
-      headers: {
-        Accept: "application/json",
-        "X-Requested-With": "XMLHttpRequest",
-        ...(body !== undefined ? { "Content-Type": "application/json", "X-CSRFToken": csrfToken() } : {}),
-        ...(version !== undefined ? { "If-Match": String(version) } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-    return { status: response.status, data: await response.json().catch(() => undefined) };
-  } catch {
-    return { status: 0, data: undefined };
-  }
-}
-
-const stop = (status: number) => isNetworkFailure(status) || status === 401 || status === 403;
-
 export interface DraftSyncReport {
   /** Sent as typed. */
   saved: NoteDraft[];
@@ -194,7 +170,7 @@ export function syncNoteDrafts(): Promise<DraftSyncReport> {
       const next = mergeNote(server, draft.base, draft.note);
       if (next !== server) {
         const saved = await request("PATCH", `/api/v2/sessions/${session.id}`, { note: next }, session.version);
-        if (stop(saved.status)) break;
+        if (isWorthRetrying(saved.status)) break;
         /* 409: it changed again just now; the next pass rereads it. */
         if (saved.status < 200 || saved.status >= 300) continue;
         (next === draft.note ? report.saved : report.merged).push(draft);

@@ -12,7 +12,7 @@ export interface DayGroup<T> {
   sessions: T[];
 }
 
-/* Day groups by local end date, newest first (core.utils.group_sessions_by_date).
+/* Day groups by local end date, newest first.
    Input order within a day is preserved. */
 export function groupByDay<T extends Groupable>(sessions: T[]): DayGroup<T>[] {
   const groups = new Map<string, DayGroup<T>>();

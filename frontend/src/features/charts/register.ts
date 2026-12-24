@@ -77,7 +77,6 @@ d.maintainAspectRatio = false;
 d.set("scale", { border: { display: false }, grid: { tickLength: 0 }, ticks: { color: muted, padding: 8 }, title: { color: muted } });
 d.set("scales.time", { grid: { display: false }, time: { displayFormats: { day: "d MMM", week: "d MMM", month: "MMM", quarter: "MMM yyyy", year: "yyyy" } } });
 
-d.plugins.title.align = "start";
 d.plugins.title.color = ink2;
 d.plugins.title.font = { size: 12, weight: "normal" };
 d.plugins.title.padding = { top: 0, bottom: 12 };
@@ -99,7 +98,6 @@ Object.assign(d.plugins.tooltip, {
 });
 
 d.elements.bar.borderRadius = 4;
-d.elements.bar.borderWidth = 0;
 d.datasets.bar.categoryPercentage = 0.72;
 d.datasets.bar.barPercentage = 0.88;
 d.datasets.bar.maxBarThickness = 32;
@@ -114,6 +112,5 @@ d.elements.arc.borderWidth = 0;
 d.elements.arc.borderRadius = 4;
 d.datasets.doughnut.spacing = 3;
 Chart.overrides.doughnut.cutout = "60%";
-Chart.overrides.doughnut.plugins.legend.position = "top";
 
 export { Chart };

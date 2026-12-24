@@ -61,7 +61,7 @@ export function Sheet({
 }: {
   open: boolean;
   onClose: () => void;
-  title?: string;
+  title: string;
   children: ReactNode;
   className?: string;
 }) {
@@ -72,7 +72,7 @@ export function Sheet({
       <div className="sheet-scrim" onClick={onClose} />
       <div className="sheet-panel" ref={panel} tabIndex={-1}>
         <div className="sheet-grab" />
-        {title ? <p className="sheet-title">{title}</p> : null}
+        <p className="sheet-title">{title}</p>
         {children}
       </div>
     </div>,
@@ -124,7 +124,7 @@ export function ConfirmDialog({
   open,
   title,
   body,
-  confirmLabel = "Confirm",
+  confirmLabel,
   danger,
   busy,
   onConfirm,
@@ -133,7 +133,7 @@ export function ConfirmDialog({
   open: boolean;
   title: string;
   body: ReactNode;
-  confirmLabel?: string;
+  confirmLabel: string;
   danger?: boolean;
   busy?: boolean;
   onConfirm: () => void;

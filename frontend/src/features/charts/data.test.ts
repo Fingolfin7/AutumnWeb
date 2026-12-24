@@ -4,7 +4,7 @@ import { flattenHierarchy } from "./hierarchy";
 import { radarMetrics } from "./analysis";
 import { fontSizer } from "./wordcloud";
 import { buildRings } from "./rings";
-import { buildChart, isEmptyPayload, parseKind, valueExtent } from "./build";
+import { buildChart, parseKind, valueExtent } from "./build";
 
 describe("top N + Other", () => {
   const rows = [
@@ -24,7 +24,7 @@ describe("top N + Other", () => {
 describe("daily series", () => {
   const rows = [
     { date: "2026-10-01", series: "a", hours: 1 },
-    { date: "2026-10-01", series: "b", hours: "2" },
+    { date: "2026-10-01", series: "b", hours: 2 },
     { date: "2026-10-02", series: "b", hours: 1 },
     { date: "2026-10-02", series: "c", hours: 0.5 },
     { date: "2026-10-03", series: "d", hours: 0.25 },
@@ -56,7 +56,7 @@ describe("scatter grouping", () => {
     const groups = groupScatter(rows, 1);
     expect(groups.map((g) => g.name)).toEqual(["b", "Other (2)"]);
     expect(groups[1]!.other).toBe(true);
-    expect(groups[1]!.points.every((p) => p.projectName === "Other (2)")).toBe(true);
+    expect(groups[1]!.points.map((p) => p.y)).toEqual([1, 0.5]);
   });
   it("sorts subproject series by name", () => {
     expect(groupScatter(rows).map((g) => g.name)).toEqual(["a", "b", "c"]);
@@ -88,7 +88,7 @@ describe("previous period", () => {
   it("lays the previous period over this one", () => {
     const shift = periodDays({ start: "2026-10-01", end: "2026-10-07" });
     expect(shift).toBe(7);
-    expect([...bucketTotals([{ date: "2026-09-24", hours: 1 }, { date: "2026-09-24", hours: "0.5" }], "day", shift)]).toEqual([["2026-10-01", 1.5]]);
+    expect([...bucketTotals([{ date: "2026-09-24", hours: 1 }, { date: "2026-09-24", hours: 0.5 }], "day", shift)]).toEqual([["2026-10-01", 1.5]]);
   });
   it("matches previous bars by name and folds the rest into Other", () => {
     const rows = [{ name: "a", total_time: 60 }, { name: "Other (2)", total_time: 30, _isOther: true as const }];
@@ -100,7 +100,7 @@ describe("previous period", () => {
     expect(config.data.datasets.at(-1).data).toEqual([0.5, 1.5]);
   });
   it("finds the value range two panels share", () => {
-    expect(valueExtent("heatmap", [{ weekday: 0, hour: 1, average_hours: "0.5" }, { weekday: 1, hour: 2, average_hours: 2 }])).toEqual([0.5, 2]);
+    expect(valueExtent("heatmap", [{ weekday: 0, hour: 1, average_hours: 0.5 }, { weekday: 1, hour: 2, average_hours: 2 }])).toEqual([0.5, 2]);
     expect(valueExtent("wordcloud", [])).toEqual([0, 0]);
   });
 });
@@ -126,9 +126,8 @@ describe("treemap data", () => {
       {
         name: "Study",
         children: [
-          { name: "Czech", total_time: 120, children: [{ name: "Grammar", total_time: 90 }, { name: "Empty", total_time: 0 }] },
-          { name: "Solo", total_time: 60, children: [] },
-          { name: "Idle", total_time: 0, children: [] },
+          { name: "Solo", project_id: 2, total_time: 60, children: [] },
+          { name: "Czech", project_id: 1, total_time: 120, children: [{ name: "Grammar", subproject_id: 1, total_time: 90 }] },
         ],
       },
     ],
@@ -141,18 +140,14 @@ describe("treemap data", () => {
     ]);
     expect(Object.keys(colors)).toEqual(["Czech", "Solo"]);
   });
-  it("falls back to flat rows", () => {
-    expect(flattenHierarchy([{ name: "a", total_time: 60 }]).leaves).toEqual([{ name: "a", project: "a", value: 1 }]);
-  });
 });
 
 describe("radar and word cloud", () => {
   it("takes the top six with time and inverts recency", () => {
-    const rows = Array.from({ length: 8 }, (_, i) => ({ name: `p${i}`, total_time: i * 60, session_count: 2, subproject_count: 1, days_since_update: i * 10 }));
+    const rows = Array.from({ length: 8 }, (_, i) => ({ name: `p${i}`, total_time: i * 60, session_count: 2, subproject_count: 1, days_since_update: i * 10, status: "active" as const }));
     const metrics = radarMetrics(rows);
     expect(metrics).toHaveLength(6);
     expect(metrics[0]).toMatchObject({ name: "p7", totalTime: 7, avgSessionLength: 3.5, recency: 0 });
-    expect(radarMetrics([{ name: "x", total_time: 60, session_count: 1, subproject_count: 0 }])[0]!.recency).toBe(15);
   });
   it("normalises font sizes into a bounded range", () => {
     const size = fontSizer([["big", 100], ["small", 1]], 1000);
@@ -163,13 +158,8 @@ describe("radar and word cloud", () => {
 });
 
 describe("payload handling", () => {
-  it("knows which payloads are empty", () => {
-    expect(isEmptyPayload("pie", [])).toBe(true);
-    expect(isEmptyPayload("pie", null)).toBe(true);
-    expect(isEmptyPayload("histogram", [{ label: "0-15m", count: 0 }])).toBe(true);
-    expect(isEmptyPayload("histogram", [{ label: "0-15m", count: 2 }])).toBe(false);
-  });
-  it("returns null when a builder has nothing to draw", () => {
+  it("returns null when there is nothing to draw", () => {
+    expect(buildChart("pie", [], { projectLimit: 7, subprojects: false })).toBeNull();
     expect(buildChart("radar", [{ name: "a", total_time: 0, session_count: 0, subproject_count: 0 }], { projectLimit: 7, subprojects: false })).toBeNull();
     expect(buildChart("treemap", { name: "All", children: [] }, { projectLimit: 7, subprojects: false })).toBeNull();
   });
@@ -200,7 +190,7 @@ describe("payload handling", () => {
       ["calendar", daily],
       ["heatmap", [{ weekday: 1, hour: 9, average_hours: 1 }]],
       ["histogram", [{ label: "0-15m", count: 1 }]],
-      ["radar", [{ name: "a", total_time: 60, session_count: 1, subproject_count: 0 }]],
+      ["radar", [{ name: "a", total_time: 60, session_count: 1, subproject_count: 0, days_since_update: 3 }]],
       ["bubble", [{ name: "t", tag_id: 1, total_time: 60, project_count: 1, color: "#aabbcc" }]],
       ["treemap", { name: "All", children: [{ name: "c", children: [{ name: "p", total_time: 60, children: [] }] }] }],
       ["wordcloud", [{ text: "word", weight: 3 }]],

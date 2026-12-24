@@ -1,16 +1,15 @@
 import { addDays, format } from "date-fns";
-import { bucketOf, buildSeries, consolidateTopN, dayKey, fmtHours, HOURS_AXIS, otherColor, otherLabel, paletteColor, parseDay, periodDays, rowColor, timeAxis, withAlpha, type ChartOptions, type DailySeriesRow, type Range } from "./data";
-import { token } from "./theme";
-import type { AnyConfig, TT, ScatterRow, StatusRow, TallyRow } from "./payloads";
+import { bucketOf, buildSeries, consolidateTopN, dayKey, fmtHours, HOURS_AXIS, otherColor, otherLabel, parseDay, periodDays, rowColor, timeAxis, withAlpha, type ChartOptions, type FoldedRow, type Range } from "./data";
+import { paletteColor, token } from "./theme";
+import type { AnyConfig, DailySeriesRow, TT, ScatterRow, StatusRow, TallyRow } from "./payloads";
 
-/* Pie, bar, scatter, line, status and context charts
-   (core/static/core/js/charts/basic.js). */
+/* Pie, bar, scatter, line, status and context charts. */
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 const share = (values: number[], i: number) => (sum(values) ? ` (${Math.round((values[i]! / sum(values)) * 100)}%)` : "");
 
 /* The change from `before` to `now` in hours, arrowed like the summary. */
-export function changeLabel(now: number, before: number): string {
+function changeLabel(now: number, before: number): string {
   const change = now - before;
   return Math.abs(change) < 0.05 ? "no change" : `${change > 0 ? "▲" : "▼"} ${fmtHours(Math.abs(change))}`;
 }
@@ -57,7 +56,7 @@ function doughnut(names: string[], values: number[], colors: string[], previous?
 }
 
 export function pieConfig(data: TallyRow[], { projectLimit, previous }: ChartOptions): AnyConfig {
-  const rows: { name: string; total_time: number; _isOther?: true }[] = consolidateTopN(data, projectLimit);
+  const rows = consolidateTopN(data, projectLimit);
   const before = previous ? previousTallies(rows, previous as TallyRow[]) : undefined;
   /* Time the previous period spent on projects absent now gets its own
      slice, so the inner ring's shares are of its whole total. */
@@ -76,17 +75,17 @@ export function pieConfig(data: TallyRow[], { projectLimit, previous }: ChartOpt
 
 /* The previous period's hours for each bar, matched by name; "Other (n)"
    takes whatever the named bars do not account for. */
-export function previousTallies(rows: { name: string }[], previous: TallyRow[]): number[] {
+export function previousTallies(rows: FoldedRow[], previous: TallyRow[]): number[] {
   const byName = new Map(previous.map((row) => [row.name, row.total_time] as const));
   const total = previous.reduce((sum, row) => sum + row.total_time, 0);
-  const named = rows.reduce((sum, row) => sum + ("_isOther" in row ? 0 : (byName.get(row.name) ?? 0)), 0);
-  return rows.map((row) => ("_isOther" in row ? total - named : (byName.get(row.name) ?? 0)) / 60);
+  const named = rows.reduce((sum, row) => sum + (row._isOther ? 0 : (byName.get(row.name) ?? 0)), 0);
+  return rows.map((row) => (row._isOther ? total - named : (byName.get(row.name) ?? 0)) / 60);
 }
 
 /* Horizontal bars of hours by name (projects or contexts); with a previous
    period, each bar gets a faded twin underneath. The axis names the bars,
    so there is no legend. */
-function tallyBars(rows: (TallyRow & { _isOther?: true })[], previous: TallyRow[] | undefined): AnyConfig {
+function tallyBars(rows: FoldedRow[], previous: TallyRow[] | undefined): AnyConfig {
   const colors = rows.map(rowColor);
   const datasets = [{ label: "This period", data: rows.map((row) => row.total_time / 60), backgroundColor: colors }];
   if (previous) {
@@ -114,7 +113,7 @@ export const contextConfig = (data: TallyRow[], { previous }: ChartOptions) =>
 interface ScatterGroup {
   name: string;
   other: boolean;
-  points: { x: Date; y: number; projectName: string }[];
+  points: { x: Date; y: number }[];
 }
 
 /* Group scatter points by series. Without `topN` (the subproject breakdown)
@@ -124,7 +123,7 @@ export function groupScatter(rows: ScatterRow[], topN?: number): ScatterGroup[] 
   const groups = new Map<string, ScatterGroup["points"]>();
   for (const row of rows) {
     const list = groups.get(row.series) ?? [];
-    list.push({ x: new Date(row.x), y: Number(row.y), projectName: row.series });
+    list.push({ x: new Date(row.x), y: row.y });
     groups.set(row.series, list);
   }
   if (topN === undefined) {
@@ -135,10 +134,7 @@ export function groupScatter(rows: ScatterRow[], topN?: number): ScatterGroup[] 
     .sort((a, b) => b.total - a.total);
   const result: ScatterGroup[] = ranked.slice(0, topN).map(({ name, points }) => ({ name, other: false, points }));
   const rest = ranked.slice(topN);
-  if (rest.length) {
-    const name = otherLabel(rest.length);
-    result.push({ name, other: true, points: rest.flatMap((group) => group.points.map((p) => ({ ...p, projectName: name }))) });
-  }
+  if (rest.length) result.push({ name: otherLabel(rest.length), other: true, points: rest.flatMap((group) => group.points) });
   return result;
 }
 
@@ -160,7 +156,7 @@ function scatterConfig(rows: ScatterRow[], topN: number | undefined, { range, pr
     const shift = periodDays(range);
     datasets.unshift({
       label: "Previous period",
-      data: (previous as ScatterRow[]).map((row) => ({ x: addDays(new Date(row.x), shift), y: Number(row.y), at: new Date(row.x), projectName: row.series })),
+      data: (previous as ScatterRow[]).map((row) => ({ x: addDays(new Date(row.x), shift), y: row.y, at: new Date(row.x), projectName: row.series })),
       backgroundColor: "transparent",
       borderColor: withAlpha(token("--ink-2"), 0.6),
       borderWidth: 1.5,
@@ -179,12 +175,12 @@ function scatterConfig(rows: ScatterRow[], topN: number | undefined, { range, pr
             /* undefined falls back to the axis's date, which for a previous
                session would be the day it was laid over. */
             title: (items: TT[]) => {
-              const at = (items[0]?.raw as { at?: Date } | undefined)?.at;
+              const { at } = items[0]!.raw as { at?: Date };
               return at ? format(at, SCATTER_TIME) : undefined;
             },
             label: (context: TT) => {
               const point = context.raw as { at?: Date; projectName: string };
-              return `${point.at ? `Previous period, ${point.projectName}` : (context.dataset.label ?? "")}: ${fmtHours(context.parsed.y!)}`;
+              return `${point.at ? `Previous period, ${point.projectName}` : context.dataset.label}: ${fmtHours(context.parsed.y!)}`;
             },
           },
         },

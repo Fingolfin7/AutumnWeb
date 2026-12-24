@@ -3,7 +3,8 @@ import { faCheck } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { LocalTimeNotice, useLocalTime, type LocalTimeField } from "@/components/LocalTimeNotice";
 import { NoteEditor } from "@/components/NoteEditor";
-import { ReadingField, readingValue } from "@/features/projects/ReadingField";
+import { parseNumber } from "@/features/projects/plan";
+import { ReadingField } from "@/features/projects/ReadingField";
 import { AllocationEditor } from "@/components/AllocationEditor";
 import { urls } from "@/app/links";
 import { BackLink, useFinishForm } from "@/app/PageHistory";
@@ -77,7 +78,7 @@ export function LogSessionForm({ pick, autoFocus, prefill = null }: { pick: Proj
     if (!endAt) fields.end = [endTime.error ?? "Enter when it ended."];
     else if (Date.parse(endAt) > Date.now()) fields.end = ["The end can't be in the future."];
     else if (minutes !== null && minutes <= 0) fields.end = ["The end must be after the start."];
-    const readingNumber = readingValue(reading);
+    const readingNumber = parseNumber(reading);
     if (Number.isNaN(readingNumber)) fields.reading = ["Enter a number, or leave it blank."];
     setErrors({ fields, general: [] });
     if (!project || !startAt || !endAt || Object.keys(fields).length) return;

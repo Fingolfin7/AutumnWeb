@@ -30,9 +30,8 @@ describe("distribute", () => {
     }
   });
 
-  it("falls back to an even split when every weight is zero and ignores negatives", () => {
+  it("falls back to an even split when every weight is zero", () => {
     expect(distribute(100, [0, 0])).toEqual([50, 50]);
-    expect(distribute(100, [-5, 10])).toEqual([0, 100]);
   });
 
   it("breaks fraction ties toward the earlier row", () => {

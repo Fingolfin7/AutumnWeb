@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { SegmentedControl } from "./ui";
 
 /* Full notes or a 2-line preview: one choice per device, shared by every
@@ -23,7 +23,7 @@ export function JournalDensityControl() {
 }
 
 /** The words of a search, keeping "quoted phrases" whole. */
-export function searchWords(search: string | undefined): string[] {
+function searchWords(search: string | undefined): string[] {
   return search?.toLowerCase().match(/"[^"]+"|[^\s]+/g)?.map((word) => word.replace(/^"|"$/g, "")).filter(Boolean) ?? [];
 }
 
@@ -67,7 +67,7 @@ function markTimestamps(root: HTMLElement) {
       label.className = "note-timestamp";
       label.textContent = `${match[2]} –`;
       parts.push(label, document.createTextNode(" "));
-      offset = match.index! + match[0].length;
+      offset = match.index + match[0].length;
     }
     parts.push(document.createTextNode(node.data.slice(offset)));
     node.replaceWith(...parts);
@@ -86,9 +86,7 @@ function plainHtml(text: string) {
    search, the note opens at the matching paragraph (or the passage a related
    match was found by) and marks the words; "Read full note" shows the rest.
    `clamp` opens it as a preview whatever the device's journal density. */
-export function SessionNote({ html, text, id, passage, search, clamp }: { html?: string | null; text?: string | null; id?: string; passage?: string | null; search?: string; clamp?: boolean }) {
-  const generated = useId();
-  const noteId = id ?? `note-${generated}`;
+export function SessionNote({ html, text, id, passage, search, clamp }: { html?: string | null; text?: string | null; id: string; passage?: string | null; search?: string; clamp?: boolean }) {
   const [open, setOpen] = useState(false);
   const compact = useSyncExternalStore(subscribeDensity, readDensity) === "preview" || !!clamp;
   const [overflow, setOverflow] = useState(false);
@@ -100,7 +98,7 @@ export function SessionNote({ html, text, id, passage, search, clamp }: { html?:
     if (!words.length) return full;
     const node = document.createElement("div");
     node.innerHTML = full;
-    const hit = [...node.children].find((child) => words.some((word) => child.textContent?.toLowerCase().includes(word)));
+    const hit = [...node.children].find((child) => words.some((word) => child.textContent.toLowerCase().includes(word)));
     return hit && hit !== node.firstElementChild ? hit.outerHTML : full;
   }, [full, passage, words]);
   const rendered = useMemo(() => {
@@ -127,9 +125,9 @@ export function SessionNote({ html, text, id, passage, search, clamp }: { html?:
   };
   return (
     <div className={`session-note${open ? " is-open" : ""}${compact ? " is-compact" : ""}`}>
-      <div id={noteId} ref={body} className="session-note-body" onClick={toggle} dangerouslySetInnerHTML={{ __html: rendered }} />
-      {clipped && !open ? <button type="button" className="note-expand quiet-link" aria-expanded={false} aria-controls={noteId} onClick={() => setOpen(true)}>Read full note</button> : null}
-      {open && (clipped || compact) ? <button type="button" className="note-expand quiet-link" aria-expanded aria-controls={noteId} onClick={() => setOpen(false)}>Collapse</button> : null}
+      <div id={id} ref={body} className="session-note-body" onClick={toggle} dangerouslySetInnerHTML={{ __html: rendered }} />
+      {clipped && !open ? <button type="button" className="note-expand quiet-link" aria-expanded={false} aria-controls={id} onClick={() => setOpen(true)}>Read full note</button> : null}
+      {open && (clipped || compact) ? <button type="button" className="note-expand quiet-link" aria-expanded aria-controls={id} onClick={() => setOpen(false)}>Collapse</button> : null}
     </div>
   );
 }

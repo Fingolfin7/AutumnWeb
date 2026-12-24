@@ -6,10 +6,11 @@ import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { useAllProjects } from "@/api/meta";
 import type { Project } from "@/api/types";
+import { DeskHead } from "@/features/contexts-tags/ui";
 import { formatDurationWords, formatShortDate, pluralize } from "@/lib/format";
 import { failure, useMergePreview, useMergeProjects } from "./api";
 import { splitErrors } from "./forms";
-import { FieldError, FormErrors, LoadState, PageHead } from "./Parts";
+import { FieldError, FormErrors, LoadState } from "./Parts";
 import { withUnit } from "./plan";
 
 const FIELDS = ["source_ids", "new_name", "context_id", "plan_source_id"];
@@ -42,8 +43,7 @@ export default function MergeProjectsPage() {
   const list = projects.data ?? [];
   const a = list.find((project) => String(project.id) === first);
   const b = list.find((project) => String(project.id) === second);
-  const preview = useMergePreview(a?.id, b?.id);
-  const info = a && b && a.id !== b.id ? preview.data : undefined;
+  const info = useMergePreview(a?.id, b?.id).data;
   const needsContext = !!info?.context_conflict;
   const needsPlan = !!info?.plan_conflicts.length;
   const blocked = !!info?.blockers.length;
@@ -85,9 +85,15 @@ export default function MergeProjectsPage() {
     setPlanChoice("");
   };
 
+  const options = list.map((project) => (
+    <option key={project.id} value={project.id}>
+      {project.name}
+    </option>
+  ));
+
   return (
     <>
-      <PageHead title="Merge projects" />
+      <DeskHead title="Merge projects" />
       <LoadState query={projects}>
         <form className="fields" onSubmit={onSubmit}>
           <section className="slab slab-pad">
@@ -104,11 +110,7 @@ export default function MergeProjectsPage() {
                 <label htmlFor="project1">First project</label>
                 <select id="project1" required value={first} onChange={(e) => pick(setFirst)(e.target.value)}>
                   <option value="">Select first project</option>
-                  {list.map((project) => (
-                    <option key={project.id} value={project.id}>
-                      {project.name}
-                    </option>
-                  ))}
+                  {options}
                 </select>
               </div>
 
@@ -116,11 +118,7 @@ export default function MergeProjectsPage() {
                 <label htmlFor="project2">Second project</label>
                 <select id="project2" required value={second} onChange={(e) => pick(setSecond)(e.target.value)}>
                   <option value="">Select second project</option>
-                  {list.map((project) => (
-                    <option key={project.id} value={project.id}>
-                      {project.name}
-                    </option>
-                  ))}
+                  {options}
                 </select>
               </div>
             </div>
