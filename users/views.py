@@ -1,5 +1,5 @@
 from .forms import UserRegisterForm, UserPasswordResetForm
-from django.shortcuts import get_object_or_404, render, redirect
+from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.models import User
@@ -10,18 +10,11 @@ from django.utils.http import urlsafe_base64_decode
 from datetime import timedelta
 from .emails import confirmation_tokens, notify_owner_of_signup, notify_security, send_confirmation
 from .throttle import client_ip, over_limit
-from django.contrib.auth.decorators import login_required
 from django.conf import settings
-from django.http import HttpResponse, FileResponse, HttpResponseBadRequest
-from django.views.decorators.http import require_GET, require_POST
-from allauth.socialaccount.forms import DisconnectForm
-from allauth.socialaccount.models import SocialAccount
+from django.views.decorators.http import require_GET
 from allauth.socialaccount.providers.github import views as github_oauth_views
 from allauth.socialaccount.providers.google import views as google_oauth_views
 import logging
-import mimetypes
-import os
-import requests
 import smtplib
 
 logger = logging.getLogger('main')
@@ -35,22 +28,19 @@ def _unconfirmed():
     return User.objects.filter(is_active=False, profile__awaiting_email_confirmation=True)
 
 
-def _release_unconfirmed(username, email):
+def _release_unconfirmed(email):
     """Unconfirmed sign-ups can't hold a name or address against someone who can confirm it.
 
     An address goes to whoever signs up with it next (only its inbox can confirm);
     a username only once its link has expired, so nobody can bump a pending sign-up.
     """
-    stale = _unconfirmed().filter(date_joined__lt=timezone.now() - CONFIRMATION_WINDOW)
-    stale.delete()
+    _unconfirmed().filter(date_joined__lt=timezone.now() - CONFIRMATION_WINDOW).delete()
     if email:
         _unconfirmed().filter(email__iexact=email.strip()).delete()
 
 
 def register(request):
     if not settings.ALLOW_REGISTRATION:
-        # Registration stays closed unless explicitly enabled via the
-        # ALLOW_REGISTRATION env var.
         messages.error(request, 'Registration is disabled on this server.')
         return redirect('login')
     if request.method == 'POST':
@@ -58,7 +48,7 @@ def register(request):
         if recent >= SIGNUPS_PER_HOUR or over_limit('signup', client_ip(request), SIGNUPS_PER_IP_PER_HOUR):
             messages.error(request, 'Too many sign-ups right now. Try again in an hour.')
             return render(request, 'users/register.html', {'form': UserRegisterForm(request.POST)}, status=429)
-        _release_unconfirmed(request.POST.get('username', ''), request.POST.get('email', ''))
+        _release_unconfirmed(request.POST.get('email', ''))
         form = UserRegisterForm(request.POST)
         if form.is_valid():
             user = form.save(commit=False)
@@ -142,6 +132,8 @@ class CustomPasswordResetConfirmView(PasswordResetConfirmView):
 
 
 class CustomLoginView(LoginView):
+    awaiting_confirmation = False
+
     def form_invalid(self, form):
         name = form.data.get('username', '').strip()
         self.awaiting_confirmation = bool(name) and _unconfirmed().filter(
@@ -153,10 +145,6 @@ class CustomLoginView(LoginView):
         else:
             messages.error(self.request, 'Invalid username or password.')
         return response
-
-    def get_context_data(self, **kwargs):
-        return {**super().get_context_data(**kwargs),
-                'awaiting_confirmation': getattr(self, 'awaiting_confirmation', False)}
 
     def form_valid(self, form):
         response = super().form_valid(form)
@@ -196,109 +184,3 @@ def account_login_redirect(request):
     """Send allauth fallbacks to Autumn's canonical login page."""
 
     return redirect('login')
-
-
-@login_required
-@require_POST
-def disconnect_social_account(request, provider):
-    if provider not in {'google', 'github'}:
-        return HttpResponseBadRequest('Unsupported social account provider.')
-
-    account = get_object_or_404(
-        SocialAccount,
-        user=request.user,
-        provider=provider,
-    )
-    form = DisconnectForm(data={'account': account.pk}, request=request)
-    if form.is_valid():
-        form.save()
-        messages.success(request, f'{provider.title()} account disconnected.')
-    else:
-        error = next(
-            (message for errors in form.errors.values() for message in errors),
-            f'{provider.title()} could not be disconnected.',
-        )
-        messages.error(request, error)
-    return redirect('settings_account')
-
-
-
-@login_required
-@require_POST
-def set_background_dimming(request):
-    """Persist the header's backdrop-dimming slider.
-
-    The slider lives in the app header, so it fires on every drag. It writes
-    one integer and returns no body: the page has already applied the value to
-    --background-dim-opacity locally, and this is only catching up the server
-    so the choice survives a reload and follows the user to another device.
-
-    Clamped to the same 0-85 the profile form enforces rather than trusted,
-    and saved with update_fields so a rapid drag cannot race the rest of the
-    profile out from under a form the user may have open in another tab.
-    """
-    try:
-        value = int(request.POST.get("value", ""))
-    except (TypeError, ValueError):
-        return HttpResponseBadRequest("value must be an integer")
-
-    profile = request.user.profile
-    profile.background_dimming = max(0, min(85, value))
-    profile.save(update_fields=["background_dimming"])
-    return HttpResponse(status=204)
-
-
-@login_required
-def download_background(request):
-    """Force download of the user's current background image (automatic or manual)."""
-    profile = request.user.profile
-
-    # Automatic background sources
-    if profile.automatic_background:
-        from core.templatetags.background_images import (
-            bing_background,
-            nasa_apod_background,
-            bing_background_title,
-            nasa_apod_title,
-        )
-        if profile.bing_background:
-            url = bing_background()
-            title = bing_background_title() or 'bing_daily'
-        elif profile.nasa_apod_background:
-            url = nasa_apod_background()
-            title = nasa_apod_title() or 'nasa_apod'
-        else:
-            messages.error(request, 'No automatic background source selected.')
-            return redirect('settings_account')
-
-        if not url:
-            messages.error(request, 'No automatic background image available right now.')
-            return redirect('settings_account')
-
-        try:
-            resp = requests.get(url, timeout=10)
-            resp.raise_for_status()
-            content_type = resp.headers.get('Content-Type') or mimetypes.guess_type(url)[0] or 'application/octet-stream'
-            ext = mimetypes.guess_extension(content_type) or '.jpg'
-            filename = f"{title}{ext}".replace(' ', '_')
-            response = HttpResponse(resp.content, content_type=content_type)
-            response['Content-Disposition'] = f'attachment; filename="{filename}"'
-            return response
-        except Exception as e:
-            logger.warning('Failed to fetch automatic background for download: %s', e)
-            messages.error(request, 'Failed to download automatic background image.')
-            return redirect('settings_account')
-
-    # Manual uploaded background
-    if profile.background_image:
-        try:
-            file_field = profile.background_image
-            filename = os.path.basename(file_field.name)
-            return FileResponse(file_field.open('rb'), as_attachment=True, filename=filename)
-        except Exception as e:
-            logger.error('Failed to open manual background for download: %s', e)
-            messages.error(request, 'Failed to download background image.')
-            return redirect('settings_account')
-
-    messages.error(request, 'No background image to download.')
-    return redirect('settings_account')

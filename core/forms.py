@@ -1,111 +1,5 @@
 from django import forms
-from .models import Projects, SubProjects, Context, Tag, NotificationPreference
-from typing import cast
-
-
-NOTIFICATION_WEEKDAY_CHOICES = (
-    (0, "Monday"), (1, "Tuesday"), (2, "Wednesday"), (3, "Thursday"),
-    (4, "Friday"), (5, "Saturday"), (6, "Sunday"),
-)
-
-
-class ImportJSONForm(forms.Form):
-    file = forms.FileField()
-    autumn_import = forms.BooleanField(required=False, initial=False)
-    force = forms.BooleanField(required=False, initial=False)
-    merge = forms.BooleanField(required=False, initial=True)
-    tolerance = forms.FloatField(initial=0.5, label='Tolerance (minutes)')
-    verbose = forms.BooleanField(required=False)
-
-    import_context = forms.ModelChoiceField(
-        required=False,
-        queryset=Context.objects.none(),
-        empty_label='(Use file context / default)',
-        label='Import under context',
-    )
-    import_context_new = forms.CharField(
-        required=False,
-        label='Or create context',
-        help_text='Optional. If provided, a new context will be created (or reused) and used for all imported projects.',
-        widget=forms.TextInput(attrs={'placeholder': 'New context name'}),
-    )
-
-    def __init__(self, *args, **kwargs):
-        user = kwargs.pop('user', None)
-        super().__init__(*args, **kwargs)
-        if user is not None:
-            cast(forms.ModelChoiceField, self.fields['import_context']).queryset = Context.objects.filter(user=user).order_by('name')
-
-    def clean(self):
-        cleaned = super().clean()
-        new_name = (cleaned.get('import_context_new') or '').strip()
-        if new_name:
-            cleaned['import_context_new'] = new_name
-
-        # If both are provided, keep behavior deterministic and tell the user.
-        if cleaned.get('import_context') is not None and cleaned.get('import_context_new'):
-            # New context name wins (matches import_stream precedence)
-            self.add_error(
-                'import_context',
-                'Ignored because “Or create context” is filled. Clear it to use the dropdown context instead.',
-            )
-
-        return cleaned
-
-
-class NotificationPreferenceForm(forms.ModelForm):
-    """The three independent delivery categories and their local slots."""
-
-    WEEKDAY_CHOICES = NOTIFICATION_WEEKDAY_CHOICES
-
-    class Meta:
-        model = NotificationPreference
-        fields = [
-            "scheduled_reminders_enabled",
-            "commitment_checks_enabled",
-            "weekly_review_enabled",
-            "weekly_review_email",
-            "weekly_recap_model",
-            "weekly_recap_effort",
-            "commitment_check_time",
-            "weekly_review_weekday",
-            "weekly_review_time",
-        ]
-        widgets = {
-            "scheduled_reminders_enabled": forms.CheckboxInput(),
-            "commitment_checks_enabled": forms.CheckboxInput(),
-            "weekly_review_enabled": forms.CheckboxInput(),
-            "commitment_check_time": forms.TimeInput(attrs={"type": "time", "step": 60}),
-            "weekly_review_weekday": forms.Select(choices=NOTIFICATION_WEEKDAY_CHOICES),
-            "weekly_review_time": forms.TimeInput(attrs={"type": "time", "step": 60}),
-        }
-        labels = {
-            "scheduled_reminders_enabled": "Scheduled reminders",
-            "commitment_checks_enabled": "Commitment checks",
-            "weekly_review_enabled": "Weekly review",
-            "commitment_check_time": "Check time",
-            "weekly_review_weekday": "Review day",
-            "weekly_review_time": "Review time",
-        }
-
-    def __init__(self, *args, **kwargs):
-        self.user = kwargs.pop("user", None)
-        super().__init__(*args, **kwargs)
-        self.fields["commitment_check_time"].help_text = (
-            "Choose a local time from 18:00 through 23:59."
-        )
-        self.fields["weekly_review_time"].help_text = "This uses your profile timezone."
-        from llm_insights.services.handlers import OPENAI_MODELS
-
-        self.fields["weekly_recap_model"] = forms.ChoiceField(choices=OPENAI_MODELS, label="Recap model")
-
-    def save(self, commit=True):
-        obj = super().save(commit=False)
-        if self.user is not None:
-            obj.user = self.user
-        if commit:
-            obj.save()
-        return obj
+from .models import Projects, SubProjects, Context, Tag
 
 
 class ScheduledReminderForm(forms.Form):
@@ -115,79 +9,27 @@ class ScheduledReminderForm(forms.Form):
     its subprojects), a context, or a tag.
     """
 
-    target = forms.ChoiceField(
-        choices=(
-            ("project", "A project"),
-            ("context", "A context"),
-            ("tag", "A tag"),
-        ),
-        initial="project",
-        label="Remind me about",
-        widget=forms.Select(attrs={"data-schedule-target": ""}),
-    )
-    project = forms.ModelChoiceField(
-        queryset=Projects.objects.none(),
-        required=False,
-        label="Project",
-        widget=forms.Select(attrs={"data-schedule-project": ""}),
-    )
-    context = forms.ModelChoiceField(
-        queryset=Context.objects.none(),
-        required=False,
-        label="Context",
-        widget=forms.Select(attrs={"data-schedule-context": ""}),
-    )
-    tag = forms.ModelChoiceField(
-        queryset=Tag.objects.none(),
-        required=False,
-        label="Tag",
-        widget=forms.Select(attrs={"data-schedule-tag": ""}),
-    )
-    subprojects = forms.ModelMultipleChoiceField(
-        queryset=SubProjects.objects.none(),
-        required=False,
-        label="Subprojects (optional)",
-    )
-    local_date = forms.DateField(
-        label="Date", widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
-    )
-    local_time = forms.TimeField(
-        label="Time", widget=forms.TimeInput(attrs={"type": "time", "step": 60}, format="%H:%M")
-    )
-    cadence = forms.ChoiceField(choices=(
-        ("once", "Once"), ("daily", "Daily"), ("weekly", "Weekly"),
-    ), initial="once", label="Repeat")
-    message = forms.CharField(
-        required=False, max_length=240, label="Message",
-        widget=forms.TextInput(attrs={"maxlength": 240, "placeholder": "What should Autumn remind you about?"}),
-    )
-    version = forms.IntegerField(required=False, widget=forms.HiddenInput())
+    target = forms.ChoiceField(choices=(("project", "Project"), ("context", "Context"), ("tag", "Tag")))
+    project = forms.ModelChoiceField(queryset=Projects.objects.none(), required=False)
+    context = forms.ModelChoiceField(queryset=Context.objects.none(), required=False)
+    tag = forms.ModelChoiceField(queryset=Tag.objects.none(), required=False)
+    subprojects = forms.ModelMultipleChoiceField(queryset=SubProjects.objects.none(), required=False)
+    local_date = forms.DateField()
+    local_time = forms.TimeField()
+    cadence = forms.ChoiceField(choices=(("once", "Once"), ("daily", "Daily"), ("weekly", "Weekly")))
+    message = forms.CharField(required=False, max_length=240)
+    version = forms.IntegerField(required=False)
 
-    def __init__(self, *args, **kwargs):
-        self.user = kwargs.pop("user", None)
+    def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        if self.user is not None:
-            self.fields["project"].queryset = Projects.objects.filter(user=self.user).exclude(
-                status__in=["archived", "complete"]
-            ).order_by("name")
-            # Context/Tag __str__ carries the owner's username; these pickers
-            # only ever show one account's rows, so label by name alone.
-            self.fields["context"].queryset = Context.objects.filter(
-                user=self.user
-            ).order_by("name")
-            self.fields["context"].label_from_instance = lambda obj: obj.name
-            self.fields["tag"].queryset = Tag.objects.filter(
-                user=self.user
-            ).order_by("name")
-            self.fields["tag"].label_from_instance = lambda obj: obj.name
-            self.fields["subprojects"].queryset = SubProjects.objects.filter(
-                user=self.user
-            ).exclude(
-                parent_project__status__in=["archived", "complete"]
-            ).select_related("parent_project").order_by("parent_project__name", "name")
-            self.fields["subprojects"].label_from_instance = (
-                lambda obj: f"{obj.name} ({obj.parent_project.name})"
-            )
+        self.fields["project"].queryset = Projects.objects.filter(user=user).exclude(
+            status__in=["archived", "complete"]
+        )
+        self.fields["context"].queryset = Context.objects.filter(user=user)
+        self.fields["tag"].queryset = Tag.objects.filter(user=user)
+        self.fields["subprojects"].queryset = SubProjects.objects.filter(user=user).exclude(
+            parent_project__status__in=["archived", "complete"]
+        )
 
     def clean(self):
         cleaned = super().clean()

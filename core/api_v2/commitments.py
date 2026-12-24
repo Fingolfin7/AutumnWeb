@@ -37,7 +37,6 @@ from core.commitments import (
     get_commitment_progress,
     reconcile_commitment,
 )
-from core.api_helpers import _iso_value
 from core.models import (
     Commitment,
     CommitmentAdjustment,
@@ -167,6 +166,16 @@ def _iso(value):
     if timezone.is_naive(value):
         value = value.replace(tzinfo=datetime_timezone.utc)
     return value.astimezone(datetime_timezone.utc).isoformat()
+
+
+def _iso_value(value):
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {key: _iso_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_iso_value(item) for item in value]
+    return value
 
 
 def _filter_payload(commitment):

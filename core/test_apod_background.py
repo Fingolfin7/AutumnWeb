@@ -76,4 +76,4 @@ class ApodBackgroundTests(TestCase):
     def test_failed_refresh_keeps_last_good_background(self):
         apod._cached_nasa_data = {"image_url": "https://assets.science.nasa.gov/last.jpg"}
         with patch.object(apod.requests, "get", side_effect=ConnectionError("offline")):
-            self.assertEqual(apod.nasa_apod_background(), "https://assets.science.nasa.gov/last.jpg")
+            self.assertEqual(apod.nasa_apod_media()["image_url"], "https://assets.science.nasa.gov/last.jpg")

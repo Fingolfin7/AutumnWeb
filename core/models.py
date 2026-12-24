@@ -1,4 +1,4 @@
-from datetime import datetime, time, timezone as dt_tz
+from datetime import time, timezone as dt_tz
 import uuid
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -6,9 +6,6 @@ from django.db import models
 from django.utils import timezone
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
-import logging
-
-logger = logging.getLogger('models')
 
 
 status_choices = (
@@ -17,9 +14,6 @@ status_choices = (
     ('complete', 'Complete'),
     ('archived', 'Archived')
 )
-
-
-User._meta.get_field('email')._unique = True  # make email field unique
 
 
 class MCPGrant(models.Model):
@@ -147,7 +141,6 @@ class Tag(models.Model):
         return f"{self.name} ({self.user.username})"
 
 
-# model to track the projects that a user is working on
 class Projects(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     name = models.CharField(max_length=255)
@@ -162,12 +155,6 @@ class Projects(models.Model):
     metric_kind = models.CharField(max_length=10, choices=(('total', 'Total'), ('latest', 'Latest')), default='latest', db_default='latest')
     metric_start = models.FloatField(null=True, blank=True)
     metric_target = models.FloatField(null=True, blank=True)
-
-    # Dropped in S12: totals are always derived (core/totals.py). The legacy
-    # creation kwarg is accepted and ignored.
-    def __init__(self, *args, **kwargs):
-        kwargs.pop("total_time", None)
-        super().__init__(*args, **kwargs)
     description = models.TextField(null=True, blank=True)
     context = models.ForeignKey(
         Context,
@@ -191,11 +178,7 @@ class Projects(models.Model):
         return f"{self.name} ({self.user.username})"
 
     def save(self, *args, **kwargs):
-        """Ensure projects always have a context.
-
-        If none is provided, assign the per-user 'General' context.
-        This makes behavior consistent for imports/legacy data and any code path that bypasses forms.
-        """
+        """Give a project saved without a context the user's 'General' one."""
         if self.context_id is None and self.user_id is not None:
             general, _ = Context.objects.get_or_create(
                 user=self.user,
@@ -216,17 +199,13 @@ class SubProjects(models.Model):
     completed_at = models.DateTimeField(null=True, blank=True)
     parent_project = models.ForeignKey(Projects, on_delete=models.CASCADE, related_name='subprojects')
 
-    # Dropped in S12: totals are always derived (core/totals.py).
-    def __init__(self, *args, **kwargs):
-        kwargs.pop("total_time", None)
-        super().__init__(*args, **kwargs)
-
     class Meta:
         verbose_name_plural = 'SubProjects'
         unique_together = ('name', 'parent_project')
 
     def __str__(self):
         return f"{self.name} ({self.parent_project.name}) ({self.user.username})"
+
 
 class SessionSubproject(models.Model):
     session = models.ForeignKey(
@@ -235,7 +214,7 @@ class SessionSubproject(models.Model):
         db_column='sessions_id',
         related_name='subproject_links',
         # The (session, subproject) unique constraint's prefix covers session
-        # lookups; the PG benchmark showed the standalone index redundant.
+        # lookups.
         db_index=False,
     )
     subproject = models.ForeignKey(
@@ -274,14 +253,8 @@ class Sessions(models.Model):
     note = models.TextField(null=True, blank=True)
     version = models.IntegerField(default=1, db_default=1)
 
-    # Dropped in S12: is_active and crosses_dst_transition became derived
-    # properties (below). Legacy creation kwargs are accepted and ignored so
-    # long-standing call sites keep working.
-    _LEGACY_INIT_KWARGS = ("is_active", "crosses_dst_transition")
-
     def __init__(self, *args, **kwargs):
-        for legacy in self._LEGACY_INIT_KWARGS:
-            kwargs.pop(legacy, None)
+        kwargs.pop("is_active", None)  # derived from end_time below
         super().__init__(*args, **kwargs)
 
     class Meta:
@@ -289,8 +262,6 @@ class Sessions(models.Model):
         ordering = ['-end_time']
 
         indexes = [
-            # (user, project) dropped after the PG benchmark: the S5
-            # (user, end_time) indexes cover the hot paths within ~0.5ms.
             models.Index(
                 fields=['user', 'start_time', 'id'],
                 name='sess_active_user_start_idx',
@@ -336,67 +307,16 @@ class Sessions(models.Model):
 
     @property
     def duration(self):
-        """
-        Return the duration of the session in minutes or None if the session is still active
-        :return:
-        """
-        if self.is_active:
-            start_time = self._ensure_aware(self.start_time)
-            if not start_time:
-                return None
-            return round(
-                (
-                    timezone.now().astimezone(dt_tz.utc)
-                    - start_time.astimezone(dt_tz.utc)
-                ).total_seconds()
-                / 60.0,
-                4,
-            )
-        else:
-            start_time = self._ensure_aware(self.start_time)
-            end_time = self._ensure_aware(self.end_time)
-            if not start_time or not end_time:
-                return None
-            # Measure elapsed time by absolute instant to avoid DST wall-clock artifacts.
-            return round(
-                (
-                    end_time.astimezone(dt_tz.utc)
-                    - start_time.astimezone(dt_tz.utc)
-                ).total_seconds()
-                / 60.0,
-                4,
-            )
-
-    @staticmethod
-    def _ensure_aware(dt: datetime | None) -> datetime | None:
-        if dt is None:
-            return None
-        if timezone.is_naive(dt):
-            return timezone.make_aware(dt, timezone.get_default_timezone())
-        return dt
-
-    @classmethod
-    def _compute_crosses_dst_transition(
-        cls, start_time: datetime | None, end_time: datetime | None
-    ) -> bool:
-        start_aware = cls._ensure_aware(start_time)
-        end_aware = cls._ensure_aware(end_time)
-        if not start_aware or not end_aware:
-            return False
-
-        default_tz = timezone.get_default_timezone()
-        start_local = timezone.localtime(start_aware, default_tz)
-        end_local = timezone.localtime(end_aware, default_tz)
-        return start_local.utcoffset() != end_local.utcoffset()
+        """Elapsed minutes, up to now while the timer is running."""
+        end_time = self.end_time or timezone.now()
+        # Measure elapsed time by absolute instant to avoid DST wall-clock artifacts.
+        elapsed = end_time.astimezone(dt_tz.utc) - self.start_time.astimezone(dt_tz.utc)
+        return round(elapsed.total_seconds() / 60.0, 4)
 
     @property
     def is_active(self):
         """Derived timer state: a session is active until it has an end."""
         return self.end_time is None
-
-    @property
-    def crosses_dst_transition(self):
-        return self._compute_crosses_dst_transition(self.start_time, self.end_time)
 
 
 class ProjectReading(models.Model):
@@ -417,7 +337,7 @@ class ProjectReading(models.Model):
 
 
 class SessionEmbedding(models.Model):
-    """A session's search vector, written only by `manage.py embed_sessions`.
+    """A session's search vector, written by core.services.semantic_search.
 
     `text_digest` hashes the exact text that was embedded (project name,
     subproject names and note), so a note edit or a rename makes the row stale
@@ -434,8 +354,8 @@ class SessionEmbedding(models.Model):
 class ProjectEmbedding(models.Model):
     """A project's search vector (name, description and subproject names).
 
-    Written by `manage.py embed_sessions` alongside the session vectors and
-    made stale by its digest the same way.
+    Written alongside the session vectors and made stale by its digest the
+    same way.
     """
     project = models.OneToOneField(Projects, on_delete=models.CASCADE, related_name='embedding')
     model = models.CharField(max_length=64)
@@ -556,8 +476,6 @@ class TimerReminder(models.Model):
 
     def clean(self):
         super().clean()
-        if self.mode not in {choice[0] for choice in self.MODE_CHOICES}:
-            raise ValidationError({"mode": "Unknown reminder mode."})
         if self.active and self.next_fire_at is None:
             raise ValidationError({"next_fire_at": "Active reminders need a next fire time."})
         if self.mode == "interval" and (
@@ -603,7 +521,7 @@ class NotificationPreference(models.Model):
         default=False,
         db_default=False,
     )
-    # The OpenAI model and effort that write the email's note recap; the form
+    # The OpenAI model and effort that write the email's note recap; the API
     # limits the model to llm_insights.services.handlers.OPENAI_MODELS.
     weekly_recap_model = models.CharField(max_length=40, default="gpt-6-luna", db_default="gpt-6-luna")
     weekly_recap_effort = models.CharField(
@@ -819,9 +737,6 @@ class ScheduledReminder(models.Model):
         super().clean()
         errors = {}
 
-        if self.cadence not in {choice[0] for choice in self.CADENCE_CHOICES}:
-            errors["cadence"] = "Unknown reminder cadence."
-
         chosen = [
             field_name
             for field_name in self.TARGET_FIELDS
@@ -966,18 +881,6 @@ class NotificationEvent(models.Model):
                 name="notifyevent_status_valid",
             ),
         ]
-
-    def clean(self):
-        super().clean()
-        errors = {}
-        if self.scheduled_reminder_id and self.scheduled_reminder.user_id != self.user_id:
-            errors["scheduled_reminder"] = (
-                "Scheduled reminder source must belong to the event user."
-            )
-        if self.commitment_id and self.commitment.user_id != self.user_id:
-            errors["commitment"] = "Commitment source must belong to the event user."
-        if errors:
-            raise ValidationError(errors)
 
 
 class NotificationDelivery(models.Model):
@@ -1137,12 +1040,7 @@ class Commitment(models.Model):
 
     @property
     def target_object(self):
-        return {
-            'project': self.project,
-            'subproject': self.subproject,
-            'context': self.context,
-            'tag': self.tag,
-        }.get(self.aggregation_type)
+        return getattr(self, self.aggregation_type)
 
     @property
     def target_name(self):
@@ -1151,25 +1049,12 @@ class Commitment(models.Model):
 
     def clean(self):
         super().clean()
-        targets = {
-            'project': self.project,
-            'subproject': self.subproject,
-            'context': self.context,
-            'tag': self.tag,
-        }
-
-        active_targets = [key for key, value in targets.items() if value is not None]
-        if len(active_targets) != 1:
+        targets = [kind for kind, _ in aggregation_type_choices if getattr(self, kind) is not None]
+        if len(targets) != 1:
             raise ValidationError('Exactly one commitment target must be set.')
-
-        if self.aggregation_type not in targets:
-            raise ValidationError('Invalid aggregation type selected.')
-
-        if targets.get(self.aggregation_type) is None:
+        if targets != [self.aggregation_type]:
             raise ValidationError('Aggregation type must match the selected target.')
-
-        target = targets[self.aggregation_type]
-        if getattr(target, 'user_id', None) != self.user_id:
+        if self.target_object.user_id != self.user_id:
             raise ValidationError('Commitment target must belong to the same user.')
 
 

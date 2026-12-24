@@ -59,7 +59,6 @@ class SessionServiceFlooringTests(TestCase):
             start_time=start,
             end_time=end,
             auto_stop_at=auto_stop_at,
-            is_active=False,
         )
 
         self.assertEqual(session.start_time.microsecond, 0)

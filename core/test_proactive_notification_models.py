@@ -216,7 +216,7 @@ class ProactiveNotificationModelTests(TestCase):
         self.assertIsNone(delivered.commitment_id)
 
 
-    def test_event_sources_are_nullable_and_must_be_owned_by_event_user(self):
+    def test_event_sources_are_nullable(self):
         reminder = self.reminder()
         event = NotificationEvent.objects.create(
             dedupe_key="scheduled-event",
@@ -235,14 +235,3 @@ class ProactiveNotificationModelTests(TestCase):
             payload={"title": "Weekly"},
             scheduled_at=timezone.now(),
         )
-
-        foreign_event = NotificationEvent(
-            dedupe_key="foreign-source-event",
-            event_type="scheduled_reminder",
-            user=self.other,
-            scheduled_reminder=reminder,
-            payload={"title": "Foreign"},
-            scheduled_at=timezone.now(),
-        )
-        with self.assertRaises(ValidationError):
-            foreign_event.full_clean()

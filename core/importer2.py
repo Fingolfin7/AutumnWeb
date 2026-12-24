@@ -506,7 +506,6 @@ def import_format2(user, document, *, force=False, import_into_context=None):
                     end_time=session_data["end"],
                     auto_stop_at=None,
                     note=session_data["note"],
-                    is_active=False,
                     allocations=allocations,
                 )
                 sessions_imported += 1
@@ -517,7 +516,6 @@ def import_format2(user, document, *, force=False, import_into_context=None):
                 "project": project,
                 "start_time": session_data["start"],
                 "end_time": session_data["end"],
-                "is_active": False,
                 "note": session_data["note"],
             }
             if session_data["uuid"] is not None:

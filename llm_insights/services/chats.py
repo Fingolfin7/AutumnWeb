@@ -30,9 +30,6 @@ def group_chats_by_recency(chats):
         ("Older", []),
     ]
     for chat in chats:
-        if not chat.updated_at:
-            buckets[3][1].append(chat)
-            continue
         days_diff = (today - timezone.localtime(chat.updated_at).date()).days
         if days_diff <= 0:
             buckets[0][1].append(chat)
@@ -46,9 +43,7 @@ def group_chats_by_recency(chats):
 
 
 def fallback_chat_title(user_prompt):
-    title = re.sub(r"\s+", " ", (user_prompt or "").strip())
-    if not title:
-        return "New Chat"
+    title = re.sub(r"\s+", " ", user_prompt.strip())
     return title[:40] + "..." if len(title) > 40 else title
 
 
@@ -56,14 +51,11 @@ def build_chat_title_prompt(conversation_history):
     visible_messages = [
         msg
         for msg in conversation_history
-        if msg.get("role") in {"user", "assistant"} and msg.get("content")
+        if msg["role"] in {"user", "assistant"} and msg["content"]
     ]
-    if not visible_messages:
-        return ""
-
     transcript_parts = []
     for msg in visible_messages[-8:]:
-        content = re.sub(r"\s+", " ", str(msg.get("content", ""))).strip()
+        content = re.sub(r"\s+", " ", msg["content"]).strip()
         if len(content) > 1200:
             content = f"{content[:1200]}..."
         transcript_parts.append(f"{msg['role'].title()}: {content}")
@@ -77,39 +69,29 @@ def build_chat_title_prompt(conversation_history):
     )
 
 
-def clean_generated_chat_title(raw_title, fallback_title):
-    title = re.sub(r"^```(?:text)?|```$", "", (raw_title or "").strip()).strip()
+def clean_generated_chat_title(raw_title):
+    title = re.sub(r"^```(?:text)?|```$", "", raw_title.strip()).strip()
     title = re.sub(r"^(title\s*:\s*)", "", title, flags=re.IGNORECASE).strip()
-    title = title.strip("\"'` ")
-    if not title:
-        return fallback_title
-    if "\n" in title:
-        title = title.splitlines()[0].strip()
+    title = title.strip("\"'` ").split("\n")[0].strip()
     title = re.sub(r"\s+", " ", title)
     title = title.rstrip(".:;,- ")
     if len(title) > 80:
         title = title[:77].rstrip() + "..."
-    return title or fallback_title
+    return title
 
 
-async def generate_and_save_chat_title(
-    chat_obj, llm_handler, conversation_history, fallback_title=None
-):
-    prompt = build_chat_title_prompt(conversation_history)
-    if not prompt:
-        return fallback_title or getattr(chat_obj, "title", "New Chat")
-
-    fallback_title = fallback_title or getattr(chat_obj, "title", None) or "New Chat"
+async def generate_and_save_chat_title(chat_id, llm_handler, conversation_history):
+    """Name the chat from its conversation, or leave its title when that fails."""
     try:
-        raw_title = await llm_handler.generate_chat_title(prompt)
+        raw_title = await llm_handler.generate_chat_title(
+            build_chat_title_prompt(conversation_history)
+        )
     except Exception:
-        return fallback_title
+        return
 
-    title = clean_generated_chat_title(raw_title, fallback_title)
-    if title == fallback_title:
-        return title
-
-    chat_id = getattr(chat_obj, "id", chat_obj)
+    title = clean_generated_chat_title(raw_title)
+    if not title:
+        return
 
     def save_title():
         chat = LLMChat.objects.get(id=chat_id)
@@ -117,72 +99,23 @@ async def generate_and_save_chat_title(
         chat.save(update_fields=["title", "updated_at"])
 
     await database_sync_to_async(save_title)()
-    if hasattr(chat_obj, "title"):
-        chat_obj.title = title
-    return title
 
 
-def serialize_message(
-    message,
-    *,
-    include_metadata=False,
-    include_auth_source=False,
-    include_id=False,
-    include_attachments=False,
-    send_files=None,
-):
-    data = {
-        "role": message.role,
-        "content": message.content,
-        "sources": message.metadata.get("sources", []),
-        "model": message.metadata.get("model", ""),
-    }
-    if include_id:
-        data["id"] = message.pk
-    if include_metadata:
-        data["metadata"] = message.metadata
-    else:
-        data["usage"] = message.metadata.get("usage", {})
-        data["refusal"] = message.metadata.get("refusal", False)
-    if include_auth_source:
-        data["auth_source"] = message.metadata.get("auth_source", "")
-    if include_attachments and message.role == "user":
-        attachments = [
-            attachment_payload(
-                a, send_file=send_files is None or a.id in send_files, earlier=True
-            )
-            for a in message.attachments.all()
-        ]
-        if attachments:
-            data["attachments"] = attachments
-    return data
-
-
-def load_chat_history(
-    chat_obj,
-    *,
-    include_metadata=False,
-    include_auth_source=False,
-    include_attachments=False,
-    include_ids=False,
-    send_files=None,
-):
-    """include_attachments reads attached files back from storage, for the
-    history a handler resends to the model: those in send_files (ids), or all
-    when it is None; the rest are named in a note instead."""
-    messages = chat_obj.messages.all()
-    if include_attachments:
-        messages = messages.prefetch_related("attachments")
+def load_chat_history(chat_obj, send_files):
+    """The turns a handler resends to the model. Attached files in send_files
+    (ids) are read back from storage; the rest are named in a note instead."""
     return [
-        serialize_message(
-            message,
-            include_id=include_ids,
-            include_metadata=include_metadata,
-            include_auth_source=include_auth_source,
-            include_attachments=include_attachments,
-            send_files=send_files,
-        )
-        for message in messages
+        {
+            "id": message.pk,
+            "role": message.role,
+            "content": message.content,
+            "refusal": message.metadata.get("refusal", False),
+            "attachments": [
+                attachment_payload(a, send_file=a.id in send_files, earlier=True)
+                for a in message.attachments.all()
+            ],
+        }
+        for message in chat_obj.messages.prefetch_related("attachments")
     ]
 
 
@@ -190,9 +123,7 @@ class QuestionAlreadyAnswered(ValueError):
     pass
 
 
-async def save_llm_messages(chat_obj, messages_to_save, *, session_filters=None, answer_message_id=None):
-    chat_id = getattr(chat_obj, "id", chat_obj)
-
+async def save_llm_messages(chat_id, messages_to_save, *, session_filters=None, answer_message_id=None):
     def create_messages():
         with transaction.atomic():
             chat = LLMChat.objects.select_for_update().get(id=chat_id)
@@ -234,7 +165,7 @@ async def save_llm_messages(chat_obj, messages_to_save, *, session_filters=None,
 
 
 async def save_partial_stream_messages(
-    chat_obj,
+    chat_id,
     previous_history,
     llm_handler,
     user_prompt,
@@ -247,31 +178,10 @@ async def save_partial_stream_messages(
     answer_message_id=None,
 ):
     current_history = llm_handler.get_conversation_history() if llm_handler else []
-    pending_messages = (
-        current_history[len(previous_history):]
-        if len(current_history) >= len(previous_history)
-        else []
-    )
-
-    if pending_messages:
-        has_assistant = any(msg.get("role") == "assistant" for msg in pending_messages)
-        if not has_assistant:
-            pending_messages.append(
-                {
-                    "role": "assistant",
-                    "content": assistant_content,
-                    "model": model,
-                    "usage": {"prompt": 0, "response": 0},
-                    "error": True,
-                    "error_message": error_message,
-                }
-            )
-    elif user_prompt:
-        user_entry = {"role": "user", "content": user_prompt}
-        if attachments:
-            user_entry["attachments"] = attachments
-        pending_messages = [
-            user_entry,
+    pending_messages = current_history[len(previous_history):]
+    if not any(msg["role"] == "assistant" for msg in pending_messages):
+        pending_messages += [
+            {"role": "user", "content": user_prompt, "attachments": attachments},
             {
                 "role": "assistant",
                 "content": assistant_content,
@@ -281,7 +191,5 @@ async def save_partial_stream_messages(
                 "error_message": error_message,
             },
         ]
-
-    if pending_messages:
-        await save_llm_messages(chat_obj, pending_messages, session_filters=session_filters,
-                                answer_message_id=answer_message_id)
+    await save_llm_messages(chat_id, pending_messages, session_filters=session_filters,
+                            answer_message_id=answer_message_id)

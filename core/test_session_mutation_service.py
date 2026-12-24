@@ -51,7 +51,6 @@ class SessionMutationServiceTests(TestCase):
             session.pk,
             user=self.user,
             end_time=start + timedelta(minutes=40),
-            is_active=False,
         )
         self.assertAlmostEqual(self.project_total(), 40, places=2)
         self.assertAlmostEqual(self.subproject_total(), 40, places=2)
@@ -60,7 +59,6 @@ class SessionMutationServiceTests(TestCase):
             session.pk,
             user=self.user,
             end_time=None,
-            is_active=True,
         )
         self.assertEqual(self.project_total(), 0)
         self.assertEqual(self.subproject_total(), 0)
@@ -77,7 +75,7 @@ class SessionMutationServiceTests(TestCase):
         )
 
         SessionMutationService.mutate_session(
-            session.pk, user=self.user, subprojects=[]
+            session.pk, user=self.user, allocations=[]
         )
 
         self.assertAlmostEqual(self.project_total(), 25, places=2)

@@ -11,7 +11,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from core.api_v2.exceptions import V2APIView
-from core.forms import NotificationPreferenceForm, ScheduledReminderForm
+from core.forms import ScheduledReminderForm
 from core.models import Commitment, ScheduledReminder
 from core.services.project_health import weekly_metric_progress
 from core.services.proactive_notifications import (
@@ -195,16 +195,9 @@ class NotificationPreferencesView(V2APIView):
         serializer = NotificationPreferencePatchSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         preference = ensure_notification_preferences(request.user)
-        merged = {
-            field: serializer.validated_data.get(field, getattr(preference, field))
-            for field in NotificationPreferenceForm.Meta.fields
-        }
-        form = NotificationPreferenceForm(merged, instance=preference, user=request.user)
-        if not form.is_valid():
-            raise ValidationError(_form_errors(form))
+        for field, value in serializer.validated_data.items():
+            setattr(preference, field, value)
         try:
-            preference = form.save(commit=False)
-            preference.user = request.user
             reschedule_notification_preferences(preference)
         except DjangoValidationError as exc:
             raise ValidationError(_django_error(exc)) from exc

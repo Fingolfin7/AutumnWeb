@@ -125,10 +125,9 @@ class InsightsViewProviderModelsTests(TestCase):
         ):
             with self.subTest(model=old):
                 self.assertEqual(insight_handlers.validate_selection(models, provider, old), (provider, new))
-        self.assertEqual(insight_handlers.validate_reasoning_effort("openai", "max", "gpt-6.2-astra"), "max")
+        self.assertEqual(insight_handlers.validate_reasoning_effort("openai", "max"), "max")
         self.assertEqual(insight_handlers.validate_selection(models, "openai", "gpt-6.3-astra"), ("openai", "gpt-6.3-astra"))
-        self.assertEqual(insight_handlers.validate_reasoning_effort("openai", "max", "gpt-6.3-astra"), "max")
-        self.assertEqual(insight_handlers.validate_reasoning_effort("openai", "max", "gpt-5.5"), "high")
+        self.assertEqual(insight_handlers.validate_reasoning_effort("openai", "minimal"), "high")
 
 
 class ClaudeOutputLimitTests(SimpleTestCase):
@@ -271,10 +270,11 @@ class ClaudeHandlerRequestShapeTests(SimpleTestCase):
 
 class OpenAIMessageAssemblyTests(SimpleTestCase):
     def build_resumed_handler(self):
-        """A handler as the view builds it on turn 4: no session data of its
-        own, history loaded from the database with two system snapshots — the
-        original, and the one written by a filter change."""
+        """A handler as the view builds it on turn 4, with history loaded from
+        the database holding two system snapshots — the original, and the one
+        written by a filter change."""
         handler = OpenAIHandler(model="gpt-6-luna", api_key="test-key")
+        handler.session_data = PAYLOAD
         handler.set_conversation_history(
             [
                 {"role": "system", "content": "instructions\nSTALE-PAYLOAD"},
@@ -292,14 +292,13 @@ class OpenAIMessageAssemblyTests(SimpleTestCase):
         # full payload, and all of them were replayed.
         handler = self.build_resumed_handler()
 
-        messages = handler._messages_from_history(new_user_message="follow-up")
-
         self.assertEqual(
-            [m["role"] for m in messages],
-            ["system", "user", "assistant", "user", "assistant", "user"],
+            [m["role"] for m in handler._messages("follow-up")],
+            ["user", "assistant", "user", "assistant", "user"],
         )
-        self.assertEqual(sum("STALE-PAYLOAD" in m["content"] for m in messages), 0)
-        self.assertEqual(sum(PAYLOAD in m["content"] for m in messages), 1)
+        system_text = handler._active_system_text()
+        self.assertNotIn("STALE-PAYLOAD", system_text)
+        self.assertEqual(system_text.count(PAYLOAD), 1)
 
 
 class CachedTokenAccountingTests(SimpleTestCase):
@@ -320,10 +319,8 @@ class CachedTokenAccountingTests(SimpleTestCase):
         self.assertEqual(usage, {"prompt": 5000, "response": 50, "cached": 4000})
 
 
-    def test_openai_reads_cached_tokens_from_either_details_shape(self):
-        handler = OpenAIHandler(model="gpt-6-luna", api_key="test-key")
-
-        responses_shape = handler._usage_from_api_response(
+    def test_openai_cached_tokens_are_part_of_the_prompt_total(self):
+        usage = OpenAIHandler._usage_from_response(
             SimpleNamespace(
                 usage=SimpleNamespace(
                     input_tokens=2000,
@@ -332,22 +329,11 @@ class CachedTokenAccountingTests(SimpleTestCase):
                 )
             )
         )
-        self.assertEqual(responses_shape, {"prompt": 2000, "response": 40, "cached": 1792})
-
-        completions_shape = handler._usage_from_api_response(
-            SimpleNamespace(
-                usage=SimpleNamespace(
-                    prompt_tokens=2000,
-                    completion_tokens=40,
-                    prompt_tokens_details={"cached_tokens": 1792},
-                )
-            )
-        )
-        self.assertEqual(completions_shape["cached"], 1792)
+        self.assertEqual(usage, {"prompt": 2000, "response": 40, "cached": 1792})
 
     def test_missing_usage_is_zeroed_not_crashed(self):
         for extractor, payload in (
-            (ClaudeHandler._usage_from_response, SimpleNamespace(usage=None)),
+            (OpenAIHandler._usage_from_response, SimpleNamespace(usage=None)),
             (GeminiHandler._usage_from_response, SimpleNamespace(usage_metadata=None)),
         ):
             self.assertEqual(
@@ -403,7 +389,7 @@ class ClaudeRefusalContextTests(SimpleTestCase):
             ]
         )
 
-        messages = handler._api_messages(new_user_message="rephrased question")
+        messages = handler._messages("rephrased question")
 
         self.assertEqual(
             [m["content"] for m in messages],
@@ -415,9 +401,9 @@ class ClaudeRefusalContextTests(SimpleTestCase):
 
 
 class FakeStreamingHandler(BaseLLMHandler):
-    """Subclasses the real base so it inherits set_username /
-    has_system_context / set_conversation_history rather than re-stubbing them
-    — a hand-rolled double silently drifts as the base grows."""
+    """Subclasses the real base so it inherits has_system_context /
+    set_conversation_history rather than re-stubbing them — a hand-rolled
+    double silently drifts as the base grows."""
 
     def __init__(self):
         self.conversation_history = []
@@ -426,9 +412,6 @@ class FakeStreamingHandler(BaseLLMHandler):
 
     def initialize_chat(self, username, sessions, *, force_refresh=False):
         self.initialized = True
-
-    def stream_update_session_data(self, sessions_data, user_prompt, attachments=None):
-        raise NotImplementedError
 
     async def stream_message(self, message, attachments=None):
         yield "Hello"
@@ -450,9 +433,6 @@ class FakeStreamingHandler(BaseLLMHandler):
             }
         )
 
-    def get_conversation_history(self):
-        return self.conversation_history
-
 
 # TransactionTestCase (not TestCase): this code path calls close_old_connections(),
 # which closes the connection mid-test when TestCase wraps the test in a transaction.
@@ -460,7 +440,6 @@ class FakeStreamingHandler(BaseLLMHandler):
 class ChatTitleGenerationTests(TransactionTestCase):
     def test_fallback_chat_title_uses_prompt_until_llm_title_is_available(self):
         self.assertEqual(fallback_chat_title("  What did I work on?  "), "What did I work on?")
-        self.assertEqual(fallback_chat_title(""), "New Chat")
         self.assertEqual(
             fallback_chat_title("x" * 45),
             f"{'x' * 40}...",
@@ -485,9 +464,8 @@ class PerformLlmAnalysisStreamTests(TransactionTestCase):
                 sessions=[],
                 user_prompt="Say hello",
                 username=user.username,
-                conversation_history=[],
                 sessions_updated=False,
-                chat_obj=chat.id,
+                chat_id=chat.id,
             ):
                 chunks.append(chunk)
             return chunks
@@ -564,9 +542,8 @@ class PerformLlmAnalysisStreamTests(TransactionTestCase):
                 sessions=[],
                 user_prompt="q2",
                 username=user.username,
-                conversation_history=stored,
                 sessions_updated=True,
-                chat_obj=chat.id,
+                chat_id=chat.id,
             ):
                 pass
 

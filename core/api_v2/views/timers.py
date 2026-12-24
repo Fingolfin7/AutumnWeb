@@ -165,7 +165,6 @@ class TimersView(V2APIView):
             "project": project,
             "start_time": start_time,
             "auto_stop_at": None,
-            "is_active": True,
             "note": data.get("note"),
             "subprojects": subprojects,
         }
@@ -247,7 +246,7 @@ class TimerStopView(V2APIView):
                 {"end": ["End must be on or after the session start."]}
             )
         _check_session_reading(session.project, data.get("reading"))
-        allocations = None
+        allocations = UNSET
         if "subproject_allocations" in data:
             allocations = _explicit_allocation_pairs(
                 request.user, session.project, data["subproject_allocations"]
@@ -258,17 +257,11 @@ class TimerStopView(V2APIView):
                     session.pk,
                     user=request.user,
                     end_time=end_time,
-                    is_active=False,
                     auto_stop_at=None,
                     note=data["note"] if "note" in data else UNSET,
+                    allocations=allocations,
                     expected_version=expected_version,
                 )
-                if allocations is not None:
-                    session = SessionMutationService.set_allocations(
-                        session.pk,
-                        user=request.user,
-                        allocations=allocations,
-                    )
                 _add_session_reading(session, data.get("reading"))
         except StaleVersionError as exc:
             return _version_conflict(exc.current)
@@ -312,7 +305,6 @@ class TimerRestartView(V2APIView):
                 user=request.user,
                 start_time=restart_time,
                 end_time=None,
-                is_active=True,
                 auto_stop_at=(
                     restart_time + auto_stop_duration if auto_stop_duration else None
                 ),

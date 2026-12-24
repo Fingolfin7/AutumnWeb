@@ -1,60 +1,28 @@
-from anthropic import NOT_GIVEN, AsyncAnthropic
-from typing import Any, AsyncIterator
+from typing import AsyncIterator
+
+from anthropic import AsyncAnthropic
+
 from .attachments import claude_content
-from .base_handler import BaseLLMHandler
-from .session_context import render_session_prompt
+from .base_handler import NO_USAGE, BaseLLMHandler
 
 
 class ClaudeHandler(BaseLLMHandler):
-    # The instructions and the session payload are the largest, most stable part
-    # of every request and get resent on each turn, so they ride in `system` with
-    # a cache breakpoint rather than inside the message list. Anything that
-    # varies per turn (the user's prompt) must stay out of this block or the
-    # cached prefix never matches.
-
     # max_tokens is required by the Messages API — there is no way to leave it
     # unset — so each model gets its documented output ceiling instead of an
     # arbitrary cap.
     MAX_OUTPUT_TOKENS = {
         "claude-fable-5-2": 128000,
-        "claude-fable-5-1": 128000,
         "claude-opus-5-5": 128000,
         "claude-sonnet-5-5": 128000,
         "claude-haiku-5-5": 128000,
-        "claude-fable-5": 128000,
-        "claude-opus-5": 128000,
-        "claude-sonnet-5": 128000,
-        "claude-haiku-4-5": 64000,
     }
     DEFAULT_MAX_OUTPUT_TOKENS = 64000
 
     def __init__(self, model="claude-sonnet-5-5", api_key: str | None = None):
-        self.model = model
+        super().__init__(model)
         if not api_key:
             raise RuntimeError("Claude API key is not configured.")
-        self.api_key = api_key
         self.client = AsyncAnthropic(api_key=api_key)
-        self.username = None
-        self.session_data = None
-        self.conversation_history = []
-        self.system_prompt_template = """
-        You are an expert project and time tracking analyst. Your job is to analyze projects, sessions,
-        and session logs to provide insights based on the data provided.
-
-        The user's name is {username} and this application is known as "Autumn".
-
-        If possible please quote the session notes and dates/times for any insights you provide.
-        All time and duration values are in minutes.
-
-        When formatting text and links please use markdown formatting.
-
-        Sessions data:
-        {session_data}
-        """
-        self.update_session_data_notice = """
-        {username} has updated their session data.
-        Refer to the new session data for the remainder of the conversation.
-        """
 
     def _max_tokens(self) -> int:
         return self.MAX_OUTPUT_TOKENS.get(self.model, self.DEFAULT_MAX_OUTPUT_TOKENS)
@@ -63,7 +31,7 @@ class ClaudeHandler(BaseLLMHandler):
     def _refusal_text(response) -> str | None:
         """Claude Opus 5 and Fable 5 can decline via safety classifiers: HTTP 200,
         stop_reason "refusal", and an empty or partial content list."""
-        if getattr(response, "stop_reason", None) != "refusal":
+        if response.stop_reason != "refusal":
             return None
         details = getattr(response, "stop_details", None)
         category = getattr(details, "category", None)
@@ -74,8 +42,9 @@ class ClaudeHandler(BaseLLMHandler):
         )
 
     def _system_param(self, system_text: str):
-        if not system_text:
-            return NOT_GIVEN
+        """The instructions and the session payload are the largest, most stable
+        part of every request, so they carry a cache breakpoint. Anything that
+        varies per turn must stay out of this block or the prefix never matches."""
         return [
             {
                 "type": "text",
@@ -84,32 +53,24 @@ class ClaudeHandler(BaseLLMHandler):
             }
         ]
 
-    def _api_messages(self, new_user_message: str | None = None, new_attachments=None):
-        """History as Claude messages. System turns are excluded — they are
-        delivered via the `system` parameter, not as conversation.
-
-        Refused turns are excluded too, along with the prompt that triggered
+    def _messages(self, message, attachments=None) -> list:
+        """Refused turns are left out along with the prompt that triggered
         them: replaying content a safety classifier already declined tends to
         trip the same classifier again on the following turn. The pair stays in
         the database so the UI still shows what happened.
         """
-        msgs = []
+        messages = []
         for m in self.conversation_history:
-            if m.get("role") not in ("user", "assistant"):
-                continue
-            if m.get("refusal"):
-                if msgs and msgs[-1]["role"] == "user":
-                    msgs.pop()
-                continue
-            content = m["content"]
             if m["role"] == "user":
-                content = claude_content(content, m.get("attachments"))
-            msgs.append({"role": m["role"], "content": content})
-        if new_user_message is not None:
-            msgs.append(
-                {"role": "user", "content": claude_content(new_user_message, new_attachments)}
-            )
-        return msgs
+                messages.append(
+                    {"role": "user", "content": claude_content(m["content"], m.get("attachments"))}
+                )
+            elif m["role"] == "assistant" and not m.get("refusal"):
+                messages.append({"role": "assistant", "content": m["content"]})
+            elif m["role"] == "assistant" and messages and messages[-1]["role"] == "user":
+                messages.pop()
+        messages.append({"role": "user", "content": claude_content(message, attachments)})
+        return messages
 
     @staticmethod
     def _usage_from_response(response) -> dict[str, int]:
@@ -117,23 +78,17 @@ class ClaudeHandler(BaseLLMHandler):
         full prompt is that plus whatever was written to and read from cache.
         Reporting input_tokens alone understates the prompt once caching works.
         """
-        usage = getattr(response, "usage", None)
-        if not usage:
-            return {"prompt": 0, "response": 0, "cached": 0}
-        cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
-        cache_write = getattr(usage, "cache_creation_input_tokens", 0) or 0
+        usage = response.usage
+        cache_read = usage.cache_read_input_tokens or 0
+        cache_write = usage.cache_creation_input_tokens or 0
         return {
-            "prompt": (getattr(usage, "input_tokens", 0) or 0) + cache_read + cache_write,
-            "response": getattr(usage, "output_tokens", 0) or 0,
+            "prompt": usage.input_tokens + cache_read + cache_write,
+            "response": usage.output_tokens,
             "cached": cache_read,
         }
 
-
-    async def _stream_message_response(
-        self, messages, system_text: str = ""
-    ) -> AsyncIterator[dict[str, Any]]:
+    async def _stream_answer(self, messages, system_text) -> AsyncIterator[str | dict]:
         text = ""
-        final_message = None
         async with self.client.messages.stream(
             model=self.model,
             system=self._system_param(system_text),
@@ -141,39 +96,24 @@ class ClaudeHandler(BaseLLMHandler):
             max_tokens=self._max_tokens(),
         ) as stream:
             async for delta in stream.text_stream:
-                if delta:
-                    text += str(delta)
-                    yield {"type": "delta", "text": str(delta)}
-            final_message = await stream.get_final_message()
+                text += delta
+                yield delta
+            response = await stream.get_final_message()
 
-        sources = []
-        citations = getattr(final_message, "citations", None)
-        if citations:
-            for citation in citations:
-                url = getattr(citation, "url", None)
-                if url:
-                    sources.append(
-                        {
-                            "link": url,
-                            "title": getattr(citation, "title", url),
-                        }
-                    )
-
-        usage = self._usage_from_response(final_message)
-        refusal = self._refusal_text(final_message)
+        refusal = self._refusal_text(response)
         if refusal:
-            text = f"{text}\n\n{refusal}".strip() if text else refusal
+            text = f"{text}\n\n{refusal}".strip()
         yield {
-            "type": "final",
-            "text": text or "(No content)",
-            "sources": sources,
-            "usage": usage,
+            "content": text or "(No content)",
+            "usage": self._usage_from_response(response),
             "refusal": bool(refusal),
-            "response": final_message,
         }
 
+    def _failed_answer(self, exc) -> dict:
+        return {"content": f"Claude error: {exc}", "usage": NO_USAGE}
+
     async def generate_chat_title(self, prompt: str) -> str:
-        resp = await self.client.messages.create(
+        response = await self.client.messages.create(
             model=self.model,
             messages=[
                 {
@@ -187,95 +127,8 @@ class ClaudeHandler(BaseLLMHandler):
             ],
             max_tokens=40,
         )
-        text = ""
-        if resp and resp.content:
-            for block in resp.content:
-                block_text = getattr(block, "text", "")
-                if block_text:
-                    text += str(block_text)
-        return text
-
-    async def stream_update_session_data(
-        self, sessions_data, user_prompt, attachments=None
-    ) -> AsyncIterator[str]:
-        """Update session data and stream the assistant response."""
-        self.initialize_chat(self.username, sessions_data, force_refresh=True)
-        update_prompt = self._build_system_text(
-            self.update_session_data_notice.format(username=self.username)
-        )
-        msgs = self._api_messages(
-            new_user_message=user_prompt, new_attachments=attachments
-        )
-
-        result = None
-        try:
-            system_text = render_session_prompt(update_prompt, self.session_data)
-            async for event in self._stream_message_response(msgs, system_text):
-                if event.get("type") == "delta":
-                    yield event.get("text", "")
-                elif event.get("type") == "final":
-                    result = event
-        except Exception as e:
-            result = {
-                "text": f"Claude error: {e}",
-                "sources": [],
-                "usage": {"prompt": 0, "response": 0, "cached": 0},
-                "response": None,
-            }
-            yield result["text"]
-
-        self.conversation_history.append({"role": "system", "content": update_prompt})
-        self.conversation_history.append(self._user_entry(user_prompt, attachments))
-        self.conversation_history.append(
-            {
-                "role": "assistant",
-                "content": result["text"],
-                "sources": result.get("sources", []),
-                "model": self.model,
-                "usage": result.get("usage", {"prompt": 0, "response": 0, "cached": 0}),
-                "refusal": bool(result.get("refusal")),
-            }
-        )
-
-    async def stream_message(self, message, attachments=None) -> AsyncIterator[str]:
-        """Send a message to Claude and stream response text chunks."""
-        system_text = self._active_system_text()
-        if not self.has_system_context():
-            self.conversation_history.append(
-                {"role": "system", "content": self._build_system_text()}
-            )
-        msgs = self._api_messages(new_user_message=message, new_attachments=attachments)
-
-        result = None
-        try:
-            async for event in self._stream_message_response(msgs, system_text):
-                if event.get("type") == "delta":
-                    yield event.get("text", "")
-                elif event.get("type") == "final":
-                    result = event
-        except Exception as e:
-            result = {
-                "text": f"Claude error: {e}",
-                "sources": [],
-                "usage": {"prompt": 0, "response": 0, "cached": 0},
-                "response": None,
-            }
-            yield result["text"]
-
-        self.conversation_history.append(self._user_entry(message, attachments))
-        self.conversation_history.append(
-            {
-                "role": "assistant",
-                "content": result["text"],
-                "sources": result.get("sources", []),
-                "model": self.model,
-                "usage": result.get("usage", {"prompt": 0, "response": 0, "cached": 0}),
-                "refusal": bool(result.get("refusal")),
-            }
-        )
-
-    def get_conversation_history(self) -> list:
-        return self.conversation_history
+        # Thinking blocks have no text.
+        return "".join(getattr(block, "text", "") for block in response.content)
 
     async def aclose(self):
         await self.client.close()

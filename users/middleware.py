@@ -15,7 +15,7 @@ class UserTimezoneMiddleware:
             if request.user.is_authenticated:
                 try:
                     timezone.activate(ZoneInfo(request.user.profile.timezone))
-                except (AttributeError, KeyError, ObjectDoesNotExist, ZoneInfoNotFoundError):
+                except (ObjectDoesNotExist, ZoneInfoNotFoundError):
                     timezone.activate(ZoneInfo(settings.TIME_ZONE))
             return self.get_response(request)
         finally:

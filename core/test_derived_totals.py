@@ -23,21 +23,18 @@ class DerivedTotalsTests(TestCase):
             user=self.user,
             name="Derived Project",
             last_updated=self.stored_fallback,
-            total_time=999999,
         )
         self.subproject_a = SubProjects.objects.create(
             user=self.user,
             parent_project=self.project,
             name="Alpha",
             last_updated=self.stored_fallback,
-            total_time=999999,
         )
         self.subproject_b = SubProjects.objects.create(
             user=self.user,
             parent_project=self.project,
             name="Beta",
             last_updated=self.stored_fallback,
-            total_time=999999,
         )
 
     def _session(self, seconds, *, offset_minutes=0, completed=True, links=()):

@@ -1061,9 +1061,9 @@ paths:
             text/event-stream:
               schema:
                 type: string
-          description: Server-sent events. Emits chat (chat identifiers/URLs), delta
-            (content fragment), done (final content, rendered HTML, sources, usage
-            and model), error, plus keep-alive comment lines.
+          description: Server-sent events. Emits chat (chat ID), delta (content fragment),
+            done (final content, rendered HTML, sources, usage and model), error,
+            plus keep-alive comment lines.
       x-autumn-mcp: exclude
   /api/v2/me/:
     get:

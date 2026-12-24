@@ -1,20 +1,3 @@
-"""
-URL configuration for AutumnWeb project.
-
-The `urlpatterns` list routes URLs to views. For more information please see:
-    https://docs.djangoproject.com/en/4.2/topics/http/urls/
-Examples:
-Function views
-    1. Add an import:  from my_app import views
-    2. Add a URL to urlpatterns:  path('', views.home, name='home')
-Class-based views
-    1. Add an import:  from other_app.views import Home
-    2. Add a URL to urlpatterns:  path('', Home.as_view(), name='home')
-Including another URLconf
-    1. Import the include() function: from django.urls import include, path
-    2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
-"""
-
 from django.contrib import admin
 from django.conf import settings
 from django.conf.urls.static import static
@@ -22,7 +5,6 @@ from django.urls import path, include, reverse_lazy, re_path
 from django.contrib.auth import views as auth_views
 from rest_framework.authtoken.views import obtain_auth_token
 from core import pwa
-from core.spa import spa
 from core.settings_pages import settings_redirect
 from core.mcp import mcp_endpoint
 from core import mcp_oauth
@@ -63,11 +45,6 @@ urlpatterns = [
     ),
     path("profile/", settings_redirect, {"section": "account"}, name="profile"),
     path(
-        "accounts/<str:provider>/disconnect/",
-        user_views.disconnect_social_account,
-        name="disconnect_social_account",
-    ),
-    path(
         "accounts/login/",
         user_views.account_login_redirect,
         name="account_login",
@@ -96,22 +73,9 @@ urlpatterns = [
         name="github_callback",
     ),
     path(
-        "profile/background-dimming/",
-        user_views.set_background_dimming,
-        name="set_background_dimming",
-    ),
-    path(
-        "profile/download-background/",
-        user_views.download_background,
-        name="download_background",
-    ),
-    path(
         "password-reset/",
         user_views.CustomPasswordResetView.as_view(
             template_name="users/password_reset.html",
-            email_template_name="users/email/password_reset.txt",
-            html_email_template_name="users/email/password_reset.html",
-            subject_template_name="users/email/password_reset_subject.txt",
             success_url=reverse_lazy("password_reset_done"),
         ),
         name="password_reset",
@@ -137,10 +101,9 @@ urlpatterns = [
 ]
 
 if settings.DEBUG:
-    if not getattr(settings, "USE_S3", False):
+    if not settings.USE_S3:
         urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
-    urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
-elif getattr(settings, "SERVE_MEDIA", False) and not getattr(settings, "USE_S3", False):
+elif settings.SERVE_MEDIA and not settings.USE_S3:
     from django.views.static import serve as media_serve
 
     urlpatterns += [

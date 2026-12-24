@@ -93,15 +93,9 @@ def _dashboard_payload(data):
     prefetch_related_objects(
         [*data["recent_sessions"], *data["active_timers"]], *_session_prefetches()
     )
-    recent_days = []
-    for date_label, group in data["grouped_sessions"].items():
-        recent_days.append(
-            {
-                "date": datetime.strptime(date_label, "%m-%d-%Y").date(),
-                "total_minutes": round(group["total_duration"], 2),
-                "sessions": _serialize(group["sessions"], many=True, include_note_html=True),
-            }
-        )
+    recent_days = {}
+    for session in data["recent_sessions"]:
+        recent_days.setdefault(timezone.localdate(session.end_time), []).append(session)
     return {
         "today_total": round(data["today_total"], 2),
         "week_total": round(data["week_total"], 2),
@@ -111,7 +105,14 @@ def _dashboard_payload(data):
         "quick_starts": [
             _quick_start_payload(session) for session in data["quick_starts"]
         ],
-        "recent_sessions": recent_days,
+        "recent_sessions": [
+            {
+                "date": day,
+                "total_minutes": round(sum(session.duration for session in sessions), 2),
+                "sessions": _serialize(sessions, many=True, include_note_html=True),
+            }
+            for day, sessions in recent_days.items()
+        ],
         "commitments": [
             {
                 "commitment": serialize_commitment(

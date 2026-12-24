@@ -1,4 +1,9 @@
-from django import forms
+import logging
+import mimetypes
+import os
+
+import requests
+from django.http import FileResponse, HttpResponse
 from django.urls import reverse
 from allauth.socialaccount.forms import DisconnectForm
 from allauth.socialaccount.models import SocialAccount, SocialApp
@@ -22,13 +27,11 @@ from users.codex_auth import (
 )
 from users.context_processors import configured_social_providers
 from users.emails import notify_security
-from users.forms import ProfileUpdateForm, UserUpdateForm
-from users.views import download_background
+from users.forms import AccountUpdateForm
 
+from .me import _background_payload
 
-class AccountUpdateForm(UserUpdateForm):
-    class Meta(UserUpdateForm.Meta):
-        fields = ["username", "email", "first_name", "last_name"]
+logger = logging.getLogger(__name__)
 
 
 class AccountSerializer(serializers.Serializer):
@@ -149,15 +152,10 @@ class AvatarView(V2APIView):
         responses=MediaStatusSerializer,
     )
     def put(self, request):
-        image = request.FILES.get("image")
-        if image is None:
-            raise ValidationError({"image": ["This field is required."]})
-        try:
-            image = ProfileUpdateForm.base_fields["image"].clean(image)
-        except forms.ValidationError as exc:
-            raise ValidationError({"image": list(exc.messages)}) from exc
+        serializer = ImageUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
         profile = request.user.profile
-        profile.image = image
+        profile.image = serializer.validated_data["image"]
         profile.save(update_fields=["image"])
         return Response({"url": profile.image_url})
 
@@ -183,15 +181,10 @@ class BackgroundView(V2APIView):
         responses=MediaStatusSerializer,
     )
     def put(self, request):
-        image = request.FILES.get("image")
-        if image is None:
-            raise ValidationError({"image": ["This field is required."]})
-        try:
-            image = ProfileUpdateForm.base_fields["background_image"].clean(image)
-        except forms.ValidationError as exc:
-            raise ValidationError({"image": list(exc.messages)}) from exc
+        serializer = ImageUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
         profile = request.user.profile
-        profile.background_image = image
+        profile.background_image = serializer.validated_data["image"]
         profile.automatic_background = False
         profile.bing_background = False
         profile.nasa_apod_background = False
@@ -230,7 +223,38 @@ class BackgroundDownloadView(V2APIView):
         },
     )
     def get(self, request):
-        return download_background(request._request)
+        profile = request.user.profile
+        background = _background_payload(profile)
+        if background["mode"] == "none":
+            raise ValidationError(
+                "No automatic background source selected."
+                if profile.automatic_background
+                else "No background image to download."
+            )
+        if background["mode"] == "upload":
+            try:
+                image = profile.background_image.open("rb")
+            except FileNotFoundError as exc:
+                raise ValidationError("Failed to download background image.") from exc
+            return FileResponse(image, as_attachment=True, filename=os.path.basename(image.name))
+
+        url = background["image_url"]
+        if not url:
+            raise ValidationError("No automatic background image available right now.")
+        try:
+            image = requests.get(url, timeout=10)
+            image.raise_for_status()
+        except requests.RequestException as exc:
+            logger.warning("Failed to fetch automatic background for download: %s", exc)
+            raise ValidationError("Failed to download automatic background image.") from exc
+        content_type = image.headers.get("Content-Type") or mimetypes.guess_type(url)[0] or "application/octet-stream"
+        extension = mimetypes.guess_extension(content_type) or ".jpg"
+        filename = f"{background['title']}{extension}".replace(" ", "_")
+        return HttpResponse(
+            image.content,
+            content_type=content_type,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
 
 class ApiKeyView(V2APIView):
@@ -289,13 +313,12 @@ class ChatGPTLoginView(V2APIView):
     def post(self, request):
         self._allowed(request)
         try:
-            code = start_device_code_login()
+            device_code = start_device_code_login()
         except CodexAuthError as exc:
             raise ValidationError({"login": [str(exc)]}) from exc
-        session_data = code.as_session_dict()
-        request.session[self.SESSION_KEY] = session_data
+        request.session[self.SESSION_KEY] = device_code
         return Response(
-            _pending_login_payload(session_data),
+            _pending_login_payload(device_code),
             status=status.HTTP_201_CREATED,
         )
 

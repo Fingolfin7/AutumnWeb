@@ -15,11 +15,11 @@ OPENAI_MODELS = [
 
 
 def provider_models(user):
-    profile = getattr(user, "profile", None)
+    profile = user.profile
     models = {}
-    if profile and (profile.openai_api_key_enc or profile.openai_chatgpt_token_enc):
+    if profile.openai_api_key_enc or profile.openai_chatgpt_token_enc:
         models["openai"] = list(OPENAI_MODELS)
-    if profile and profile.gemini_api_key_enc:
+    if profile.gemini_api_key_enc:
         models["gemini"] = [
             ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"),
             ("gemini-3.8-flash", "Gemini 3.8 Flash"),
@@ -28,7 +28,7 @@ def provider_models(user):
             ("gemini-4-neon", "Gemini 4 Neon"),
             ("gemini-4-carbon", "Gemini 4 Carbon"),
         ]
-    if profile and profile.claude_api_key_enc:
+    if profile.claude_api_key_enc:
         models["claude"] = [
             ("claude-haiku-5-5", "Claude Haiku 5.5"),
             ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
@@ -39,20 +39,18 @@ def provider_models(user):
 
 
 def openai_connection_source(user):
-    profile = getattr(user, "profile", None)
-    if profile and profile.openai_chatgpt_token_enc and profile.openai_api_key_enc:
+    profile = user.profile
+    if profile.openai_chatgpt_token_enc and profile.openai_api_key_enc:
         return "codex_with_api_fallback"
-    if profile and profile.openai_chatgpt_token_enc:
+    if profile.openai_chatgpt_token_enc:
         return "codex"
-    if profile and profile.openai_api_key_enc:
+    if profile.openai_api_key_enc:
         return "profile"
     return ""
 
 
 def build_api_keys(user):
-    profile = getattr(user, "profile", None)
-    if not profile:
-        return {}
+    profile = user.profile
     return {
         "gemini": profile.get_api_key("gemini"),
         "openai": profile.get_api_key("openai"),
@@ -84,27 +82,20 @@ def validate_selection(models, provider, model):
             "claude-fable-5": "claude-fable-5-2",
             "claude-fable-5-1": "claude-fable-5-2",
         }.get(model, model)
-    if not provider or provider not in models:
-        provider = next(iter(models.keys()))
-    valid_models = models[provider]
-    model_values = [item[0] for item in valid_models]
-    if not model or model not in model_values:
+    if provider not in models:
+        provider = next(iter(models))
+    model_values = [value for value, _ in models[provider]]
+    if model not in model_values:
         model = model_values[0]
     return provider, model
 
 
-def openai_reasoning_efforts(model):
-    if model and not model.startswith(("gpt-5.6", "gpt-6")):
-        return OPENAI_REASONING_EFFORTS[:-1]
-    return OPENAI_REASONING_EFFORTS
-
-
-def validate_reasoning_effort(provider, effort, model=None):
+def validate_reasoning_effort(provider, effort):
     if provider != "openai":
         return ""
     if effort == "extra-high":
         effort = "xhigh"
-    if effort not in openai_reasoning_efforts(model):
+    if effort not in OPENAI_REASONING_EFFORTS:
         return "high"
     return effort
 
@@ -113,8 +104,4 @@ def get_chat_title_handler(selected_handler, api_keys):
     """Prefer Luna for titles whenever the user has OpenAI auth configured."""
     if not (api_keys.get("openai") or api_keys.get("openai_chatgpt")):
         return selected_handler
-    return get_llm_handler(
-        model="gpt-6-luna",
-        api_keys=api_keys,
-        reasoning_effort="high",
-    )
+    return get_llm_handler("gpt-6-luna", api_keys)

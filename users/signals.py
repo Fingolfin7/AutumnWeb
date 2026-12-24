@@ -8,8 +8,6 @@ from allauth.socialaccount.signals import social_account_added, social_account_r
 from .emails import notify_owner_of_signup, notify_security
 
 
-# Basically we are hooking the create_user_profile and save_user_profile methods to the User model,
-# whenever a save event occurs.
 @receiver(post_save, sender=User)
 def create_user_profile(sender, instance, created, **kwargs):
     if created:

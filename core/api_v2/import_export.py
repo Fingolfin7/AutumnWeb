@@ -15,9 +15,13 @@ from django.http import StreamingHttpResponse
 from core.api_v2.exceptions import V2APIView, _envelope, related_outcome
 from core.api_v2.filters import SessionFilterSpec
 from core.api_v2.renderers import EventStreamRenderer
-from core.api_v2.serializers import SEARCH_HELP, ProjectMetricSerializer, similarity_field
+from core.api_v2.serializers import (
+    SEARCH_HELP,
+    FiniteFloatField,
+    ProjectMetricSerializer,
+    similarity_field,
+)
 from core.export2 import build_format2_export
-from core.forms import ImportJSONForm
 from core.importer import iter_import, run_import
 from core.importer2 import Format2ConflictError, Format2ValidationError
 from core.models import Context, Sessions
@@ -62,7 +66,7 @@ class ImportUploadRequestSerializer(serializers.Serializer):
     autumn_import = serializers.BooleanField(required=False, default=False)
     force = serializers.BooleanField(required=False, default=False)
     merge = serializers.BooleanField(required=False, default=True)
-    tolerance = serializers.FloatField(required=False, default=0.5)
+    tolerance = FiniteFloatField(required=False, default=0.5)
     verbose = serializers.BooleanField(required=False, default=False)
     import_context = serializers.IntegerField(required=False, allow_null=True)
     import_context_new = serializers.CharField(required=False, allow_blank=True)
@@ -289,39 +293,34 @@ class ImportUploadView(V2APIView):
         serializer = ImportUploadRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        # Use the API serializer's explicit defaults. An omitted HTML checkbox
-        # means false to Django forms, while the import page starts with merge
-        # enabled and API clients should get that same default when omitting it.
-        form_data = {
-            key: value
-            for key, value in data.items()
-            if key != "file" and value is not None
-        }
-        form = ImportJSONForm(
-            form_data,
-            {"file": data["file"]},
-            user=request.user,
-        )
-        if not form.is_valid():
-            raise ValidationError(
-                {
-                    field: [str(message) for message in messages]
-                    for field, messages in form.errors.items()
-                }
-            )
+        context_id = data.get("import_context")
+        new_context = data.get("import_context_new", "")
+        if context_id is not None:
+            if not Context.objects.filter(user=request.user, pk=context_id).exists():
+                raise ValidationError(
+                    {"import_context": ["Select a valid choice. That choice is not one of the available choices."]}
+                )
+            if new_context:
+                raise ValidationError(
+                    {
+                        "import_context": [
+                            "Ignored because “Or create context” is filled. "
+                            "Clear it to use the dropdown context instead."
+                        ]
+                    }
+                )
         upload_id = str(uuid.uuid4())
-        path = store_upload(form.cleaned_data["file"])
-        context = form.cleaned_data.get("import_context")
+        path = store_upload(data["file"])
         uploads = dict(request.session.get("api_import_uploads") or {})
         uploads[upload_id] = {
             "file_path": path,
-            "autumn_import": form.cleaned_data.get("autumn_import", False),
-            "force": form.cleaned_data.get("force", False),
-            "merge": form.cleaned_data.get("merge", True),
-            "tolerance": form.cleaned_data.get("tolerance", 0.5),
-            "verbose": form.cleaned_data.get("verbose", False),
-            "import_context_id": context.pk if context else None,
-            "import_context_new": form.cleaned_data.get("import_context_new", ""),
+            "autumn_import": data["autumn_import"],
+            "force": data["force"],
+            "merge": data["merge"],
+            "tolerance": data["tolerance"],
+            "verbose": data["verbose"],
+            "import_context_id": context_id,
+            "import_context_new": new_context,
         }
         request.session["api_import_uploads"] = uploads
         request.session.modified = True

@@ -1,25 +1,15 @@
 {% comment %}
-  ============================================================================
-  FOCUS DESK SHELL
-  ----------------------------------------------------------------------------
-  The app shell. Every page extends this.
-
-  It was base_fd.html for the length of the migration, coexisting with a legacy
-  shell so that the two design systems could share class names without
-  colliding — no page ever loaded both stylesheets. Chunk 13 deleted the legacy
-  shell along with style.css and colours.css, and this took its name back.
-  focus_desk.css is now the only stylesheet in the project.
+  Shell for the server-rendered pages: sign-in and account email links, the
+  Autumn MCP pages and recommendation usage. The React app has spa.html.
 
   Blocks:
     title          page <title> (falls back to the `title` context var)
     head_includes  extra <link>/<script> for the page
     content        the page body, inside <main class="screen screen-pad">
     scripts        page-specific JS, after the shell's own
-  ============================================================================
 {% endcomment %}
 <!DOCTYPE html>
 {% load static %}
-{% load background_images %}
 <html lang="en-US" class="dark">
 <head>
     <title>{% block title %}{% if title %}{{ title }}{% else %}Autumn{% endif %}{% endblock %}</title>
@@ -46,15 +36,8 @@
     {% block head_includes %}{% endblock %}
 </head>
 
-{% comment %}
-  Backdrop: identical resolution order to the legacy shell — explicit upload,
-  else Bing daily, else NASA APOD. .bg-active is added ONLY when a photo
-  actually resolved, so the ::before/::after layers stay off otherwise.
-{% endcomment %}
 {% include 'core/partials/shell_body_open.html' %}
 <div class="app">
-
-    {% with un=request.resolver_match.url_name %}
 
     <header class="app-header{% if user.is_authenticated %} app-header--auth{% endif %}">
         <div class="screen{% if user.is_authenticated %} app-header-screen--auth{% endif %}">
@@ -63,17 +46,6 @@
                 <span class="brand-word">Autumn</span>
             </a>
             <div class="header-right">
-                {% comment %}
-                  Active context switcher. This narrows the dashboard,
-                  projects, sessions, timers, Insights and the charts API, so
-                  it belongs in the shell rather than on one page. Until now
-                  the header only DISPLAYED a chip when a context was set and
-                  nothing in the app could set one — the endpoint existed but
-                  raised TypeError, so it was unreachable in practice.
-
-                  Rendered only when the user actually has contexts: with none
-                  defined the control could only ever say "All contexts".
-                {% endcomment %}
                 {% if user.is_authenticated and user_contexts %}
                     <form class="context-switch" method="post" action="{% url 'set_active_context' %}">
                         {% csrf_token %}
@@ -90,20 +62,15 @@
                 {% endif %}
                 {% if user.is_authenticated %}
                     {% comment %}
-                      Backdrop dimming, at hand rather than buried in Profile —
-                      it is a viewing comfort you adjust against the photo you
-                      are actually looking at. CSS reveals it only when a photo
-                      resolved (body.bg-active); rendering it unconditionally
-                      here avoids restating the shell's three-way background
-                      resolution. The csrf token is for the debounced save in
-                      background_dim.js; there is no form to carry it.
+                      CSS reveals the dimming slider only when a photo resolved
+                      (body.bg-active). background_dim.js reads the csrf token.
                     {% endcomment %}
                     <div class="dim-control" title="Backdrop dimming">
                         <i class="fas fa-adjust dim-icon" aria-hidden="true"></i>
                         <label class="sr-only" for="header-dimming">Backdrop dimming</label>
                         <input type="range" id="header-dimming" min="0" max="85" step="5"
                                value="{{ user.profile.background_dimming }}"
-                               data-dim-url="{% url 'set_background_dimming' %}">
+                               data-dim-url="{% url 'api_v2:me-preferences' %}">
                         {% csrf_token %}
                     </div>
                     <a class="avatar" href="{% url 'profile' %}" title="{{ user.username }}">
@@ -124,24 +91,24 @@
     {% endcomment %}
     <nav class="tabbar" aria-label="Primary">
         <div class="tabbar-inner">
-            <a class="tab {% if un == 'home' %}is-active{% endif %}" href="{% url 'home' %}" {% if un == 'home' %}aria-current="page"{% endif %}>
+            <a class="tab" href="{% url 'home' %}">
                 <i class="fas fa-home tab-icon"></i><span class="tab-label">Home</span>
             </a>
-            <a class="tab {% if un == 'projects' or un == 'create_project' or un == 'update_project' or un == 'delete_project' or un == 'merge_projects' or un == 'create_subproject' or un == 'update_subproject' or un == 'delete_subproject' or un == 'merge_subprojects' %}is-active{% endif %}" href="{% url 'projects' %}">
+            <a class="tab" href="{% url 'projects' %}">
                 <i class="fas fa-folder-open tab-icon"></i><span class="tab-label">Projects</span>
             </a>
-            <a class="tab {% if un == 'timers' or un == 'start_timer' or un == 'stop_timer' or un == 'remove_timer' %}is-active{% endif %}" href="{% url 'timers' %}">
+            <a class="tab" href="{% url 'timers' %}">
                 <i class="fas fa-stopwatch tab-icon"></i><span class="tab-label">Timers</span>
             </a>
-            <a class="tab {% if un == 'sessions' or un == 'update_session' or un == 'delete_session' %}is-active{% endif %}" href="{% url 'sessions' %}">
+            <a class="tab" href="{% url 'sessions' %}">
                 <i class="fas fa-list-ul tab-icon"></i><span class="tab-label">Sessions</span>
             </a>
             {% if user.profile.insights_access_enabled %}
-            <a class="tab tab--overflow {% if un == 'insights' or un == 'insights_detail' %}is-active{% endif %}" href="{% url 'insights' %}">
+            <a class="tab tab--overflow" href="{% url 'insights' %}">
                 <i class="fas fa-brain tab-icon"></i><span class="tab-label">Insights</span>
             </a>
             {% endif %}
-            <a class="tab tab--overflow {% if un == 'charts' %}is-active{% endif %}" href="{% url 'charts' %}">
+            <a class="tab tab--overflow" href="{% url 'charts' %}">
                 <i class="fas fa-chart-pie tab-icon"></i><span class="tab-label">Charts</span>
             </a>
             <button class="tab" type="button" data-sheet-open="moreSheet" aria-haspopup="dialog">
@@ -155,21 +122,7 @@
         {% if messages %}
         <section class="messages" aria-label="Notifications">
             {% for message in messages %}
-                {% if 'celebration-complete' in message.tags %}
-                    <div class="msg msg--success msg--celebration msg--celebration-complete"
-                         data-celebration="completion"
-                         data-celebration-leaf="{% static 'core/images/new_autumn_leaf_transparent_slanted.png' %}"
-                         role="status">
-                        <i class="fas fa-check-circle msg-icon" aria-hidden="true"></i><span>{{ message }}</span>
-                    </div>
-                {% elif 'celebration-progress' in message.tags %}
-                    <div class="msg msg--success msg--celebration msg--celebration-progress"
-                         data-celebration="progress"
-                         data-celebration-leaf="{% static 'core/images/new_autumn_leaf_transparent_slanted.png' %}"
-                         role="status">
-                        <i class="fas fa-check-circle msg-icon" aria-hidden="true"></i><span>{{ message }}</span>
-                    </div>
-                {% elif message.tags == 'error' %}
+                {% if message.tags == 'error' %}
                     <div class="msg msg--error" role="alert"><i class="fas fa-exclamation-circle msg-icon"></i><span>{{ message }}</span></div>
                 {% elif message.tags == 'warning' %}
                     <div class="msg msg--warning" role="alert"><i class="fas fa-exclamation-triangle msg-icon"></i><span>{{ message }}</span></div>
@@ -184,8 +137,6 @@
 
         {% block content %}{% endblock %}
     </main>
-
-    {% endwith %}
 
     {% if user.is_authenticated %}
     <div class="sheet" id="moreSheet" role="dialog" aria-modal="true" aria-label="More">

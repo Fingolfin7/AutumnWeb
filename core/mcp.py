@@ -101,11 +101,10 @@ def _dispatch(op, args, user):
 
 
 def _call(grant, name, args):
-    accounts = grant.accounts.select_related("user", "user__profile").filter(user__is_active=True)
-    if grant.oauth_application_id:
-        # Unlinking an account takes effect even for an already-issued access token.
-        linked = set(MCPAccountLink.objects.filter(owner=grant.owner).values_list("user_id", flat=True))
-        accounts = [item for item in accounts if item.user_id == grant.owner_id or item.user_id in linked]
+    # Unlinking an account takes effect even for an already-issued access token.
+    linked = set(MCPAccountLink.objects.filter(owner=grant.owner).values_list("user_id", flat=True))
+    accounts = [item for item in grant.accounts.select_related("user", "user__profile").filter(user__is_active=True)
+                if item.user_id == grant.owner_id or item.user_id in linked]
     if name == "list_accounts":
         if args:
             return _tool_result({"error": "list_accounts accepts no arguments."}, True)
@@ -210,10 +209,9 @@ def mcp_endpoint(request):
     modern = modern_claim is not None
     if modern:
         if modern_claim != MODERN_VERSION:
-            response = _error(request_id, -32022, "Unsupported protocol version", 400)
-            payload = json.loads(response.content)
-            payload["error"]["data"] = {"supported": [MODERN_VERSION], "requested": modern_claim}
-            return _response(payload, 400)
+            return _response({"jsonrpc": "2.0", "id": request_id, "error": {
+                "code": -32022, "message": "Unsupported protocol version",
+                "data": {"supported": [MODERN_VERSION], "requested": modern_claim}}}, 400)
         info = meta.get(META_PREFIX + "clientInfo")
         capabilities = meta.get(META_PREFIX + "clientCapabilities")
         if (request.headers.get("MCP-Protocol-Version", modern_claim) != modern_claim

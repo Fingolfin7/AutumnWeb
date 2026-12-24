@@ -13,7 +13,6 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from core.api_helpers import _apply_exclude_filters, _apply_tag_filters
 from core.api_v2.exceptions import V2APIView, related_outcome
 from core.api_v2.filters import SessionFilterSpec
 from core.api_v2.serializers import (
@@ -371,39 +370,23 @@ class ReportChartsView(V2APIView):
             end_time__isnull=False,
         )
         # The whole spec is validated (related must be true/false here too),
-        # but its search runs last, after the legacy filters below, because
+        # but its search runs last, after the web page's filters below, because
         # related matches are drawn from what every other filter left.
         spec = _session_filter(request)
         sessions = replace(spec, search=None).apply(sessions)
 
-        # The web page still selects projects by name and uses its established
-        # context/tag/exclusion controls. Dates are deliberately omitted here:
-        # SessionFilterSpec above is their sole parser and applies user-TZ days.
-        legacy_params = request.query_params.copy()
-        for key in ("start_date", "end_date", "search", "related", "similarity"):
-            legacy_params.pop(key, None)
+        # The web page's project name, context, tag and project pickers. Dates
+        # are deliberately omitted here: SessionFilterSpec above is their sole
+        # parser and applies user-TZ days.
+        page_params = request.query_params.copy()
+        for key in ("start_date", "end_date", "search"):
+            page_params.pop(key, None)
         sessions = filter_by_active_context(
             sessions,
             request,
             override_context_id=request.query_params.get("context"),
         )
-        sessions = _apply_tag_filters(
-            request.query_params,
-            sessions,
-            kind="sessions",
-            user=request.user,
-        )
-        sessions = _apply_exclude_filters(
-            request.query_params,
-            sessions,
-            kind="sessions",
-            user=request.user,
-        )
-        sessions = filter_sessions_by_params(
-            request,
-            sessions,
-            params_override=legacy_params,
-        )
+        sessions = filter_sessions_by_params(sessions, page_params, user=request.user)
         if spec.search is not None:
             sessions = search_sessions(
                 sessions,

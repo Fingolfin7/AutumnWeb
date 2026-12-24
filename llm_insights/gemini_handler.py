@@ -1,225 +1,90 @@
+from typing import AsyncIterator
+
 from google import genai
-from google.genai.types import Tool, GenerateContentConfig, GoogleSearch
-from typing import Any, AsyncIterator
+from google.genai.types import GenerateContentConfig, GoogleSearch, Tool
+
 from .attachments import gemini_parts
-from .base_handler import BaseLLMHandler
-from .session_context import render_session_prompt
+from .base_handler import NO_USAGE, BaseLLMHandler
 
 
 class GeminiHandler(BaseLLMHandler):
-    """Handler for Google's Gemini API"""
+    SEARCH_NOTE = "\n        You have access to google search to find more information if needed."
 
     def __init__(self, model="gemini-3.5-flash-lite", api_key: str | None = None):
-        self.model = model
+        super().__init__(model)
         if not api_key:
             raise RuntimeError("Gemini API key is not configured.")
-        self.api_key = api_key
-        self.client = genai.Client(api_key=self.api_key)
-        self.google_search_tool = Tool(google_search=GoogleSearch())
-        self.chat = None
+        self.client = genai.Client(api_key=api_key)
 
-        self.username = None
-        self.session_data = None
-        self.conversation_history = []
-
-        self.system_prompt_template = """
-        You are an expert project and time tracking analyst. Your job is to analyze projects, sessions,
-        and session logs to provide insights based on the data provided.
-
-        The user's name is {username} and this application is known as "Autumn".
-
-        If possible please quote the session notes and dates/times for any insights you provide.
-        All time and duration values are in minutes.
-        You have access to google search to find more information if needed.
-
-        When formatting text and links please use markdown formatting.
-
-        Sessions data:
-        {session_data}
-        """
-
-        self.update_session_data_notice = """
-        {username} has updated their session data.
-        Refer to the new session data for the remainder of the conversation.
-        """
-
-    async def _create_chat(self, model, history=None, system_text=None):
-        """Helper to (re)create a chat for a given model.
-
-        System turns are lifted out of the transcript into system_instruction:
-        replaying them as user turns (the previous behaviour) both misrepresents
-        the role and pushes the session payload into the cache-varying part of
-        the prompt.
-        """
-        gemini_history = []
-        history = history if history is not None else self.conversation_history
-        if system_text is None:
-            system_text = self._active_system_text()
-        if history:
-            for m in history:
-                if m["role"] == "system":
-                    continue
-                if m["role"] == "user":
-                    parts = gemini_parts(m["content"], m.get("attachments"))
-                    gemini_history.append({"role": "user", "parts": parts})
-                else:
-                    gemini_history.append({"role": "model", "parts": [{"text": m["content"]}]})
-
-        self.chat = self.client.aio.chats.create(
-            model=model,
-            history=gemini_history,
-            config=GenerateContentConfig(
-                system_instruction=system_text or None,
-                tools=[self.google_search_tool],
-                response_modalities=["TEXT"],
-            ),
-        )
-        self.model = model
+    def _messages(self, message, attachments=None) -> list:
+        messages = []
+        for m in self.conversation_history:
+            if m["role"] == "user":
+                parts = gemini_parts(m["content"], m.get("attachments"))
+                messages.append({"role": "user", "parts": parts})
+            elif m["role"] == "assistant":
+                messages.append({"role": "model", "parts": [{"text": m["content"]}]})
+        messages.append({"role": "user", "parts": gemini_parts(message, attachments)})
+        return messages
 
     @staticmethod
     def _usage_from_response(response) -> dict[str, int]:
         """Unlike Anthropic, Google's prompt_token_count already includes the
         implicitly-cached prefix, so `cached` here is a subset of `prompt`."""
-        metadata = getattr(response, "usage_metadata", None)
-        if not metadata:
-            return {"prompt": 0, "response": 0, "cached": 0}
+        usage = getattr(response, "usage_metadata", None)
+        if not usage:
+            return NO_USAGE
         return {
-            "prompt": getattr(metadata, "prompt_token_count", 0) or 0,
-            "response": (getattr(metadata, "candidates_token_count", 0) or 0)
-            + (getattr(metadata, "thoughts_token_count", 0) or 0),
-            "cached": getattr(metadata, "cached_content_token_count", 0) or 0,
+            "prompt": usage.prompt_token_count or 0,
+            "response": (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
+            "cached": usage.cached_content_token_count or 0,
         }
 
-
-    def _parse_error(self, e):
-        """Attempt to extract structured data from the Gemini error."""
-        raw = str(e)
-        parsed = {
-            "raw": raw,
-            "code": None,
-            "status": None,
-            "message": raw,
-            "retry_delay_seconds": None,
-            "quota_metrics": [],
+    def _failed_answer(self, exc) -> dict:
+        return {
+            "content": (
+                "An error occurred communicating with Gemini.\n"
+                f"Details: {exc}\n"
+                "You can monitor usage at https://ai.dev/usage?tab=rate-limit and adjust plan if needed."
+            ),
+            "error": True,
         }
-        # Heuristic: find first JSON object
-        import re, json as _json
-
-        match = re.search(r"(\{\"error\".*)", raw)
-        if match:
-            json_part = match.group(1)
-            try:
-                data = _json.loads(json_part)
-                err = data.get("error", {})
-                parsed["code"] = err.get("code")
-                parsed["status"] = err.get("status")
-                parsed["message"] = err.get("message", raw)
-                details = err.get("details", [])
-                for d in details:
-                    if d.get("@type", "").endswith("RetryInfo"):
-                        # retryDelay like '48s'
-                        retry = d.get("retryDelay", "0s")
-                        try:
-                            parsed["retry_delay_seconds"] = int(retry.replace("s", ""))
-                        except Exception:
-                            pass
-                    if d.get("@type", "").endswith("QuotaFailure"):
-                        violations = d.get("violations", [])
-                        for v in violations:
-                            parsed["quota_metrics"].append(
-                                {
-                                    "metric": v.get("quotaMetric"),
-                                    "id": v.get("quotaId"),
-                                    "dimensions": v.get("quotaDimensions", {}),
-                                }
-                            )
-            except Exception:
-                pass
-        return parsed
-
-    def _handle_error(self, e, original_message=None, allow_fallback=True):
-        info = self._parse_error(e)
-        is_quota = info["code"] == 429 or (info["status"] == "RESOURCE_EXHAUSTED")
-        retry_secs = info.get("retry_delay_seconds")
-        assistant_text = []
-
-        if is_quota:
-            assistant_text.append(
-                "Rate limit or quota exhausted for model: %s." % self.model
-            )
-            if retry_secs:
-                assistant_text.append("Suggested retry after ~%s seconds." % retry_secs)
-        else:
-            assistant_text.append("An error occurred communicating with Gemini.")
-
-        assistant_text.append("Details: %s" % info["message"])
-        if info["quota_metrics"]:
-            assistant_text.append("Quota metrics involved:")
-            for m in info["quota_metrics"]:
-                assistant_text.append(
-                    " - %s (%s) dims=%s" % (m["metric"], m["id"], m["dimensions"])
-                )
-        assistant_text.append(
-            "You can monitor usage at https://ai.dev/usage?tab=rate-limit and adjust plan if needed."
-        )
-
-        final_message = "\n".join(assistant_text)
-        self.conversation_history.append(
-            {
-                "role": "assistant",
-                "content": final_message,
-                "error": True,
-                "model": self.model,
-            }
-        )
-        return final_message
-
-    def _extract_sources(self, response):
-        """Safely extract grounding web sources from a Gemini response.
-        Returns a list of dicts with keys: link, title.
-        Handles cases where candidates, grounding_metadata or grounding_chunks are missing/None.
-        """
-        sources = []
-        candidates = getattr(response, "candidates", None)
-        if not candidates:
-            return sources
-        first = candidates[0]
-        grounding_metadata = getattr(first, "grounding_metadata", None)
-        if not grounding_metadata:
-            return sources
-        grounding_chunks = getattr(grounding_metadata, "grounding_chunks", None)
-        if not grounding_chunks:
-            return sources
-        for chunk in grounding_chunks:
-            web = getattr(chunk, "web", None)
-            if web and getattr(web, "uri", None):
-                title = (getattr(web, "title", "") or "").strip()
-                sources.append({"link": web.uri, "title": title})
-        return sources
 
     @staticmethod
-    def _outgoing(prompt, attachments):
-        """What send_message_stream is given: the bare prompt, or its parts
-        when files are attached."""
-        return gemini_parts(prompt, attachments) if attachments else prompt
+    def _extract_sources(response):
+        """The web pages the answer is grounded on. Any level can be missing."""
+        candidates = getattr(response, "candidates", None)
+        grounding = candidates[0].grounding_metadata if candidates else None
+        chunks = (grounding.grounding_chunks if grounding else None) or []
+        return [
+            {"link": chunk.web.uri, "title": (chunk.web.title or "").strip()}
+            for chunk in chunks
+            if chunk.web and chunk.web.uri
+        ]
 
-    async def _stream_chat_response(self, prompt) -> AsyncIterator[dict[str, Any]]:
-        stream = await self.chat.send_message_stream(prompt)
-        chunks = []
-        last_response = None
-        async for response in stream:
-            last_response = response
-            delta = getattr(response, "text", "") or ""
-            if delta:
-                chunks.append(delta)
-                yield {"type": "delta", "text": delta}
-        usage = self._usage_from_response(last_response)
+    async def _stream_answer(self, messages, system_text) -> AsyncIterator[str | dict]:
+        chat = self.client.aio.chats.create(
+            model=self.model,
+            history=messages[:-1],
+            config=GenerateContentConfig(
+                system_instruction=system_text,
+                tools=[Tool(google_search=GoogleSearch())],
+                response_modalities=["TEXT"],
+            ),
+        )
+        parts = messages[-1]["parts"]
+        text = ""
+        response = None
+        async for response in await chat.send_message_stream(
+            parts if len(parts) > 1 else parts[0]["text"]
+        ):
+            if response.text:
+                text += response.text
+                yield response.text
         yield {
-            "type": "final",
-            "text": "".join(chunks),
-            "sources": self._extract_sources(last_response),
-            "usage": usage,
-            "response": last_response,
+            "content": text,
+            "sources": self._extract_sources(response),
+            "usage": self._usage_from_response(response),
         }
 
     async def generate_chat_title(self, prompt: str) -> str:
@@ -228,130 +93,7 @@ class GeminiHandler(BaseLLMHandler):
             contents=prompt,
             config=GenerateContentConfig(response_modalities=["TEXT"]),
         )
-        return getattr(response, "text", "") or ""
-
-    async def stream_update_session_data(
-        self, sessions_data, user_prompt, attachments=None
-    ) -> AsyncIterator[str]:
-        """Update session data and stream the assistant response."""
-        result = None
-        self.initialize_chat(self.username, sessions_data, force_refresh=True)
-        # The payload lives in system_instruction, which is fixed at chat
-        # creation — rebuild the chat so the new data takes effect.
-        update_session_data_prompt = self._build_system_text(
-            self.update_session_data_notice.format(username=self.username)
-        )
-        history_before = list(self.conversation_history)
-        self.conversation_history.append(
-            {"role": "system", "content": update_session_data_prompt}
-        )
-        self.conversation_history.append(self._user_entry(user_prompt, attachments))
-
-        try:
-            await self._create_chat(
-                self.model,
-                history=history_before,
-                system_text=render_session_prompt(update_session_data_prompt, self.session_data),
-            )
-
-            if not self.chat:
-                result = {
-                    "text": "Error: Chat not initialized",
-                    "sources": [],
-                    "usage": {"prompt": 0, "response": 0, "cached": 0},
-                    "response": None,
-                }
-                yield result["text"]
-            else:
-                async for event in self._stream_chat_response(
-                    self._outgoing(user_prompt, attachments)
-                ):
-                    if event.get("type") == "delta":
-                        yield event.get("text", "")
-                    elif event.get("type") == "final":
-                        result = event
-        except Exception as e:
-            error_text = self._handle_error(
-                e, original_message=update_session_data_prompt, allow_fallback=True
-            )
-            yield error_text
-            return
-
-        result = result or {
-            "text": "",
-            "sources": [],
-            "usage": {"prompt": 0, "response": 0, "cached": 0},
-            "response": None,
-        }
-        # System and user turns were appended before the call; only the
-        # assistant reply is outstanding.
-        self.conversation_history.append(
-            {
-                "role": "assistant",
-                "content": result["text"],
-                "sources": result.get("sources", []),
-                "model": self.model,
-                "usage": result.get("usage", {"prompt": 0, "response": 0, "cached": 0}),
-            }
-        )
-
-    async def stream_message(self, message, attachments=None) -> AsyncIterator[str]:
-        """Send a message to Gemini and stream response text chunks."""
-        # Store this turn's system and user entries before anything that can
-        # raise. _handle_error only appends an assistant turn, so bailing out
-        # earlier used to leave the history short — and the view persists a
-        # fixed-size tail, which then re-saved the *previous* exchange and lost
-        # the current snapshot.
-        system_text = self._active_system_text()
-        history_before = list(self.conversation_history)
-        if not self.has_system_context():
-            self.conversation_history.append(
-                {"role": "system", "content": self._build_system_text()}
-            )
-        self.conversation_history.append(self._user_entry(message, attachments))
-
-        try:
-            if not self.chat:
-                await self._create_chat(
-                    self.model, history=history_before, system_text=system_text
-                )
-
-            if not self.chat:
-                raise RuntimeError("Chat not initialized")
-
-            result = None
-            async for event in self._stream_chat_response(
-                self._outgoing(message, attachments)
-            ):
-                if event.get("type") == "delta":
-                    yield event.get("text", "")
-                elif event.get("type") == "final":
-                    result = event
-
-            result = result or {
-                "text": "",
-                "sources": [],
-                "usage": {"prompt": 0, "response": 0, "cached": 0},
-                "response": None,
-            }
-            self.conversation_history.append(
-                {
-                    "role": "assistant",
-                    "content": result["text"],
-                    "sources": result.get("sources", []),
-                    "model": self.model,
-                    "usage": result.get("usage", {"prompt": 0, "response": 0, "cached": 0}),
-                }
-            )
-        except Exception as e:
-            error_text = self._handle_error(
-                e, original_message=message, allow_fallback=False
-            )
-            yield error_text
-
-    def get_conversation_history(self) -> list:
-        """Return standardized conversation history"""
-        return self.conversation_history
+        return response.text or ""
 
     async def aclose(self):
         # google-genai 1.11 has no public close for its async HTTP client.

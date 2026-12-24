@@ -133,7 +133,6 @@ class SessionsView(V2APIView):
             "allocations": allocations,
             "start_time": data["start"],
             "end_time": data["end"],
-            "is_active": False,
             "note": data.get("note"),
         }
         if "uuid" in data:
@@ -352,7 +351,6 @@ class SessionDetailView(V2APIView):
                     project=project if "project_id" in data else UNSET,
                     start_time=data["start"] if "start" in data else UNSET,
                     end_time=data["end"] if "end" in data else UNSET,
-                    is_active=False if "end" in data else UNSET,
                     auto_stop_at=None if "end" in data else UNSET,
                     note=data["note"] if "note" in data else UNSET,
                     allocations=allocations,

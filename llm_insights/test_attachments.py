@@ -7,6 +7,7 @@ import shutil
 import tempfile
 import zipfile
 from types import SimpleNamespace
+from uuid import UUID
 
 from asgiref.sync import async_to_sync
 from django.contrib.auth.models import User
@@ -142,9 +143,6 @@ class AttachmentApiTests(TransactionTestCase):
             def initialize_chat(self, username, sessions, *, force_refresh=False):
                 pass
 
-            def stream_update_session_data(self, sessions_data, user_prompt, attachments=None):
-                raise NotImplementedError
-
             async def stream_message(self, message, attachments=None):
                 seen["attachments"] = attachments
                 self.conversation_history.append({"role": "system", "content": "system"})
@@ -152,17 +150,14 @@ class AttachmentApiTests(TransactionTestCase):
                 self.conversation_history.append({"role": "assistant", "content": "Ada is blocked."})
                 yield "Ada is blocked."
 
-            def get_conversation_history(self):
-                return self.conversation_history
-
         # The view's own steps, driven here rather than through its worker
         # thread: that thread's DB work lands on a shared executor thread whose
         # connection outlives the test and blocks Postgres' test-DB teardown.
-        request = RequestFactory().post(
-            "/api/v2/insights/stream/", {"prompt": "Who is blocked?", "attachment_ids": [attachment_id]}
-        )
+        request = RequestFactory().post("/api/v2/insights/stream/")
         request.user, request.session = self.user, self.client.session
-        context = _prepare_stream_context(request, self.user, None)
+        context = _prepare_stream_context(
+            request, {"message": "Who is blocked?", "attachment_ids": [UUID(attachment_id)]}
+        )
 
         async def run():
             async for _ in perform_llm_analysis_stream(
@@ -170,8 +165,7 @@ class AttachmentApiTests(TransactionTestCase):
                 sessions=context["sessions"],
                 user_prompt=context["user_prompt"],
                 username="attacher",
-                conversation_history=context["history"],
-                chat_obj=context["chat_id"],
+                chat_id=context["chat_id"],
                 attachments=context["attachments"],
             ):
                 pass
@@ -219,29 +213,23 @@ class AttachmentApiTests(TransactionTestCase):
             def initialize_chat(self, username, sessions, *, force_refresh=False):
                 pass
 
-            def stream_update_session_data(self, sessions_data, user_prompt, attachments=None):
-                raise NotImplementedError
-
             async def stream_message(self, message, attachments=None):
                 seen.update(message=message, files=[a["name"] for a in attachments])
                 self.conversation_history.append(self._user_entry(message, attachments))
                 self.conversation_history.append({"role": "assistant", "content": "Still Ada."})
                 yield "Still Ada."
 
-            def get_conversation_history(self):
-                return self.conversation_history
-
         def answer():
-            request = RequestFactory().post("/api/v2/insights/stream/", {
-                "prompt": "Who is blocked?", "chat_id": str(branch.id), "answer_message_id": saved_question.pk,
-            })
+            request = RequestFactory().post("/api/v2/insights/stream/")
             request.user, request.session = self.user, self.client.session
-            context = _prepare_stream_context(request, self.user, branch.id)
+            context = _prepare_stream_context(request, {
+                "message": "Who is blocked?", "chat_id": branch.id, "answer_message_id": saved_question.pk,
+            })
 
             async def run():
                 async for _ in perform_llm_analysis_stream(
                     llm_handler=AnsweringHandler(), sessions=context["sessions"], user_prompt=context["user_prompt"],
-                    username="attacher", conversation_history=context["history"], chat_obj=context["chat_id"],
+                    username="attacher", chat_id=context["chat_id"],
                     attachments=context["attachments"], answer_message_id=context["answer_message_id"],
                 ):
                     pass
@@ -281,21 +269,21 @@ class ProviderFormatTests(SimpleTestCase):
     def test_each_provider_gets_the_image_and_the_text(self):
         claude = ClaudeHandler(model="claude-sonnet-5-5", api_key="k")
         claude.set_conversation_history(self.history)
-        blocks = claude._api_messages(new_user_message="And?")[0]["content"]
+        blocks = claude._messages("And?")[0]["content"]
         self.assertEqual(blocks[0]["type"], "image")
         self.assertIn("Ada: hi", blocks[-1]["text"])
         self.assertTrue(blocks[-1]["text"].endswith("Summarise"))
 
         openai = OpenAIHandler(model="gpt-6-luna", api_key="k")
         openai.set_conversation_history(self.history)
-        messages = openai._messages_from_history(new_user_message="And?")
-        parts = messages[1]["content"]
+        messages = openai._messages("And?")
+        parts = messages[0]["content"]
         self.assertEqual([p["type"] for p in parts], ["input_image", "input_text"])
-        self.assertEqual(openai._codex_input(messages[1:2])[0]["content"], parts)
+        self.assertEqual(openai._codex_input(messages)[0]["content"], parts)
 
         gemini = gemini_parts("Summarise", self.history[1]["attachments"])
         self.assertEqual(gemini[0]["inline_data"], {"mime_type": "image/png", "data": b"img"})
         self.assertIn("Ada: hi", gemini[-1]["text"])
 
         # No attachments, no change: the prompt stays a plain string.
-        self.assertEqual(claude._api_messages(new_user_message="And?")[-1]["content"], "And?")
+        self.assertEqual(claude._messages("And?")[-1]["content"], "And?")

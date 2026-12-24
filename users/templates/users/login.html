@@ -1,6 +1,4 @@
 {% extends 'users/base.html' %}
-{% load static %}
-{% load crispy_forms_tags %}
 {% load socialaccount %}
 
 {% block content %}
@@ -26,7 +24,7 @@
         {{ form.password }}
     </div>
 
-    {% if awaiting_confirmation %}
+    {% if view.awaiting_confirmation %}
     <p>Lost the email? <a href="{% url 'register_resend' %}">Get a new confirmation link</a>.</p>
     {% endif %}
 
@@ -43,13 +41,11 @@
     </div>
 </form>
 
-{% if social_auth_enabled %}
+{% if social_auth_providers %}
 {% comment %}
-  Each provider is its own <form>, deliberately a SIBLING of the credential
-  form rather than a submit button inside it. A button with formaction still
-  submits its owner form's fields, so the typed username and password would
-  ride along to the provider's start URL and sit in that request's body for
-  nothing. Initiation is still POST + CSRF, exactly as before.
+  Each provider is its own <form>, a sibling of the credential form: a button
+  inside that one with formaction would also send the typed username and
+  password to the provider's start URL.
 {% endcomment %}
 <section class="auth-card" aria-labelledby="auth-alt-title">
     <h2 id="auth-alt-title" class="sr-only">Other ways to log in</h2>

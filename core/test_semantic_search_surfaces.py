@@ -21,12 +21,10 @@ def insights_session_ids(testcase, **extra):
 
     from llm_insights.services.context import build_post_context
 
-    request = RequestFactory().post(
-        "/api/v2/insights/stream/", {"search": "sign-in failure", "filter": "1", **extra}
-    )
+    request = RequestFactory().post("/api/v2/insights/stream/")
     request.user = testcase.user
     request.session = testcase.client.session
-    return [s.pk for s in build_post_context(request, testcase.user)["sessions"]]
+    return [s.pk for s in build_post_context(request, {"search": "sign-in failure", **extra})["sessions"]]
 
 
 class ProjectsRelatedTests(SemanticSearchTestCase):

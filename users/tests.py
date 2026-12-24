@@ -69,6 +69,7 @@ class CodexAuthTests(SimpleTestCase):
             {
                 "device_auth_id": "device-auth-1",
                 "user_code": "CODE-123",
+                "expires_at": "2099-01-01T00:00:00+00:00",
             }
         )
 
@@ -147,7 +148,7 @@ class ProfileSaveTests(TestCase):
         self.assertEqual(avatar.status_code, 200, avatar.content)
         prefs = api.patch(
             "/api/v2/me/preferences/",
-            {"automatic_background": True, "bing_background": True},
+            {"automatic_background": True, "bing_background": True, "background_dimming": 30},
             format="json",
         )
         self.assertEqual(prefs.status_code, 200, prefs.content)
@@ -163,6 +164,7 @@ class ProfileSaveTests(TestCase):
         self.assertTrue(profile.automatic_background)
         self.assertTrue(profile.bing_background)
         self.assertFalse(profile.nasa_apod_background)
+        self.assertEqual(profile.background_dimming, 30)
         self.assertEqual(profile.get_api_key("openai"), "profile-openai-key")
 
 
@@ -228,13 +230,13 @@ class ProfileSaveTests(TestCase):
 
     @patch("core.api_v2.views.account.start_device_code_login")
     def test_chatgpt_login_does_not_touch_the_account_and_is_blocked_without_ai(self, start_login):
-        start_login.return_value = codex_auth.CodexDeviceCode(
-            verification_url="https://auth.openai.com/codex/device",
-            user_code="CODE-123",
-            device_auth_id="device-auth-1",
-            interval=5,
-            expires_at="2099-01-01T00:00:00+00:00",
-        )
+        start_login.return_value = {
+            "verification_url": "https://auth.openai.com/codex/device",
+            "user_code": "CODE-123",
+            "device_auth_id": "device-auth-1",
+            "interval": 5,
+            "expires_at": "2099-01-01T00:00:00+00:00",
+        }
         api = self._api()
         started = api.post("/api/v2/me/chatgpt-login/", {}, format="json")
         self.assertEqual(started.status_code, 201, started.content)

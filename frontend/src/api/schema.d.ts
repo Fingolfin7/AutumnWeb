@@ -4170,7 +4170,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Server-sent events. Emits chat (chat identifiers/URLs), delta (content fragment), done (final content, rendered HTML, sources, usage and model), error, plus keep-alive comment lines. */
+            /** @description Server-sent events. Emits chat (chat ID), delta (content fragment), done (final content, rendered HTML, sources, usage and model), error, plus keep-alive comment lines. */
             200: {
                 headers: {
                     [name: string]: unknown;

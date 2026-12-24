@@ -43,10 +43,7 @@ def encode_session_data(sessions, *, username, force_refresh=False):
 
     # Include names, notes, ordering and rendered times, so database edits,
     # timezone changes and related-search results need no separate invalidation.
-    try:
-        source = json.dumps([username, projects], ensure_ascii=True, separators=(",", ":")).encode()
-    except (TypeError, ValueError):
-        return encode(projects)
+    source = json.dumps([username, projects], separators=(",", ":")).encode()
     if len(source) > MAX_CACHED_BYTES:
         return encode(projects)
 
@@ -99,8 +96,6 @@ def has_session_slot(content):
 
 
 def render_session_prompt(content, session_data):
-    if session_data is None:
-        return content
     content = compact_session_prompt(content)
     slot = _SLOT_LINE.search(content)
     if slot:

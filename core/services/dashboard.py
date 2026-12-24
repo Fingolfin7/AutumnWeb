@@ -15,7 +15,6 @@ from core.totals import session_minute_totals_since
 from core.utils import (
     calculate_daily_activity_streak,
     filter_by_active_context,
-    group_sessions_by_date,
     stop_expired_timers,
 )
 
@@ -189,7 +188,6 @@ def build_dashboard(user, *, context=None, now=None) -> dict:
         "daily_streak": calculate_daily_activity_streak(user, days=30),
         "commitments_data": commitments_data,
         "recent_sessions": recent_sessions,
-        "grouped_sessions": group_sessions_by_date(recent_sessions),
         **summary_totals,
         "active_timers_count": active_timers_count,
         "active_timers": active_timers,

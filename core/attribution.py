@@ -13,7 +13,6 @@ from operator import itemgetter
 
 from django.db.models import (
     BigIntegerField,
-    Case,
     ExpressionWrapper,
     F,
     Func,
@@ -22,7 +21,6 @@ from django.db.models import (
     Subquery,
     Sum,
     Value,
-    When,
 )
 from django.db.models.functions import Cast, Coalesce, TruncDate
 
@@ -108,17 +106,7 @@ def _with_link_numerator(sessions):
 def _with_residual_numerator(sessions):
     return (
         _with_allocation_total(sessions)
-        .annotate(
-            _residual_bp=Case(
-                When(_allocation_total=0, then=Value(BASIS_POINTS)),
-                When(
-                    _allocation_total__lt=BASIS_POINTS,
-                    then=Value(BASIS_POINTS) - F("_allocation_total"),
-                ),
-                default=Value(0),
-                output_field=IntegerField(),
-            )
-        )
+        .annotate(_residual_bp=Value(BASIS_POINTS) - F("_allocation_total"))
         .filter(_residual_bp__gt=0)
         .annotate(
             _weighted_numerator=ExpressionWrapper(

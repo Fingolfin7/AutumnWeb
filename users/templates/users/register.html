@@ -1,6 +1,4 @@
 {% extends 'users/base.html' %}
-{% load static %}
-{% load crispy_forms_tags %}
 
 {% block content %}
 
@@ -13,29 +11,13 @@
 <form method="post" class="fields slab slab-pad auth-card">
     {% csrf_token %}
 
+    {% for field in form %}
     <div class="field">
-        {{ form.username.errors }}
-        <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
-        {{ form.username }}
+        {{ field.errors }}
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
     </div>
-
-    <div class="field">
-        {{ form.email.errors }}
-        <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
-        {{ form.email }}
-    </div>
-
-    <div class="field">
-        {{ form.password1.errors }}
-        <label for="{{ form.password1.id_for_label }}">{{ form.password1.label }}</label>
-        {{ form.password1 }}
-    </div>
-
-    <div class="field">
-        {{ form.password2.errors }}
-        <label for="{{ form.password2.id_for_label }}">{{ form.password2.label }}</label>
-        {{ form.password2 }}
-    </div>
+    {% endfor %}
 
     <div class="form-actions">
         <a class="btn btn--ghost" href="{% url 'login' %}">

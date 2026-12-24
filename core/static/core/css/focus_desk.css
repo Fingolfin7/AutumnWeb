@@ -2549,8 +2549,8 @@ img.brand-mark {
    ----------------------------------------------------------------------------
    A chart wants width and a settled height — Chart.js sizes to its container,
    so the container must not size to the chart or the canvas grows on every
-   redraw. charts/core.js toggles #chart-loading, #chart-empty and the
-   .chart-circular class on #canvas_container; those ids are its contract.
+   redraw. ChartsPage.tsx puts .chart-circular, .chart-calendar or .chart-lanes
+   on #canvas_container.
    ==========================================================================*/
 
 #chart_section { position: relative; }

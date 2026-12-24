@@ -110,15 +110,16 @@ class InsightsSessionContextTests(TransactionTestCase):
         context = Context.objects.create(user=self.user, name="Active")
         self.project.context = context
         self.project.save(update_fields=["context"])
-        request = RequestFactory().post("/api/v2/insights/stream/", {"prompt": "Follow-up"})
+        data = {"message": "Follow-up", "chat_id": self.chat.pk}
+        request = RequestFactory().post("/api/v2/insights/stream/")
         request.user = self.user
         request.session = {}
         set_active_context(request, str(context.pk))
 
-        legacy = build_post_context(request, self.user, self.chat.pk)
+        legacy = build_post_context(request, data)
         self.assertTrue(legacy["needs_context_confirmation"])
         self.assertEqual(legacy["sessions"], [])
-        response = stream_insights_response(request, self.chat.pk, lambda user: True)
+        response = stream_insights_response(request, data)
         self.assertEqual(response.status_code, 400)
         self.assertIn(b"Select sessions in Filters", b"".join(response.streaming_content))
 
@@ -128,13 +129,13 @@ class InsightsSessionContextTests(TransactionTestCase):
         self.project.save(update_fields=["context"])
         self.chat.filters = {"context": str(missing_context_id)}
         self.chat.save(update_fields=["filters"])
-        with_deleted_context = build_post_context(request, self.user, self.chat.pk)
+        with_deleted_context = build_post_context(request, data)
         self.assertFalse(with_deleted_context["needs_context_confirmation"])
         self.assertEqual(with_deleted_context["sessions"], [])
 
         self.chat.filters = {"context": None}
         self.chat.save(update_fields=["filters"])
-        all_contexts = build_post_context(request, self.user, self.chat.pk)
+        all_contexts = build_post_context(request, data)
         self.assertFalse(all_contexts["needs_context_confirmation"])
         self.assertEqual(all_contexts["sessions"], [self.session])
 
@@ -153,28 +154,13 @@ class InsightsSessionContextTests(TransactionTestCase):
 
         def turn(prompt, filters=None):
             handler = handler_class(api_key="test-key")
-            data = {"prompt": prompt}
-            if filters is not None:
-                data.update(filters, filter="1")
-            request = RequestFactory().post("/api/v2/insights/stream/", data)
+            data = {"message": prompt, "chat_id": chat.pk, **(filters or {})}
+            request = RequestFactory().post("/api/v2/insights/stream/")
             request.user, request.session = self.user, SessionStore()
 
-            async def emit_answer(*args):
-                yield {"type": "final", "text": "Example answer"}
-
-            async def openai_stream(messages):
-                outbound.append((messages[0]["content"], messages[1:]))
-                async for result in emit_answer():
-                    yield result
-
-            async def claude_stream(messages, system_text):
+            async def stream_answer(messages, system_text):
                 outbound.append((system_text, messages))
-                async for result in emit_answer():
-                    yield result
-
-            async def gemini_chat(model, history, system_text):
-                outbound.append((system_text, history))
-                handler.chat = object()
+                yield {"content": "Example answer"}
 
             stream_module = "llm_insights.services.streaming"
             with ExitStack() as stack:
@@ -185,14 +171,8 @@ class InsightsSessionContextTests(TransactionTestCase):
                 initialize = stack.enter_context(
                     patch.object(handler, "initialize_chat", wraps=handler.initialize_chat)
                 )
-                if provider == "openai":
-                    stack.enter_context(patch.object(handler, "_stream_with_priority_events", openai_stream))
-                elif provider == "claude":
-                    stack.enter_context(patch.object(handler, "_stream_message_response", claude_stream))
-                else:
-                    stack.enter_context(patch.object(handler, "_create_chat", gemini_chat))
-                    stack.enter_context(patch.object(handler, "_stream_chat_response", emit_answer))
-                stream_context = _prepare_stream_context(request, self.user, chat.pk)
+                stack.enter_context(patch.object(handler, "_stream_answer", stream_answer))
+                stream_context = _prepare_stream_context(request, data)
                 events, done = Queue(), object()
                 async_to_sync(_run_stream_worker)(stream_context, events, done)
 

@@ -14,7 +14,7 @@ def post_worker_init(worker):
 
     from django.conf import settings
 
-    if getattr(settings, "RUN_REMINDER_DISPATCHER", False):
+    if settings.RUN_REMINDER_DISPATCHER:
         from core.services.reminder_dispatcher import start_dispatcher_thread
 
         start_dispatcher_thread()

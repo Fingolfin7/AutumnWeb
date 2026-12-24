@@ -6,8 +6,7 @@
 
   // Revoking and unlinking take effect immediately, so ask first.
   document.addEventListener("submit", function (event) {
-    var form = event.target;
-    var message = form && form.getAttribute && form.getAttribute("data-mcp-confirm");
+    var message = event.target.getAttribute("data-mcp-confirm");
     if (message && !window.confirm(message)) event.preventDefault();
   });
 
@@ -15,22 +14,22 @@
   // unavailable; the URL itself is select-all on click either way.
   document.querySelectorAll("[data-mcp-copy]").forEach(function (button) {
     var source = document.getElementById(button.getAttribute("data-mcp-copy"));
-    if (!source || !navigator.clipboard || !window.isSecureContext) return;
+    if (!navigator.clipboard) return;
     var label = button.querySelector("[data-mcp-copy-label]");
     var status = document.querySelector("[data-mcp-copy-status]");
     var reset;
     button.hidden = false;
     button.addEventListener("click", function () {
       navigator.clipboard.writeText(source.textContent.trim()).then(function () {
-        if (label) label.textContent = "Copied";
-        if (status) status.textContent = "Server URL copied.";
+        label.textContent = "Copied";
+        status.textContent = "Server URL copied.";
         clearTimeout(reset);
         reset = setTimeout(function () {
-          if (label) label.textContent = "Copy";
-          if (status) status.textContent = "";
+          label.textContent = "Copy";
+          status.textContent = "";
         }, 2500);
       }, function () {
-        if (status) status.textContent = "Couldn't copy. Select the URL and copy it instead.";
+        status.textContent = "Couldn't copy. Select the URL and copy it instead.";
       });
     });
   });
@@ -46,18 +45,16 @@
   var defaultHint = consent.querySelector("[data-mcp-default-hint]");
 
   function say(node, text) {
-    if (node && node.textContent !== text) node.textContent = text;
+    if (node.textContent !== text) node.textContent = text;
   }
 
   function sync(explain) {
-    var chosen = select ? select.value : "";
+    var chosen = select.value;
     var anyTicked = false;
     var defaultTicked = false;
     boxes.forEach(function (box) {
-      var row = box.closest("[data-mcp-account]");
-      var flag = row && row.querySelector("[data-mcp-default-flag]");
-      var isDefault = chosen !== "" && box.value === chosen;
-      if (flag) flag.hidden = !isDefault;
+      var isDefault = box.value === chosen;
+      box.closest("[data-mcp-account]").querySelector("[data-mcp-default-flag]").hidden = !isDefault;
       if (box.checked) anyTicked = true;
       if (isDefault && box.checked) defaultTicked = true;
     });

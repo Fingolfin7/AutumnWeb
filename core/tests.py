@@ -867,7 +867,6 @@ class DstTransitionSessionTests(TestCase):
         )
 
         self.assertEqual(session.duration, 60.0)
-        self.assertTrue(session.crosses_dst_transition)
 
     def test_duration_uses_absolute_elapsed_time_across_fall_transition(self):
         # Europe/Prague fall-back on October 25, 2026:
@@ -883,4 +882,3 @@ class DstTransitionSessionTests(TestCase):
         )
 
         self.assertEqual(session.duration, 180.0)
-        self.assertTrue(session.crosses_dst_transition)

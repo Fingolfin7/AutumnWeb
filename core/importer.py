@@ -145,7 +145,6 @@ def _iter_import_format1(
                     defaults={
                         "start_date": project.start_date,
                         "last_updated": project_latest_activity,
-                        "total_time": 0.0,
                         "description": "",
                     },
                 )
@@ -245,7 +244,6 @@ def _iter_import_format1(
                 project=project,
                 start_time=start_time,
                 end_time=end_time,
-                is_active=False,
                 note=note,
                 subprojects=session_subprojects,
             )

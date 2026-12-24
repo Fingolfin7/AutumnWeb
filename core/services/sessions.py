@@ -8,6 +8,10 @@ from django.db import OperationalError, transaction
 from django.db.models import F
 
 from core.models import Commitment, ProjectReading, Sessions, SessionSubproject
+from core.services.embedding_sync import request_sync_on_commit
+from core.services.reminders import cancel_timer_reminders, enqueue_auto_stop_event
+
+
 UNSET = object()
 
 
@@ -99,8 +103,6 @@ def _validate_allocations(session, allocations):
 def _relink_detached_readings(session):
     """Re-recording a deleted session (same uuid, same project and account)
     takes back the readings that were logged with it."""
-    if not session.uuid:
-        return
     ProjectReading.objects.filter(
         project_id=session.project_id,
         project__user_id=session.user_id,
@@ -144,55 +146,39 @@ class SessionMutationService:
     def mutate_session(
         session_id,
         *,
-        user=None,
+        user,
         project=UNSET,
-        subprojects=UNSET,
         start_time=UNSET,
         end_time=UNSET,
         auto_stop_at=UNSET,
         note=UNSET,
-        is_active=UNSET,
         allocations=UNSET,
-        notify_on_auto_stop=UNSET,
-        auto_stop=False,
         expected_version=None,
     ):
         """Edit an existing row in place."""
-        queryset = Sessions.objects.select_for_update()
-        if user is not None:
-            queryset = queryset.filter(user=user)
-        session = queryset.get(pk=session_id)
+        session = Sessions.objects.select_for_update().get(pk=session_id, user=user)
         original_project_id = session.project_id
-        if expected_version is not None and (session.version or 1) != expected_version:
+        if expected_version is not None and session.version != expected_version:
             raise StaleVersionError(session)
         was_active = session.end_time is None
-        # is_active is accepted for caller compatibility but ignored: the
-        # column was dropped in S12 and the state derives from end_time.
         updates = {
             "project": project,
             "start_time": _floor_instant(start_time),
             "end_time": _floor_instant(end_time),
             "auto_stop_at": _floor_instant(auto_stop_at),
             "note": note,
-            "notify_on_auto_stop": notify_on_auto_stop,
         }
         for field, value in updates.items():
             if value is not UNSET:
                 setattr(session, field, value)
 
-        if allocations is not UNSET:
-            allocations = list(allocations)
-            final_subprojects = [subproject for subproject, _ in allocations]
+        if allocations is UNSET:
+            _validate_buckets(session, session.subprojects.all())
         else:
-            final_subprojects = (
-                list(session.subprojects.all())
-                if subprojects is UNSET
-                else list(subprojects)
-            )
-        _validate_buckets(session, final_subprojects)
-        if allocations is not UNSET:
+            allocations = list(allocations)
+            _validate_buckets(session, [subproject for subproject, _ in allocations])
             _validate_allocations(session, allocations)
-        session.version = (session.version or 1) + 1
+        session.version += 1
         session.full_clean()
         # A note-only edit cannot change any persisted reminder deadline.
         # Persist just the note and optimistic version so the dispatcher signal
@@ -200,7 +186,6 @@ class SessionMutationService:
         note_only = (
             note is not UNSET
             and all(value is UNSET for field, value in updates.items() if field != "note")
-            and subprojects is UNSET
             and allocations is UNSET
         )
         if note_only:
@@ -211,25 +196,15 @@ class SessionMutationService:
             session.readings.exclude(project_id=session.project_id).update(session=None)
         if allocations is not UNSET:
             _set_allocations(session, allocations)
-        elif subprojects is not UNSET:
-            split = even_split_bps(subproject.pk for subproject in final_subprojects)
-            _set_allocations(
-                session,
-                [(subproject, split[subproject.pk]) for subproject in final_subprojects],
-            )
 
         if not note_only:
             _mark_commitments_dirty(session.user_id)
         if was_active and session.end_time is not None:
-            from core.services.reminders import cancel_timer_reminders, enqueue_auto_stop_event
-
             cancel_timer_reminders(session, cancelled_at=session.end_time)
-            if auto_stop and session.notify_on_auto_stop:
-                enqueue_auto_stop_event(session, session.end_time)
         return session
 
     @staticmethod
-    def auto_stop_session(session_id, *, user=None, now=None):
+    def auto_stop_session(session_id, *, now):
         """Stop one timer with a portable compare-and-set transition.
 
         ``select_for_update`` is not a lock on SQLite. Reading the deadline
@@ -239,11 +214,6 @@ class SessionMutationService:
         All outbox work remains inside this transaction and is only delivered
         later by the dispatcher.
         """
-        from django.utils import timezone
-
-        now = now or timezone.now()
-        if timezone.is_naive(now):
-            now = timezone.make_aware(now)
         for attempt in range(4):
             try:
                 with transaction.atomic():
@@ -253,8 +223,6 @@ class SessionMutationService:
                         auto_stop_at__isnull=False,
                         auto_stop_at__lte=now,
                     )
-                    if user is not None:
-                        queryset = queryset.filter(user=user)
                     stored_deadline = queryset.values_list("auto_stop_at", flat=True).first()
                     if stored_deadline is None:
                         return None
@@ -273,14 +241,7 @@ class SessionMutationService:
                     _mark_commitments_dirty(session.user_id)
                     # The update() bypasses post_save, so ask for the newly
                     # completed session's search vector here.
-                    from core.services.embedding_sync import request_sync_on_commit
-
                     request_sync_on_commit(session.user_id)
-                    from core.services.reminders import (
-                        cancel_timer_reminders,
-                        enqueue_auto_stop_event,
-                    )
-
                     cancel_timer_reminders(session, cancelled_at=deadline)
                     if session.notify_on_auto_stop:
                         enqueue_auto_stop_event(session, deadline)
@@ -301,16 +262,11 @@ class SessionMutationService:
         if user is not None:
             queryset = queryset.filter(user=user)
         session = queryset.get(pk=session_id)
-        if expected_version is not None and (session.version or 1) != expected_version:
+        if expected_version is not None and session.version != expected_version:
             raise StaleVersionError(session)
-        from core.services.reminders import cancel_timer_reminders
-
         cancel_timer_reminders(session)
-        deleted_id = session.pk
-        user_id = session.user_id
         session.delete()
-        _mark_commitments_dirty(user_id)
-        return deleted_id
+        _mark_commitments_dirty(session.user_id)
 
     @staticmethod
     @transaction.atomic
@@ -343,7 +299,7 @@ class SessionMutationService:
             .select_related("project")
             .get(pk=session_id, user=user)
         )
-        if expected_version is not None and (session.version or 1) != expected_version:
+        if expected_version is not None and session.version != expected_version:
             raise StaleVersionError(session)
         if session.end_time is None:
             raise ValidationError({"at": "Stop the timer before splitting it."})
@@ -377,7 +333,7 @@ class SessionMutationService:
         session.note = note if note_to in ("first", "both") else None
         _validate_buckets(session, [sub for sub, _ in first_allocations])
         _validate_allocations(session, first_allocations)
-        session.version = (session.version or 1) + 1
+        session.version += 1
         session.full_clean()
         session.save()
         _set_allocations(session, first_allocations)
@@ -403,27 +359,3 @@ class SessionMutationService:
 
         _mark_commitments_dirty(user.pk)
         return session, second
-
-    @staticmethod
-    @transaction.atomic
-    def set_allocations(session_id, *, user, allocations, expected_version=None):
-        """Replace the complete allocation set for one session."""
-        session = (
-            Sessions.objects.select_for_update()
-            .select_related("project")
-            .get(pk=session_id, user=user)
-        )
-        if expected_version is not None and (session.version or 1) != expected_version:
-            raise StaleVersionError(session)
-        allocations = list(allocations)
-
-        subprojects = [subproject for subproject, _ in allocations]
-        _validate_buckets(session, subprojects)
-        _validate_allocations(session, allocations)
-
-        session.version = (session.version or 1) + 1
-        session.full_clean()
-        _set_allocations(session, allocations)
-        session.save(update_fields=["version"])
-        _mark_commitments_dirty(session.user_id)
-        return session

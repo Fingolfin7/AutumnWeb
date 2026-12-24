@@ -58,8 +58,7 @@ class UserAdmin(BaseUserAdmin):
         "commitment_count",
         "total_logged_minutes",
     )
-    list_filter = BaseUserAdmin.list_filter + ("is_staff", "is_active")
-    search_fields = ("username", "email", "first_name", "last_name")
+
     def get_queryset(self, request):
         total_minutes = (
             Sessions.objects.filter(
@@ -81,15 +80,15 @@ class UserAdmin(BaseUserAdmin):
 
     @admin.display(description="Projects", ordering="_project_count")
     def project_count(self, obj):
-        return obj._project_count or 0
+        return obj._project_count
 
     @admin.display(description="Sessions", ordering="_session_count")
     def session_count(self, obj):
-        return obj._session_count or 0
+        return obj._session_count
 
     @admin.display(description="Commitments", ordering="_commitment_count")
     def commitment_count(self, obj):
-        return obj._commitment_count or 0
+        return obj._commitment_count
 
     @admin.display(description="Total logged minutes", ordering="_total_logged_minutes")
     def total_logged_minutes(self, obj):
