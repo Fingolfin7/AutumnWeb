@@ -46,7 +46,6 @@ class DerivedTotalsTests(TestCase):
             project=self.project,
             start_time=start,
             end_time=start + timedelta(seconds=seconds) if completed else None,
-            is_active=not completed,
         )
         session.subprojects.add(*links)
         return session

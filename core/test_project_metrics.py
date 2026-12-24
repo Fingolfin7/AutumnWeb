@@ -69,7 +69,7 @@ class ProjectMetricsTests(TestCase):
 
     def test_editing_a_session_sets_changes_and_removes_its_reading(self):
         session = SessionMutationService.create_session(
-            user=self.user, project=self.project, is_active=False,
+            user=self.user, project=self.project,
             start_time=datetime(2026, 1, 1, 9, tzinfo=dt_timezone.utc), end_time=datetime(2026, 1, 1, 10, tzinfo=dt_timezone.utc),
         )
         url = f'/api/v2/sessions/{session.pk}'

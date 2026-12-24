@@ -70,10 +70,9 @@ class CelebrationApiTests(TestCase):
                 project=self.project,
                 start_time=now - timedelta(days=index + 1, hours=1),
                 end_time=now - timedelta(days=index + 1),
-                is_active=False,
             )
         timer = SessionMutationService.create_session(
-            user=self.user, project=self.project, start_time=now - timedelta(hours=2), is_active=True
+            user=self.user, project=self.project, start_time=now - timedelta(hours=2)
         )
         response = self.client.post(f"/api/v2/timers/{timer.pk}/stop/", {}, format="json")
         self.assertEqual(response.status_code, 200, response.content)
@@ -90,7 +89,7 @@ class CelebrationApiTests(TestCase):
         )
         now = timezone.now().replace(microsecond=0)
         timer = SessionMutationService.create_session(
-            user=self.user, project=self.project, start_time=now - timedelta(hours=1), is_active=True
+            user=self.user, project=self.project, start_time=now - timedelta(hours=1)
         )
         response = self.client.post(f"/api/v2/timers/{timer.pk}/stop/", {}, format="json")
         self.assertEqual(response.json()["celebration"]["kind"], "progress")

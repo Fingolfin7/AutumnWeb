@@ -266,7 +266,6 @@ class V2CommitmentsTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 1, 1, 13, tzinfo=UTC),
             end_time=datetime(2026, 1, 1, 15, tzinfo=UTC),
-            is_active=False,
         )
         url = reverse("api_v2:commitment-restart", args=[commitment["id"]])
         with freeze_time("2026-01-02 13:00:00+00:00"):
@@ -410,7 +409,6 @@ class V2CommitmentsTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 3, 30, 8, tzinfo=UTC),
             end_time=datetime(2026, 3, 30, 9, tzinfo=UTC),
-            is_active=False,
         )
         response = self.client.patch(
             reverse("api_v2:session-detail", args=[before_anchor.pk]),
@@ -426,7 +424,6 @@ class V2CommitmentsTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 3, 31, 8, tzinfo=UTC),
             end_time=datetime(2026, 3, 31, 9, tzinfo=UTC),
-            is_active=False,
         )
         response = self.client.delete(
             reverse("api_v2:session-detail", args=[deleted_before_anchor.pk]),
@@ -440,7 +437,6 @@ class V2CommitmentsTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 4, 1, 13, tzinfo=UTC),
             end_time=datetime(2026, 4, 1, 14, tzinfo=UTC),
-            is_active=False,
         )
         with freeze_time("2026-04-02 12:00:00+00:00"):
             response = self.client.patch(
@@ -460,7 +456,6 @@ class V2CommitmentsTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 3, 29, 8, tzinfo=UTC),
             end_time=datetime(2026, 3, 29, 9, tzinfo=UTC),
-            is_active=False,
         )
         response = self.client.patch(
             reverse("api_v2:session-detail", args=[no_commitment.pk]),

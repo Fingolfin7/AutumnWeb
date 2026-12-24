@@ -253,10 +253,6 @@ class Sessions(models.Model):
     note = models.TextField(null=True, blank=True)
     version = models.IntegerField(default=1, db_default=1)
 
-    def __init__(self, *args, **kwargs):
-        kwargs.pop("is_active", None)  # derived from end_time below
-        super().__init__(*args, **kwargs)
-
     class Meta:
         verbose_name_plural = 'Sessions'
         ordering = ['-end_time']

@@ -176,7 +176,6 @@ class CommitmentAndReviewClaimTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 1, 1, 15, tzinfo=UTC),
             end_time=datetime(2026, 1, 1, 16, tzinfo=UTC),
-            is_active=False,
         )
         preference = NotificationPreference.objects.create(
             user=self.user,
@@ -265,7 +264,6 @@ class CommitmentAndReviewClaimTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 1, 8, 10, tzinfo=UTC),
             end_time=datetime(2026, 1, 8, 11, 15, tzinfo=UTC),
-            is_active=False,
         )
         preference = NotificationPreference.objects.create(
             user=self.user,

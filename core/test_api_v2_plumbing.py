@@ -106,7 +106,6 @@ class SessionFilterSpecTests(TestCase):
                     start_time=end - timedelta(minutes=5),
                     end_time=end,
                     note=f"boundary-{index}",
-                    is_active=False,
                 )
             )
 
@@ -140,7 +139,6 @@ class UserTimezoneMiddlewareTests(TestCase):
             project=self.project,
             start_time=self.end - timedelta(hours=1),
             end_time=self.end,
-            is_active=False,
         )
         self.client.force_login(self.user)
 
@@ -154,7 +152,6 @@ class UserTimezoneMiddlewareTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 1, 15, 3, 0, tzinfo=datetime_timezone.utc),
             end_time=datetime(2026, 1, 15, 4, 0, tzinfo=datetime_timezone.utc),
-            is_active=False,
         )
 
     def test_profile_timezone_drives_v2_date_filtering_and_cleans_up(self):

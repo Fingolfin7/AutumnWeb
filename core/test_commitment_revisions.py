@@ -49,7 +49,6 @@ class CommitmentRevisionServiceTests(TestCase):
             project=project,
             start_time=start,
             end_time=end,
-            is_active=False,
         )
 
     @freeze_time("2026-01-01 12:00:00+00:00")

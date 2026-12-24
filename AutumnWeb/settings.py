@@ -339,7 +339,6 @@ LOG_HANDLERS = {
     },
 }
 APP_LOG_HANDLERS = ["console"]
-MODEL_LOG_HANDLERS = ["console"]
 
 if LOG_TO_FILES:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -353,18 +352,9 @@ if LOG_TO_FILES:
                 "backupCount": 5,
                 "formatter": "structured",
             },
-            "models": {
-                "level": LOG_LEVEL,
-                "class": "concurrent_log_handler.ConcurrentRotatingFileHandler",
-                "filename": LOG_DIR / "models.log",
-                "maxBytes": 0.5 * 1024 * 1024,
-                "backupCount": 5,
-                "formatter": "structured",
-            },
         }
     )
     APP_LOG_HANDLERS.append("main")
-    MODEL_LOG_HANDLERS.append("models")
 
 LOGGING = {
     "version": 1,
@@ -408,11 +398,6 @@ LOGGING = {
         },
         "main": {
             "handlers": APP_LOG_HANDLERS,
-            "level": LOG_LEVEL,
-            "propagate": False,
-        },
-        "models": {
-            "handlers": MODEL_LOG_HANDLERS,
             "level": LOG_LEVEL,
             "propagate": False,
         },

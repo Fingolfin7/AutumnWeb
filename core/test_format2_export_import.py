@@ -63,7 +63,6 @@ class Format2ExportImportTests(TestCase):
             subprojects=[self.planning, self.review],
             start_time=self.at(2024, 1, 2, 9),
             end_time=self.at(2024, 1, 2, 10),
-            is_active=False,
             note="Legacy multi-link",
         )
         self.partitioned = Sessions.objects.create(
@@ -71,7 +70,6 @@ class Format2ExportImportTests(TestCase):
             project=self.project,
             start_time=self.at(2024, 1, 2, 11),
             end_time=self.at(2024, 1, 2, 12),
-            is_active=False,
             note=None,
         )
         SessionSubproject.objects.create(

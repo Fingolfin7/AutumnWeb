@@ -118,7 +118,6 @@ class ChartApiRegressionTests(TestCase):
             start_time=start,
             end_time=None if is_active else start + timedelta(minutes=minutes),
             note=note,
-            is_active=is_active,
         )
 
     def setUp(self):

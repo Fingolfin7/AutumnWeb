@@ -128,7 +128,6 @@ class ExpiredTimerTests(TimerBehaviourTestCase):
             project=self.project,
             start_time=start,
             auto_stop_at=auto_stop_at,
-            is_active=True,
         )
 
         response = self.client.get("/api/v2/timers/")
@@ -250,7 +249,6 @@ class SessionEditTests(TimerBehaviourTestCase):
             project=self.project,
             start_time=timezone.now() - timedelta(hours=2),
             end_time=timezone.now() - timedelta(hours=1),
-            is_active=False,
             subprojects=[self.first],
         )
         self.assertAlmostEqual(derived_project_total(self.user, self.project), 60.0, places=2)

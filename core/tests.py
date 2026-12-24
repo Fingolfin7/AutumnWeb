@@ -121,7 +121,6 @@ class UpdateSessionTests(TestCase):
             project=self.project,
             start_time=timezone.now() - timedelta(hours=2),
             end_time=timezone.now() - timedelta(hours=1),
-            is_active=False,
             subprojects=[self.subproject1],
         )
 
@@ -392,7 +391,6 @@ class CommitmentProgressTests(TestCase):
             project=self.project,
             start_time=session_start,
             end_time=session_start + timedelta(minutes=60),
-            is_active=False
         )
 
         progress = get_commitment_progress(commitment)
@@ -421,7 +419,6 @@ class CommitmentProgressTests(TestCase):
                 project=self.project,
                 start_time=session_start,
                 end_time=session_start + timedelta(minutes=30),
-                is_active=False
             )
 
         progress = get_commitment_progress(commitment)
@@ -450,7 +447,6 @@ class CommitmentProgressTests(TestCase):
                 project=self.project,
                 start_time=session_start,
                 end_time=session_start + timedelta(minutes=30),
-                is_active=False
             )
 
         progress = get_commitment_progress(commitment)
@@ -496,7 +492,6 @@ class DailyStreakTests(TestCase):
                 project=self.project,
                 start_time=day_start - timedelta(hours=1),
                 end_time=day_start,
-                is_active=False
             )
         result = calculate_daily_activity_streak(self.user)
         self.assertEqual(result['current_streak'], 3)
@@ -510,7 +505,6 @@ class DailyStreakTests(TestCase):
             project=self.project,
             start_time=now - timedelta(hours=1),
             end_time=now,
-            is_active=False
         )
         # Create session for 2 days ago (skipping yesterday)
         day_before = now - timedelta(days=2)
@@ -519,7 +513,6 @@ class DailyStreakTests(TestCase):
             project=self.project,
             start_time=day_before - timedelta(hours=1),
             end_time=day_before,
-            is_active=False
         )
         result = calculate_daily_activity_streak(self.user)
         self.assertEqual(result['current_streak'], 1)
@@ -536,7 +529,6 @@ class DailyStreakTests(TestCase):
                 project=self.project,
                 start_time=day - timedelta(hours=1),
                 end_time=day,
-                is_active=False
             )
         result = calculate_daily_activity_streak(self.user)
         self.assertEqual(result['current_streak'], 2)
@@ -600,7 +592,6 @@ class CommitmentStreakTests(TestCase):
                 project=self.project,
                 start_time=session_time - timedelta(hours=1),
                 end_time=session_time,
-                is_active=False
             )
 
         result = calculate_commitment_streak(commitment)
@@ -649,7 +640,6 @@ class CommitmentStreakTests(TestCase):
         Sessions.objects.create(
             user=self.user, project=self.project,
             start_time=session_time, end_time=session_time + timedelta(minutes=120),
-            is_active=False
         )
 
         # Day -2: log 30 min (deficit of 30 → covered by bank)
@@ -659,7 +649,6 @@ class CommitmentStreakTests(TestCase):
         Sessions.objects.create(
             user=self.user, project=self.project,
             start_time=session_time2, end_time=session_time2 + timedelta(minutes=30),
-            is_active=False
         )
 
         # Day -1: log 60 min (met exactly)
@@ -669,7 +658,6 @@ class CommitmentStreakTests(TestCase):
         Sessions.objects.create(
             user=self.user, project=self.project,
             start_time=session_time1, end_time=session_time1 + timedelta(minutes=60),
-            is_active=False
         )
 
         result = calculate_commitment_streak(commitment)
@@ -715,7 +703,6 @@ class CommitmentStreakTests(TestCase):
         Sessions.objects.create(
             user=self.user, project=self.project,
             start_time=st, end_time=st + timedelta(minutes=70),
-            is_active=False
         )
 
         # Day -2: log 0 min (deficit of 60, bank only has 10 → not enough)
@@ -728,7 +715,6 @@ class CommitmentStreakTests(TestCase):
         Sessions.objects.create(
             user=self.user, project=self.project,
             start_time=st1, end_time=st1 + timedelta(minutes=60),
-            is_active=False
         )
 
         result = calculate_commitment_streak(commitment)
@@ -785,7 +771,6 @@ class CommitmentComposableRulesTests(TestCase):
             project=self.project_alpha,
             start_time=midpoint,
             end_time=midpoint + timedelta(minutes=60),
-            is_active=False,
         )
         self.alpha_sp1_session.subprojects.add(self.alpha_sp1)
 
@@ -794,7 +779,6 @@ class CommitmentComposableRulesTests(TestCase):
             project=self.project_alpha,
             start_time=midpoint + timedelta(hours=2),
             end_time=midpoint + timedelta(hours=2, minutes=60),
-            is_active=False,
         )
         self.alpha_sp2_session.subprojects.add(self.alpha_sp2)
 
@@ -803,7 +787,6 @@ class CommitmentComposableRulesTests(TestCase):
             project=self.project_beta,
             start_time=midpoint + timedelta(hours=3),
             end_time=midpoint + timedelta(hours=4),
-            is_active=False,
         )
 
         self.gamma_session = Sessions.objects.create(
@@ -811,7 +794,6 @@ class CommitmentComposableRulesTests(TestCase):
             project=self.project_gamma,
             start_time=midpoint + timedelta(hours=4),
             end_time=midpoint + timedelta(hours=5),
-            is_active=False,
         )
 
     def test_project_scope_can_exclude_specific_subproject(self):
@@ -863,7 +845,6 @@ class DstTransitionSessionTests(TestCase):
             project=self.project,
             start_time=start,
             end_time=end,
-            is_active=False,
         )
 
         self.assertEqual(session.duration, 60.0)
@@ -878,7 +859,6 @@ class DstTransitionSessionTests(TestCase):
             project=self.project,
             start_time=start,
             end_time=end,
-            is_active=False,
         )
 
         self.assertEqual(session.duration, 180.0)

@@ -31,7 +31,6 @@ class SessionServiceIfMatchTests(TestCase):
             project=self.project,
             start_time=self.start,
             end_time=self.start + timedelta(minutes=30),
-            is_active=False,
         )
 
 
@@ -97,7 +96,6 @@ class SessionEndpointIfMatchTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 7, 16, 9, 0, tzinfo=UTC),
             end_time=datetime(2026, 7, 16, 9, 30, tzinfo=UTC),
-            is_active=False,
         )
 
     def test_stale_if_match_returns_version_conflict(self):

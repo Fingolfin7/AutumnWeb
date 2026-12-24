@@ -107,7 +107,6 @@ class PartitionedMergeAndReadTests(TestCase):
             project=self.project,
             start_time=start,
             end_time=start + timedelta(seconds=seconds),
-            is_active=False,
         )
 
     def test_merge_precondition_lists_session_and_changes_nothing(self):

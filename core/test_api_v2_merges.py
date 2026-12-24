@@ -48,7 +48,6 @@ class MergeProjectsApiTests(MergeApiTestCase):
             project=project,
             start_time=timezone.now() - timedelta(hours=hours_ago),
             end_time=timezone.now() - timedelta(hours=hours_ago - 1),
-            is_active=False,
         )
         session.subprojects.add(sub)
         return session
@@ -123,7 +122,6 @@ class MergeSubprojectsApiTests(MergeApiTestCase):
             project=self.parent,
             start_time=timezone.now() - timedelta(hours=hours_ago),
             end_time=timezone.now() - timedelta(hours=hours_ago - 1),
-            is_active=False,
         )
         session.subprojects.add(sub)
         return session

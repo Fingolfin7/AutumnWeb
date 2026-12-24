@@ -83,14 +83,12 @@ class V2ProjectSubprojectTests(TestCase):
             subprojects=[subproject],
             start_time=end - timedelta(minutes=90.125),
             end_time=end,
-            is_active=False,
         )
         Sessions.objects.create(
             user=self.user,
             project=project,
             start_time=end,
             end_time=None,
-            is_active=True,
         )
 
         detail = self.client.get(
@@ -193,7 +191,6 @@ class V2ProjectSubprojectTests(TestCase):
             subprojects=[first_sub],
             start_time=end - timedelta(minutes=20),
             end_time=end,
-            is_active=False,
         )
         second_session = SessionMutationService.create_session(
             user=self.user,
@@ -201,7 +198,6 @@ class V2ProjectSubprojectTests(TestCase):
             subprojects=[second_sub],
             start_time=end - timedelta(minutes=40),
             end_time=end,
-            is_active=False,
         )
 
         response = self.client.post(

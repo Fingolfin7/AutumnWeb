@@ -56,7 +56,7 @@ class SessionUuidTests(TestCase):
 
     def test_user_and_uuid_are_unique_together(self):
         first = Sessions.objects.create(
-            user=self.user, project=self.project, is_active=True
+            user=self.user, project=self.project
         )
 
         with self.assertRaises(IntegrityError), transaction.atomic():
@@ -64,7 +64,6 @@ class SessionUuidTests(TestCase):
                 user=self.user,
                 project=self.project,
                 uuid=first.uuid,
-                is_active=True,
             )
 
 

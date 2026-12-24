@@ -233,14 +233,12 @@ class WeeklyReviewTests(NotificationsApiTestCase):
             project=self.project,
             start_time=datetime(2026, 1, 6, 9, tzinfo=UTC),
             end_time=datetime(2026, 1, 6, 10, tzinfo=UTC),
-            is_active=False,
         )
         SessionMutationService.create_session(
             user=self.user,
             project=project_two,
             start_time=datetime(2026, 1, 8, 13, tzinfo=UTC),
             end_time=datetime(2026, 1, 8, 13, 30, tzinfo=UTC),
-            is_active=False,
         )
         # Outside the window: must not count.
         SessionMutationService.create_session(
@@ -248,7 +246,6 @@ class WeeklyReviewTests(NotificationsApiTestCase):
             project=self.project,
             start_time=datetime(2026, 1, 20, 9, tzinfo=UTC),
             end_time=datetime(2026, 1, 20, 10, tzinfo=UTC),
-            is_active=False,
         )
 
         data = self.client.get("/api/v2/reports/weekly-review/", {"week": "2026-01-05"}).json()
@@ -266,7 +263,6 @@ class WeeklyReviewTests(NotificationsApiTestCase):
             project=self.foreign_project,
             start_time=datetime(2026, 1, 6, 9, tzinfo=UTC),
             end_time=datetime(2026, 1, 6, 10, tzinfo=UTC),
-            is_active=False,
         )
         data = self.client.get("/api/v2/reports/weekly-review/", {"week": "2026-01-05"}).json()
         self.assertEqual(data["session_count"], 0)

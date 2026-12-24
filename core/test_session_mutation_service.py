@@ -41,7 +41,6 @@ class SessionMutationServiceTests(TestCase):
             project=self.project,
             subprojects=[self.subproject],
             start_time=start,
-            is_active=True,
         )
 
         self.assertEqual(self.project_total(), 0)
@@ -71,7 +70,6 @@ class SessionMutationServiceTests(TestCase):
             subprojects=[self.subproject],
             start_time=start,
             end_time=start + timedelta(minutes=25),
-            is_active=False,
         )
 
         SessionMutationService.mutate_session(
@@ -99,7 +97,6 @@ class SessionMutationServiceTests(TestCase):
                 subprojects=[other_subproject],
                 start_time=timezone.now() - timedelta(minutes=5),
                 end_time=timezone.now(),
-                is_active=False,
             )
 
         self.assertFalse(Sessions.objects.filter(project=self.project).exists())

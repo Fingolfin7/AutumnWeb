@@ -54,7 +54,6 @@ class CommitmentReplayTests(TestCase):
             project=self.project,
             start_time=start,
             end_time=end,
-            is_active=False,
         )
 
     @freeze_time("2025-01-01 12:00:00+00:00")

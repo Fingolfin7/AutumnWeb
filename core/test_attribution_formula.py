@@ -40,7 +40,6 @@ class AttributionFormulaTests(TestCase):
             project=self.project,
             start_time=start,
             end_time=start + timedelta(seconds=duration_seconds),
-            is_active=False,
         )
 
     def _link(self, session, subproject, allocation_bp):

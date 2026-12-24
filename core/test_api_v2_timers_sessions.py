@@ -63,7 +63,6 @@ class V2TimersSessionsTests(TestCase):
             start_time=end - timedelta(minutes=30),
             end_time=end,
             note=note,
-            is_active=False,
         )
 
     def test_unchanged_timer_poll_skips_allocations_and_readings(self):
@@ -161,7 +160,6 @@ class V2TimersSessionsTests(TestCase):
             project=self.project,
             start_time=start,
             end_time=start + timedelta(minutes=20),
-            is_active=False,
         )
         response = self.client.post(
             reverse("api_v2:timer-stop", args=[stopped.id]),
@@ -186,7 +184,6 @@ class V2TimersSessionsTests(TestCase):
             user=self.user,
             project=self.project,
             start_time=start,
-            is_active=True,
         )
         response = self.client.post(
             reverse("api_v2:timer-stop", args=[active.id]),

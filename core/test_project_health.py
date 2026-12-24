@@ -35,7 +35,7 @@ class ProjectHealthTests(TestCase):
         Projects.objects.create(user=self.user, name="Paused", status="paused", due_date=date(2026, 11, 1))
         spent = Projects.objects.create(user=self.user, name="Spent", estimate_minutes=60)
         SessionMutationService.create_session(
-            user=self.user, project=spent, is_active=False,
+            user=self.user, project=spent,
             start_time=self.now - timedelta(hours=3), end_time=self.now - timedelta(hours=1, minutes=30),
         )
         book = Projects.objects.create(user=self.user, name="Book", due_date=date(2026, 12, 31), metric_name="Pages",
@@ -102,7 +102,7 @@ class WeeklyMetricProgressTests(TestCase):
         ProjectReading.objects.create(project=diet, value=79, recorded_at=self._at(6, 7))
         ProjectReading.objects.create(project=diet, value=78.2, recorded_at=self._at(14, 7))
         SessionMutationService.create_session(
-            user=self.user, project=book, is_active=False,
+            user=self.user, project=book,
             start_time=self._at(10, 19), end_time=self._at(10, 20, 30),
         )
 

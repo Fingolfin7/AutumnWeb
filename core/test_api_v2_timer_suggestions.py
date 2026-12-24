@@ -36,7 +36,6 @@ class TimerSuggestionsApiTests(TestCase):
             project=project or self.project,
             start_time=start_time,
             end_time=start_time + timedelta(minutes=45),
-            is_active=False,
         )
         if subprojects:
             session.subprojects.add(*subprojects)
