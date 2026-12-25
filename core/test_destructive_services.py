@@ -23,16 +23,18 @@ class DestructiveMutationAdminTests(TestCase):
         client = Client()
         client.force_login(admin_user)
 
-        response = client.post(
-            reverse("admin:core_projects_delete", args=[project.pk]),
-            {"post": "yes"},
+        pages = (
+            (reverse("admin:core_projects_delete", args=[project.pk]), {"post": "yes"}),
+            (
+                reverse("admin:core_projects_changelist"),
+                {"action": "delete_selected", "_selected_action": project.pk, "post": "yes"},
+            ),
         )
+        for url, data in pages:
+            with self.subTest(url=url):
+                response = client.post(url, data)
 
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(Projects.objects.filter(pk=project.pk).exists())
-        self.assertTrue(Commitment.objects.filter(pk=commitment.pk).exists())
-        self.assertIn(
-            "A commitment targets project 'Admin Protected'. "
-            "Re-point or delete that commitment first.",
-            [str(message) for message in get_messages(response.wsgi_request)],
-        )
+                self.assertContains(response, str(commitment))
+                self.assertEqual([str(message) for message in get_messages(response.wsgi_request)], [])
+                self.assertTrue(Projects.objects.filter(pk=project.pk).exists())
+                self.assertTrue(Commitment.objects.filter(pk=commitment.pk).exists())

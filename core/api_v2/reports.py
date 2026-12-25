@@ -38,7 +38,12 @@ from core.chart_reports import SUPPORTED_CHARTS, build_chart_payload, duration_e
 from core.models import Context, Projects, Sessions
 from core.search import search_sessions
 from core.totals import annotate_project_totals, rounded_session_minutes
-from core.utils import filter_by_context, filter_sessions_by_params, get_active_context
+from core.utils import (
+    _numeric_ids,
+    filter_by_context,
+    filter_sessions_by_params,
+    get_active_context,
+)
 
 # Built here; core.chart_reports builds the rest.
 TALLY_CHARTS = {"pie", "bar", "context", "status", "bubble"}
@@ -529,10 +534,10 @@ class ReportChartsView(V2APIView):
     @staticmethod
     def _radar_payload(request, sessions):
         projects = Projects.objects.filter(user=request.user)
-        include_ids = request.query_params.getlist("include_projects")
+        include_ids = _numeric_ids(request.query_params.getlist("include_projects"))
         if include_ids:
             projects = projects.filter(id__in=include_ids)
-        exclude_ids = request.query_params.getlist("exclude_projects")
+        exclude_ids = _numeric_ids(request.query_params.getlist("exclude_projects"))
         if exclude_ids:
             projects = projects.exclude(id__in=exclude_ids)
         projects = (

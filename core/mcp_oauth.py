@@ -26,7 +26,7 @@ from oauth2_provider.views import AuthorizationView, DynamicClientRegistrationVi
 from core.models import MCPAccountLink, MCPGrant, MCPGrantAccount
 from users.emails import notify_security
 from users.forms import UserLoginForm
-from users.throttle import over_limit
+from users.throttle import client_ip, over_limit
 
 
 class MCPMetadataFetcher(SafeMetadataFetcher):
@@ -101,10 +101,6 @@ def revoke_link(link):
         grant.revoked_at = timezone.now()
         grant.save(update_fields=["revoked_at"])
     link.delete()
-
-
-def _limited(request, purpose, limit):
-    return over_limit("mcp-" + purpose, f"{request.META.get('REMOTE_ADDR', '')}:{request.user.pk}", limit, window=900)
 
 
 class MCPConsentForm(AllowForm):
@@ -227,7 +223,9 @@ class MCPAuthorizationView(AuthorizationView):
 @method_decorator(csrf_exempt, name="dispatch")
 class MCPRegistrationView(DynamicClientRegistrationView):
     def post(self, request, *args, **kwargs):
-        if _limited(request, "register", 60):
+        # The address can be forged, so a total across all of them backs it up.
+        if (over_limit("mcp-register", client_ip(request), 60, window=900)
+                or over_limit("mcp-register-all", "", 300, window=900)):
             return JsonResponse({"error": "temporarily_unavailable"}, status=429)
         if len(request.body) > 32768:
             return HttpResponse(status=413)
@@ -249,7 +247,7 @@ def _return_to(request):
 @sensitive_post_parameters("password")
 def link_account(request):
     target = _return_to(request)
-    if request.method == "POST" and _limited(request, "link", 10):
+    if request.method == "POST" and over_limit("mcp-link", request.user.pk, 10, window=900):
         # Checked before any bound form exists: validating or rendering one runs authenticate(),
         # which would hash the password and reveal whether it was right.
         response = render(request, "core/mcp_link.html", {"next": target, "limited": True}, status=429)

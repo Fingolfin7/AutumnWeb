@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from datetime import timedelta, timezone as datetime_timezone
+from datetime import timedelta
 
 from django.db.models import (
     Case,
@@ -82,12 +82,13 @@ def _session_points(sessions, use_subprojects):
 
 
 def _daily_series(sessions, use_subprojects):
+    # A session counts on the local day it ended, as in the date filters.
     if use_subprojects:
         rows = subproject_daily_series(sessions)
     else:
         rows = (
             sessions.annotate(
-                date=TruncDate("start_time", tzinfo=datetime_timezone.utc),
+                date=TruncDate("end_time"),
                 series=F("project__name"),
             )
             .values("date", "series")
@@ -106,7 +107,7 @@ def _daily_series(sessions, use_subprojects):
 
 def _daily_totals(sessions):
     rows = (
-        sessions.annotate(date=TruncDate("start_time", tzinfo=datetime_timezone.utc))
+        sessions.annotate(date=TruncDate("end_time"))
         .values("date")
         .annotate(total=Sum(duration_expression()))
         .order_by("date")

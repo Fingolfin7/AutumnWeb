@@ -55,13 +55,13 @@ class UTCDateTimeField(serializers.DateTimeField):
             self.fail("invalid")
         try:
             instant = parse_datetime(value)
+            if instant is None:
+                self.fail("invalid")
+            if timezone.is_naive(instant):
+                instant = instant.replace(tzinfo=datetime_timezone.utc)
+            return instant.astimezone(datetime_timezone.utc).replace(microsecond=0)
         except (TypeError, ValueError, OverflowError):
-            instant = None
-        if instant is None:
             self.fail("invalid")
-        if timezone.is_naive(instant):
-            instant = instant.replace(tzinfo=datetime_timezone.utc)
-        return instant.astimezone(datetime_timezone.utc).replace(microsecond=0)
 
     def to_representation(self, value):
         return value.astimezone(datetime_timezone.utc).isoformat()

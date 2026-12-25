@@ -5,6 +5,7 @@ import os
 import requests
 from django.http import FileResponse, HttpResponse
 from django.urls import reverse
+from django.utils.http import content_disposition_header
 from allauth.socialaccount.forms import DisconnectForm
 from allauth.socialaccount.models import SocialAccount, SocialApp
 from drf_spectacular.types import OpenApiTypes
@@ -246,7 +247,7 @@ class BackgroundDownloadView(V2APIView):
         return HttpResponse(
             image.content,
             content_type=content_type,
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            headers={"Content-Disposition": content_disposition_header(True, filename)},
         )
 
 

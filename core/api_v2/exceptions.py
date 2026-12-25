@@ -1,6 +1,7 @@
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.http import Http404
 from rest_framework.exceptions import (
+    APIException,
     MethodNotAllowed,
     NotAuthenticated,
     NotAcceptable,
@@ -26,11 +27,13 @@ def _envelope(code, message, details=None):
 
 
 def v2_exception_handler(exc, context):
+    if isinstance(exc, Http404):
+        exc = NotFound("Not found.")  # Django's text names the model.
     mappings = (
         (ValidationError, "validation_error", 400),
         (NotAuthenticated, "not_authenticated", 401),
         ((DjangoPermissionDenied, PermissionDenied), "permission_denied", 403),
-        ((Http404, NotFound), "not_found", 404),
+        (NotFound, "not_found", 404),
         (MethodNotAllowed, "method_not_allowed", 405),
         (NotAcceptable, "not_acceptable", 406),
         (Throttled, "throttled", 429),
@@ -51,6 +54,8 @@ def v2_exception_handler(exc, context):
                 _envelope(code, message, details),
                 status=status_code,
             )
+    if isinstance(exc, APIException):  # Malformed JSON, a bad token, ...
+        return Response(_envelope(exc.default_code, str(exc.detail)), status=exc.status_code)
     return None
 
 

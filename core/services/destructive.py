@@ -258,7 +258,7 @@ class DestructiveMutationService:
                 session.project = merged_project
                 session.version += 1
                 session.save(update_fields=["project", "version"])
-            for subproject in project.subprojects.all():
+            for subproject in project.subprojects.order_by("name", "id"):
                 subproject.name = _unique_name(
                     subproject.name, subproject_names, project.name
                 )

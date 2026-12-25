@@ -1,6 +1,7 @@
 from django.contrib import admin, messages
 from django.db import transaction
 from django.db.models import Count
+from django.forms import BaseInlineFormSet
 
 from .commitments import current_balance
 from .models import (
@@ -13,7 +14,6 @@ from .models import (
     Tag,
 )
 from .services import (
-    CommitmentTargetProtectedError,
     DestructiveMutationService,
     SessionMutationService,
 )
@@ -50,8 +50,24 @@ def mark_projects_archived(modeladmin, request, queryset):
     modeladmin.message_user(request, f"Updated {updated} project(s) to archived.", messages.SUCCESS)
 
 
+class CommitmentTargetAdmin(admin.ModelAdmin):
+    """Refuses to delete anything a commitment targets, as the app does."""
+
+    def get_deleted_objects(self, objs, request):
+        to_delete, model_count, perms_needed, protected = super().get_deleted_objects(
+            objs, request
+        )
+        commitments = [str(obj.commitment) for obj in objs if hasattr(obj, "commitment")]
+        return to_delete, model_count, perms_needed, [*protected, *commitments]
+
+    def delete_queryset(self, request, queryset):
+        with transaction.atomic():
+            for obj in list(queryset):
+                self.delete_model(request, obj)
+
+
 @admin.register(Projects)
-class ProjectsAdmin(admin.ModelAdmin):
+class ProjectsAdmin(CommitmentTargetAdmin):
     list_display = (
         "id",
         "name",
@@ -105,26 +121,13 @@ class ProjectsAdmin(admin.ModelAdmin):
         return round(obj.derived_user_total_time, 2)
 
     def delete_model(self, request, obj):
-        try:
-            DestructiveMutationService.delete_project(
-                user=obj.user, project_name=obj.name
-            )
-        except CommitmentTargetProtectedError as exc:
-            self.message_user(request, str(exc), messages.ERROR)
-
-    def delete_queryset(self, request, queryset):
-        try:
-            with transaction.atomic():
-                for project in list(queryset):
-                    DestructiveMutationService.delete_project(
-                        user=project.user, project_name=project.name
-                    )
-        except CommitmentTargetProtectedError as exc:
-            self.message_user(request, str(exc), messages.ERROR)
+        DestructiveMutationService.delete_project(
+            user=obj.user, project_name=obj.name
+        )
 
 
 @admin.register(SubProjects)
-class SubProjectsAdmin(admin.ModelAdmin):
+class SubProjectsAdmin(CommitmentTargetAdmin):
     list_display = (
         "id",
         "name",
@@ -170,30 +173,31 @@ class SubProjectsAdmin(admin.ModelAdmin):
         return obj._user_subproject_count
 
     def delete_model(self, request, obj):
-        try:
-            DestructiveMutationService.delete_subproject(
-                user=obj.user,
-                project_name=obj.parent_project.name,
-                subproject_name=obj.name,
-            )
-        except CommitmentTargetProtectedError as exc:
-            self.message_user(request, str(exc), messages.ERROR)
+        DestructiveMutationService.delete_subproject(
+            user=obj.user,
+            project_name=obj.parent_project.name,
+            subproject_name=obj.name,
+        )
 
-    def delete_queryset(self, request, queryset):
-        try:
-            with transaction.atomic():
-                for subproject in list(queryset):
-                    DestructiveMutationService.delete_subproject(
-                        user=subproject.user,
-                        project_name=subproject.parent_project.name,
-                        subproject_name=subproject.name,
-                    )
-        except CommitmentTargetProtectedError as exc:
-            self.message_user(request, str(exc), messages.ERROR)
+
+class SessionSubprojectFormSet(BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        if any(self.errors) or not self.has_changed():
+            return
+        _validate_allocations(
+            self.instance,
+            [
+                (form.cleaned_data["subproject"], form.cleaned_data["allocation_bp"])
+                for form in self.forms
+                if form.cleaned_data and not form.cleaned_data["DELETE"]
+            ],
+        )
 
 
 class SessionSubprojectInline(admin.TabularInline):
     model = SessionSubproject
+    formset = SessionSubprojectFormSet
     extra = 0
     autocomplete_fields = ("subproject",)
 
@@ -251,13 +255,6 @@ class SessionsAdmin(admin.ModelAdmin):
         session.version += 1
         session.save(update_fields=["version"])
         _mark_commitments_dirty(session.user_id)
-        # Validate the resulting allocation set; raising rolls back the whole
-        # admin edit (save_formset runs inside admin's transaction).
-        allocations = [
-            (link.subproject, link.allocation_bp)
-            for link in session.subproject_links.select_related("subproject")
-        ]
-        _validate_allocations(session, allocations)
 
     def delete_model(self, request, obj):
         SessionMutationService.delete_session(obj.pk, user=obj.user)
@@ -346,7 +343,7 @@ class CommitmentAdmin(admin.ModelAdmin):
 
 
 @admin.register(Context)
-class ContextAdmin(admin.ModelAdmin):
+class ContextAdmin(CommitmentTargetAdmin):
     list_display = ("id", "name", "user", "project_count")
     search_fields = ("name", "description", "user__username", "user__email")
     list_filter = ("user",)
@@ -360,26 +357,13 @@ class ContextAdmin(admin.ModelAdmin):
         return obj._project_count
 
     def delete_model(self, request, obj):
-        try:
-            DestructiveMutationService.delete_context(
-                user=obj.user, context_name=obj.name
-            )
-        except CommitmentTargetProtectedError as exc:
-            self.message_user(request, str(exc), messages.ERROR)
-
-    def delete_queryset(self, request, queryset):
-        try:
-            with transaction.atomic():
-                for context in list(queryset):
-                    DestructiveMutationService.delete_context(
-                        user=context.user, context_name=context.name
-                    )
-        except CommitmentTargetProtectedError as exc:
-            self.message_user(request, str(exc), messages.ERROR)
+        DestructiveMutationService.delete_context(
+            user=obj.user, context_name=obj.name
+        )
 
 
 @admin.register(Tag)
-class TagAdmin(admin.ModelAdmin):
+class TagAdmin(CommitmentTargetAdmin):
     list_display = ("id", "name", "color", "user", "project_count")
     search_fields = ("name", "color", "user__username", "user__email")
     list_filter = ("user",)
@@ -393,19 +377,6 @@ class TagAdmin(admin.ModelAdmin):
         return obj._project_count
 
     def delete_model(self, request, obj):
-        try:
-            DestructiveMutationService.delete_tag(
-                user=obj.user, tag_name=obj.name
-            )
-        except CommitmentTargetProtectedError as exc:
-            self.message_user(request, str(exc), messages.ERROR)
-
-    def delete_queryset(self, request, queryset):
-        try:
-            with transaction.atomic():
-                for tag in list(queryset):
-                    DestructiveMutationService.delete_tag(
-                        user=tag.user, tag_name=tag.name
-                    )
-        except CommitmentTargetProtectedError as exc:
-            self.message_user(request, str(exc), messages.ERROR)
+        DestructiveMutationService.delete_tag(
+            user=obj.user, tag_name=obj.name
+        )
