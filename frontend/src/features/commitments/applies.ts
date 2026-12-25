@@ -1,11 +1,9 @@
 import type { Commitment } from "@/api/types";
 
+/* Whether a rule mentions subprojects, which come as ids without names. */
 export function needsSubprojects(commitments: Commitment[]): boolean {
   return commitments.some(
-    (c) =>
-      c.aggregation_type === "subproject" ||
-      c.filters.include_subproject_ids.length > 0 ||
-      c.filters.exclude_subproject_ids.length > 0,
+    (c) => c.filters.include_subproject_ids.length > 0 || c.filters.exclude_subproject_ids.length > 0,
   );
 }
 

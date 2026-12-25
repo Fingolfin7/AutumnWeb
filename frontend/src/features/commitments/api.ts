@@ -1,9 +1,9 @@
 import { useMemo } from "react";
-import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { useInvalidate } from "@/api/sync";
-import { useAllProjects } from "@/api/meta";
+import { fetchAllProjects, useAllProjects } from "@/api/meta";
 import { sortCommitments, type EntityKind } from "./applies";
 import type { Commitment, CommitmentChanges, CommitmentCreate, Subproject } from "@/api/types";
 
@@ -43,9 +43,10 @@ export function useCommitment(id: number, enabled = true) {
   });
 }
 
-/* Fans out over the projects' own lists (the same cache entries useSubprojects
-   fills), so it is only enabled where subprojects are needed. */
+/* Reads the projects' own lists (the same cache entries useSubprojects fills).
+   Those that are missing or stale share one request for every project's. */
 export function useAllSubprojects(enabled: boolean) {
+  const client = useQueryClient();
   const projects = useAllProjects();
   const list = projects.data ?? [];
   const results = useQueries({
@@ -53,9 +54,15 @@ export function useAllSubprojects(enabled: boolean) {
       queryKey: keys.subprojects(project.id),
       enabled: enabled && projects.isSuccess,
       staleTime: 5 * 60_000,
-      queryFn: async (): Promise<Subproject[]> =>
-        (await unwrap(api.GET("/api/v2/projects/{project_id}/subprojects/", { params: { path: { project_id: project.id } } })))
-          .subprojects,
+      queryFn: async (): Promise<Subproject[]> => {
+        const all = await client.fetchQuery({
+          queryKey: ["all-subprojects"],
+          queryFn: () => fetchAllProjects({ include: "subprojects" }),
+          staleTime: 0,
+          gcTime: 0,
+        });
+        return all.find((p) => p.id === project.id)?.subprojects ?? [];
+      },
     })),
   });
   const loaded = results.every((r) => r.isSuccess);
