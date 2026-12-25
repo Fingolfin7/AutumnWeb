@@ -19,7 +19,7 @@ from core.models import Context, Tag
 from core.services import DestructiveMutationService, DestructiveOperationError
 from core.totals import rounded_session_minutes
 
-from .base import _conflict, _delete_target_or_none
+from .base import _conflict
 
 
 def _apply_named_write(target, validated):
@@ -147,9 +147,7 @@ class ContextDetailView(V2APIView):
         responses={204: OpenApiResponse(description="Context deleted.")},
     )
     def delete(self, request, context_id):
-        context = _delete_target_or_none(
-            Context, request.user, context_id, "Context"
-        )
+        context = Context.objects.filter(user=request.user, pk=context_id).first()
         if context is None:
             return Response(status=status.HTTP_204_NO_CONTENT)
         try:
@@ -237,7 +235,7 @@ class TagDetailView(V2APIView):
         responses={204: OpenApiResponse(description="Tag deleted.")},
     )
     def delete(self, request, tag_id):
-        tag = _delete_target_or_none(Tag, request.user, tag_id, "Tag")
+        tag = Tag.objects.filter(user=request.user, pk=tag_id).first()
         if tag is None:
             return Response(status=status.HTTP_204_NO_CONTENT)
         try:
