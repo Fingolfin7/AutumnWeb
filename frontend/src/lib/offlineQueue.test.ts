@@ -326,6 +326,25 @@ describe("ops that use what earlier ops create", () => {
     expect(report).toMatchObject({ synced: 1, remaining: 0 });
   });
 
+  it("still stops a server timer when a subproject its time went to is rejected or discarded", async () => {
+    const queue = () => {
+      enqueue({ kind: "subproject", tempId: S, project_id: 3, body: { name: "Overhang", description: "" }, display: { projectName: "Gym" } });
+      enqueue({ kind: "stop", target: { id: 9 }, end: "2026-11-14T19:00:00Z", subproject_allocations: [{ subproject_id: 70, allocation_bp: 4000 }, { subproject_id: S, allocation_bp: 6000 }] });
+    };
+    const stopped = { url: "/api/v2/timers/9/stop/", body: { end: "2026-11-14T19:00:00Z", subproject_allocations: [{ subproject_id: 70, allocation_bp: 4000 }] } };
+
+    queue();
+    const calls = server(({ url }) => (url.includes("/projects/") ? { status: 400 } : { status: 200, body: { id: 9 } }));
+    expect(await flushQueue()).toMatchObject({ synced: 1, remaining: 0, dropped: [{ op: { kind: "subproject" } }] });
+    expect(calls[1]).toEqual(stopped);
+
+    queue();
+    discard(String(S));
+    calls.length = 0;
+    expect(await flushQueue()).toMatchObject({ synced: 1, remaining: 0, dropped: [] });
+    expect(calls).toEqual([stopped]);
+  });
+
   it("discarding a project takes what uses it", () => {
     story();
     start("other", "Reading");

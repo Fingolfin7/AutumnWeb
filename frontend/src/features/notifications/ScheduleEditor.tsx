@@ -69,14 +69,15 @@ export function ScheduleEditor({ schedule, onSaved }: { schedule?: Schedule; onS
     setForm((current) => ({ ...current, project: value, subprojects: [] }));
 
   const available = subprojects.data ?? [];
-  /* Subprojects loaded for the project: forget any that do not belong. */
+  const listed = subprojects.isSuccess && !subprojects.isFetching;
+  /* Once the project's current list is in, forget any that do not belong. */
   useEffect(() => {
-    if (!projectId || subprojects.isPending) return;
+    if (!projectId || !listed) return;
     setForm((current) => {
       const kept = keepSubprojects(current.subprojects, available);
       return kept.length === current.subprojects.length ? current : { ...current, subprojects: kept };
     });
-  }, [projectId, subprojects.isPending, available]);
+  }, [projectId, listed, available]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { DEMO_PASSWORD, DEMO_USERNAME } from "./constants";
+import { buildSavedOffline, toasts } from "./helpers";
 
 test("the entire navigation pill is clickable after scrolling", async ({ page, isMobile }) => {
   await page.goto("/sessions/");
@@ -83,4 +85,30 @@ test("nested Back links return through the project to the original search", asyn
   await expect(page).toHaveURL(/\/update_project\//);
   await back.click();
   await expect(page).toHaveURL(/\/sessions\/\?search=Piano$/);
+});
+
+test.describe("the app opened offline", () => {
+  // Its own login: signing in again would end the session the other tests share.
+  test.use({ serviceWorkers: "allow", storageState: { cookies: [], origins: [] } });
+
+  test("is styled and doesn't repeat an old message", async ({ page, context }) => {
+    const logIn = async () => {
+      await page.goto("/login/");
+      await page.getByLabel("Username").fill(DEMO_USERNAME);
+      await page.getByLabel("Password").fill(DEMO_PASSWORD);
+      await page.getByRole("button", { name: /log in/i }).click();
+      await expect(toasts(page).getByText("Login successful.")).toBeVisible();
+    };
+    await logIn();
+    await buildSavedOffline(page);
+    await logIn();
+    await page.waitForLoadState("networkidle");
+
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+    // Counted once: a retrying assertion would outwait a toast.
+    expect(await toasts(page).getByText("Login successful.").count()).toBe(0);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--brand"))).not.toBe("");
+  });
 });

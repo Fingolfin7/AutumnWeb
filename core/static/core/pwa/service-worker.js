@@ -1,6 +1,6 @@
 const CACHE_PREFIX = "autumn-pwa";
 /* Changing a name makes installed clients drop that cache and start over. */
-const PRECACHE = `${CACHE_PREFIX}-precache-v5`;
+const PRECACHE = `${CACHE_PREFIX}-precache-v6`;
 const RUNTIME = `${CACHE_PREFIX}-runtime-v4`;
 /* The last React page HTML (spa.html) this user loaded, served for any
    navigation while offline; the app routes itself from the URL. */
@@ -12,10 +12,10 @@ const APP_MANIFEST = "/static/app/manifest.json";
 const OFFLINE_URL = "/static/core/pwa/offline.html";
 
 /* cache.addAll is all-or-nothing: one 404 rejects the install and the worker
-   never activates. So every entry here must exist. */
+   never activates. So every entry here must exist. Stylesheets don't belong
+   here: pages ask for them with ?v=, which RUNTIME keeps as they load. */
 const PRECACHE_URLS = [
     OFFLINE_URL,
-    "/static/core/css/focus_desk.css",
     "/static/core/fonts/newsreader-reading.woff2",
     "/static/core/images/icons/autumn-icon-192.png",
     "/static/core/images/icons/autumn-icon-512.png",
@@ -300,6 +300,17 @@ self.addEventListener("fetch", function (event) {
 const SHELL_WAIT_MS = 4000;
 const SHELL_FAST_PATHS = ["/", "/timers/", "/sessions/", "/projects/", "/start_timer/"];
 
+/* Flash messages belong to this one load: without them in the saved copy,
+   they don't come back each time the app opens offline. */
+function saveShell(response) {
+    response.text().then(function (html) {
+        var page = html.replace(/"messages": \[.*\](?=\}<\/script>)/, '"messages": []');
+        return caches.open(SHELL).then(function (cache) {
+            return cache.put(SHELL_KEY, new Response(page, { headers: { "Content-Type": "text/html; charset=utf-8" } }));
+        });
+    });
+}
+
 function navigate(request) {
     var savedShell = caches.open(SHELL).then(function (cache) {
         return cache.match(SHELL_KEY);
@@ -307,8 +318,7 @@ function navigate(request) {
     var network = fetch(request).then(function (response) {
         var path = new URL(response.url || request.url).pathname;
         if (response.ok && response.headers.get("X-Autumn-Shell") === "1") {
-            var copy = response.clone();
-            caches.open(SHELL).then(function (cache) { cache.put(SHELL_KEY, copy); });
+            saveShell(response.clone());
         } else if (path.startsWith("/login") || path.startsWith("/logout") || path.startsWith("/accounts/")) {
             caches.delete(SHELL);
         }

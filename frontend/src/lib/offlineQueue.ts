@@ -18,7 +18,8 @@ import { alreadyStoppedUnsaved, keepUnsentStop } from "@/lib/unsentStops";
    queued project or subproject gets a temporary negative id (a start has its
    uuid); later ops carry that ref, and replay rewrites it to the server's id
    through the persisted `synced` map. If the server rejects a creation for
-   good, everything that uses it is dropped and reported with it. */
+   good, everything that uses it is dropped and reported with it; a stop of
+   a timer the server has is still sent, without the lost subproject. */
 
 export interface QueuedStart {
   kind: "start";
@@ -269,13 +270,15 @@ export function resolveRefs<T extends object>(body: T): { body: T; waiting: bool
   return { body: resolved, waiting: left.length > 0 };
 }
 
-/** `root` and every queued op that uses what it creates, directly or not
-    (ops are in creation order, so one pass finds them all). */
+/** `root` and every queued op that can't go ahead without what it creates,
+    directly or not (ops are in creation order, so one pass finds them all).
+    A stop only needs its timer: it can go without a subproject. */
 function withDependents(ops: QueuedOp[], root: QueuedOp): QueuedOp[] {
   const gone = new Set<string>();
   const out: QueuedOp[] = [];
   for (const op of ops) {
-    if (op.key !== root.key && !refsOf(op).some((ref) => gone.has(ref))) continue;
+    const needs = op.kind !== "stop" ? refsOf(op) : "uuid" in op.target ? [op.target.uuid] : [];
+    if (op.key !== root.key && !needs.some((ref) => gone.has(ref))) continue;
     out.push(op);
     const ref = createdRef(op);
     if (ref) gone.add(ref);
@@ -505,6 +508,11 @@ export function flushQueue(): Promise<FlushReport> {
         const op = s.ops[0];
         if (!op) break;
         const sent = rewrite(op, s.synced);
+        /* What the stop's subprojects needed has been replayed by now, so one
+           still without a server id was rejected or discarded. */
+        if (sent.kind === "stop" && sent.subproject_allocations) {
+          sent.subproject_allocations = sent.subproject_allocations.filter((item) => item.subproject_id > 0);
+        }
         const queued = new Set(s.ops.map(createdRef));
         /* Uses a creation that is no longer queued and never synced. */
         const orphan = refsOf(sent).some((ref) => ref.startsWith("-") && !queued.has(ref));
