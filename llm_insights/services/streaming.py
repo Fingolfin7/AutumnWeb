@@ -2,15 +2,19 @@ import asyncio
 import ctypes
 import gc
 import json
+import logging
 import queue
 import threading
 
+import requests
 from django.db import close_old_connections
 from django.http import StreamingHttpResponse
+from django.utils.log import log_response
 
 from core.templatetags.markdown_render import markdown as render_markdown
 from llm_insights.llm_handlers import get_llm_handler
 from llm_insights.attachments import files_to_send, payload as attachment_payload
+from llm_insights.base_handler import crash_info
 from llm_insights.models import LLMAttachment, LLMChat
 from llm_insights.services.analysis import perform_llm_analysis_stream
 from llm_insights.services.chats import (
@@ -30,6 +34,7 @@ from llm_insights.services.handlers import (
     validate_selection,
 )
 
+logger = logging.getLogger(__name__)
 
 SSE_HEARTBEAT_SECONDS = 15
 
@@ -201,12 +206,16 @@ async def _run_stream_worker(stream_context, event_queue, stream_done):
                     "sources": answer.get("sources", []),
                     "usage": answer.get("usage", {}),
                     "model": stream_context["model"],
+                    **({"error": True} if answer.get("error") else {}),
                 },
             )
         )
     except QuestionAlreadyAnswered as exc:
         event_queue.put(stream_event("error", {"message": str(exc)}))
+    except LLMChat.DoesNotExist:
+        event_queue.put(stream_event("error", {"message": "This chat was deleted."}))
     except Exception as exc:
+        logger.error("Insights stream crashed: %s", type(exc).__name__, exc_info=crash_info(exc))
         error_message = str(exc)
         partial_content = "".join(streamed_chunks).strip()
         assistant_content = (
@@ -229,6 +238,11 @@ async def _run_stream_worker(stream_context, event_queue, stream_done):
                     answer_message_id=stream_context["answer_message_id"],
                 )
             except Exception as save_exc:
+                logger.error(
+                    "Insights could not save a chat: %s",
+                    type(save_exc).__name__,
+                    exc_info=crash_info(save_exc),
+                )
                 assistant_content = (
                     f"{assistant_content}\n\nCould not save partial chat history: {save_exc}"
                 )
@@ -268,7 +282,20 @@ def stream_insights_response(request, data):
     except QuestionAlreadyAnswered as exc:
         return _error_stream(str(exc), 409)
     except Exception as exc:
-        return _error_stream(str(exc), 500)
+        response = _error_stream(str(exc), 500)
+        # Refreshing a ChatGPT login is the only provider call made up to here.
+        # log_response keeps Django from logging this 500 again as an error.
+        provider_error = isinstance(exc, requests.RequestException)
+        log_response(
+            "Insights question failed: %s",
+            type(exc).__name__,
+            response=response,
+            request=request,
+            logger=logger,
+            level="warning" if provider_error else "error",
+            exception=None if provider_error else crash_info(exc),
+        )
+        return response
 
     event_queue = queue.Queue()
     stream_done = object()
@@ -277,6 +304,7 @@ def stream_insights_response(request, data):
         try:
             asyncio.run(_run_stream_worker(stream_context, event_queue, stream_done))
         except Exception as exc:
+            logger.error("Insights worker crashed: %s", type(exc).__name__, exc_info=crash_info(exc))
             event_queue.put(stream_event("error", {"message": str(exc)}))
             event_queue.put(stream_done)
         finally:

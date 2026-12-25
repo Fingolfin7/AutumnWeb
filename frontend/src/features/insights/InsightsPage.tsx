@@ -276,14 +276,9 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
       seedFilters: { ...selectionRequest(selection, defaults, contextId), reasoning_effort: model.effort },
       attachments: attach.saved,
     });
-    const sentRun = currentRun();
-    ownRun.current = sentRun?.id ?? null;
-    void sending.then(() => {
-      const finished = currentRun();
-      if (finished?.status === "done" && finished.id === sentRun?.id
-          && selectionRevision.current === sentSelectionRevision) {
-        setReselected(false);
-      }
+    ownRun.current = currentRun()?.id ?? null;
+    void sending.then((finished) => {
+      if (finished.status === "done" && selectionRevision.current === sentSelectionRevision) setReselected(false);
     });
   };
 

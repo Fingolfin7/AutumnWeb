@@ -83,6 +83,17 @@ it("reads the API's JSON errors too", async () => {
   expect(currentRun()).toMatchObject({ status: "error", text: "Error: Chat not found." });
 });
 
+it("reads an API refusal sent as an SSE message, with its field errors", async () => {
+  const refuse = (error: object) =>
+    vi.stubGlobal("fetch", vi.fn(async () => sseResponse([`data: ${JSON.stringify({ error })}\n\n`], { status: 400 })));
+  refuse({ code: "not_found", message: "Chat not found.", details: null });
+  await startRun(setup().args);
+  expect(currentRun()?.text).toBe("Error: Chat not found.");
+  refuse({ code: "validation_error", message: "Invalid input.", details: { attachment_ids: ["Attach it again."] } });
+  await startRun(setup().args);
+  expect(currentRun()?.text).toBe("Error: attachment_ids: Attach it again.");
+});
+
 it("a network failure is an error run, not an exception", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
   await startRun(setup().args);

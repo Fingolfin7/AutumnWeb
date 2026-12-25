@@ -1,3 +1,4 @@
+import logging
 import re
 
 from asgiref.sync import sync_to_async
@@ -7,6 +8,8 @@ from django.utils import timezone
 from llm_insights.attachments import payload as attachment_payload
 from llm_insights.models import LLMAttachment, LLMChat, LLMMessage
 from llm_insights.session_context import SESSION_FILTERS_KEY, has_session_slot
+
+logger = logging.getLogger(__name__)
 
 
 def database_sync_to_async(func):
@@ -86,7 +89,8 @@ async def generate_and_save_chat_title(chat_id, llm_handler, conversation_histor
         raw_title = await llm_handler.generate_chat_title(
             build_chat_title_prompt(conversation_history)
         )
-    except Exception:
+    except Exception as exc:
+        logger.warning("Insights chat title failed: %s", type(exc).__name__)
         return
 
     title = clean_generated_chat_title(raw_title)

@@ -1,11 +1,15 @@
+import logging
 from typing import AsyncIterator
 
-from openai import AsyncOpenAI
+import httpx
+from openai import AsyncOpenAI, OpenAIError
 
 from users.codex_auth import CODEX_CHATGPT_BASE_URL
 
 from .attachments import openai_content
 from .base_handler import NO_USAGE, BaseLLMHandler
+
+logger = logging.getLogger(__name__)
 
 
 def _without_refused_params(request, exc):
@@ -21,6 +25,7 @@ def _without_refused_params(request, exc):
 
 
 class OpenAIHandler(BaseLLMHandler):
+    PROVIDER_ERRORS = (OpenAIError, httpx.HTTPError)
     CHAT_TITLE_MODEL = "gpt-6-luna"
     AUTH_API = "api"
     AUTH_CODEX = "codex"
@@ -92,9 +97,10 @@ class OpenAIHandler(BaseLLMHandler):
                 ):
                     yield part
                 return
-            except Exception:
+            except Exception as exc:
                 if self.auth_mode == self.AUTH_CODEX:
                     raise
+                logger.warning("Insights ChatGPT login failed, using the API key: %s", type(exc).__name__)
                 auth_source = "api_key_fallback"
         request["input"] = [{"role": "system", "content": system_text}, *messages]
         async for part in self._stream_response(self._api_client(), request, auth_source):
@@ -116,10 +122,18 @@ class OpenAIHandler(BaseLLMHandler):
             if event.type == "response.output_text.delta":
                 chunks.append(event.delta)
                 yield event.delta
+            elif event.type == "error":
+                raise OpenAIError(event.message)
             elif event.type in {"response.completed", "response.incomplete", "response.failed"}:
                 answer["sources"] = self._extract_sources(event.response)
                 answer["usage"] = self._usage_from_response(event.response)
                 if event.type == "response.failed":
+                    answer["error"] = True
+                    logger.warning(
+                        "Insights provider error: response.failed model=%s code=%s",
+                        self.model,
+                        getattr(event.response.error, "code", None),
+                    )
                     message = getattr(event.response.error, "message", None) or "OpenAI response failed."
                     chunks.append(f"\n\nOpenAI error: {message}")
                     yield chunks[-1]

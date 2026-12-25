@@ -1,11 +1,16 @@
+import json
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx
+import requests
+from anthropic import AsyncAnthropic
 from asgiref.sync import async_to_sync
 from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TestCase, TransactionTestCase
 from django.utils import timezone
+from openai import AsyncOpenAI
 
 from llm_insights.base_handler import BaseLLMHandler
 from llm_insights.claude_handler import ClaudeHandler
@@ -133,6 +138,17 @@ class InsightsAccessApiTests(TestCase):
         self.assertEqual(self.client.delete(f"/api/v2/insights/chats/{chat.id}").status_code, 404)
         self.assertTrue(LLMChat.objects.filter(pk=chat.pk).exists())
 
+    def test_a_question_that_cannot_start_is_logged_once(self):
+        self.client.force_login(self._user("asker"))
+        for error, level in ((KeyError("SECRET"), "ERROR"), (requests.Timeout("SECRET"), "WARNING")):
+            with self.subTest(level=level), patch(
+                "llm_insights.services.streaming._prepare_stream_context", side_effect=error
+            ), self.assertLogs("llm_insights", "WARNING") as logs, self.assertNoLogs("django.request", "WARNING"):
+                response = self.client.post("/api/v2/insights/stream/", {"message": "SECRET"})
+                self.assertEqual(response.status_code, 500)
+                self.assertEqual([r.levelname for r in logs.records], [level])
+                self.assertNotIn("SECRET", logs.output[0])
+
 
 class GetLlmHandlerTests(SimpleTestCase):
     def test_routes_gemini_models_to_gemini_handler(self):
@@ -213,20 +229,6 @@ class ClaudeHandlerRequestShapeTests(SimpleTestCase):
         self.assertIn(PAYLOAD, system[0]["text"])
         self.assertEqual(system[0]["cache_control"], {"type": "ephemeral"})
 
-    def test_safety_refusals_surface_as_readable_text(self):
-        handler = self.build_handler()
-
-        text = handler._refusal_text(
-            SimpleNamespace(
-                stop_reason="refusal",
-                stop_details=SimpleNamespace(category="cyber"),
-            )
-        )
-
-        self.assertIn("declined", text)
-        self.assertIn("cyber", text)
-        self.assertIsNone(handler._refusal_text(SimpleNamespace(stop_reason="end_turn")))
-
 
 class OpenAIMessageAssemblyTests(SimpleTestCase):
     def build_resumed_handler(self):
@@ -300,34 +302,109 @@ class CachedTokenAccountingTests(SimpleTestCase):
             )
 
 
-class GeminiFailurePathTests(SimpleTestCase):
-    def build_handler(self):
-        handler = GeminiHandler(model="gemini-3.5-flash-lite", api_key="k")
-        handler.username = "kuda"
-        handler.session_data = "PAYLOAD_V1"
+def sse(*events):
+    return "".join(f"event: {e.get('type')}\ndata: {json.dumps(e)}\n\n" for e in events)
 
-        class FakeChat:
-            async def send_message_stream(self, msg):
-                raise RuntimeError("provider exploded")
 
-        class FakeChats:
-            def create(self, **kwargs):
-                return FakeChat()
+class ProviderStreamTests(SimpleTestCase):
+    """Whole turns through the installed SDKs; only the network is faked."""
 
-        handler.client = SimpleNamespace(aio=SimpleNamespace(chats=FakeChats()))
-        return handler
+    IMAGE = {"id": "1", "kind": "image", "name": "a.png", "mime": "image/png", "data": b"img"}
+    CLAUDE_START = [
+        {"type": "message_start", "message": {
+            "id": "m", "type": "message", "role": "assistant", "model": "claude", "content": [],
+            "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1},
+        }},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Half an"}},
+    ]
+    OPENAI_DELTA = {"type": "response.output_text.delta", "delta": "Half an"}
 
-    def test_streaming_failure_stores_exactly_one_turn(self):
-        handler = self.build_handler()
+    def ask(self, handler, body, status=200, history=(), attachments=None):
+        """(what was streamed, the stored answer) for one question."""
+        def respond(request):
+            self.request = json.loads(request.content)
+            return httpx.Response(status, content=body, headers={"content-type": "text/event-stream"})
 
-        async def drain():
-            return [chunk async for chunk in handler.stream_message("q1")]
+        async def turn():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+                if isinstance(handler, GeminiHandler):
+                    handler.client._api_client._async_httpx_client = http
+                elif isinstance(handler, ClaudeHandler):
+                    handler.client = AsyncAnthropic(api_key="k", max_retries=0, http_client=http)
+                else:
+                    handler.api_client = AsyncOpenAI(api_key="k", max_retries=0, http_client=http)
+                return "".join([part async for part in handler.stream_message("SECRET", attachments)])
 
-        chunks = async_to_sync(drain)()
+        handler.username, handler.session_data = "kuda", PAYLOAD
+        handler.set_conversation_history(list(history))
+        streamed = async_to_sync(turn)()
+        return streamed, handler.get_conversation_history()[-1]
 
-        self.assertTrue(any("error occurred" in c.lower() for c in chunks))
-        roles = [m["role"] for m in handler.get_conversation_history()]
-        self.assertEqual(roles, ["system", "user", "assistant"])
+    def test_gemini_is_sent_files_with_the_question_and_in_history(self):
+        reply = {"candidates": [{"content": {"role": "model", "parts": [{"text": "A cat."}]}}]}
+        _, answer = self.ask(
+            GeminiHandler(api_key="k"),
+            f"data: {json.dumps(reply)}\n\n",
+            history=[
+                {"role": "system", "content": "system"},
+                {"role": "user", "content": "Before", "attachments": [self.IMAGE]},
+                {"role": "assistant", "content": "Done"},
+            ],
+            attachments=[self.IMAGE],
+        )
+        self.assertEqual(answer["content"], "A cat.")
+        for turn, text in ((self.request["contents"][0], "Before"), (self.request["contents"][-1], "SECRET")):
+            self.assertEqual(turn["parts"][0]["inlineData"]["data"], "aW1n")
+            self.assertTrue(turn["parts"][1]["text"].endswith(text))
+
+    def test_gemini_rate_limit_is_named(self):
+        error = {"error": {"code": 429, "message": "Slow down", "status": "RESOURCE_EXHAUSTED"}}
+        with self.assertLogs("llm_insights", "WARNING"):
+            _, answer = self.ask(GeminiHandler(api_key="k"), json.dumps(error), status=429)
+        self.assertIn("quota exhausted", answer["content"])
+        self.assertTrue(answer["error"])
+
+    def test_claude_refusal_names_its_category(self):
+        _, answer = self.ask(ClaudeHandler(api_key="k"), sse(
+            *self.CLAUDE_START,
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "usage": {"output_tokens": 3}, "delta": {
+                "stop_reason": "refusal", "stop_sequence": None,
+                "stop_details": {"type": "refusal", "category": "cyber", "explanation": None},
+            }},
+            {"type": "message_stop"},
+        ))
+        self.assertTrue(answer["refusal"])
+        self.assertIn("(category: cyber)", answer["content"])
+
+    def test_an_answer_that_fails_midway_keeps_its_text_and_is_an_error(self):
+        failed = {"type": "response.failed", "response": {
+            "output": [], "usage": None, "error": {"code": "server_error", "message": "Overloaded"},
+        }}
+        for handler, body in (
+            (ClaudeHandler(api_key="k"), sse(*self.CLAUDE_START, {"type": "error", "error": {"message": "Overloaded"}})),
+            (OpenAIHandler(api_key="k"), sse(self.OPENAI_DELTA, {"type": "error", "message": "Overloaded"})),
+            (OpenAIHandler(api_key="k"), sse(self.OPENAI_DELTA, failed)),
+        ):
+            with self.subTest(body=body), self.assertLogs("llm_insights") as logs:
+                streamed, answer = self.ask(handler, body)
+                self.assertEqual(answer["content"], streamed)
+                self.assertRegex(streamed, r"(?s)^Half an\n\n.*Overloaded")
+                self.assertTrue(answer["error"])
+                self.assertEqual([r.levelname for r in logs.records], ["WARNING"])
+
+    def test_autumns_own_crash_is_logged_as_an_error_without_its_text(self):
+        handler = ClaudeHandler(api_key="k")
+        with patch.object(handler, "_system_param", side_effect=ValueError("SECRET")):
+            with self.assertLogs("llm_insights", "ERROR") as logs:
+                _, answer = self.ask(handler, "")
+        self.assertTrue(answer["error"])
+        self.assertEqual(
+            [m["role"] for m in handler.get_conversation_history()], ["system", "user", "assistant"]
+        )
+        self.assertIn("_stream_answer", logs.output[0])
+        self.assertNotIn("SECRET", logs.output[0])
 
 
 class ClaudeRefusalContextTests(SimpleTestCase):

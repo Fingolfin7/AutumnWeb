@@ -1,13 +1,16 @@
 from typing import AsyncIterator
 
+import httpx
 from google import genai
-from google.genai.types import GenerateContentConfig, GoogleSearch, Tool
+from google.genai.errors import APIError
+from google.genai.types import GenerateContentConfig, GoogleSearch, Part, Tool
 
 from .attachments import gemini_parts
 from .base_handler import NO_USAGE, BaseLLMHandler
 
 
 class GeminiHandler(BaseLLMHandler):
+    PROVIDER_ERRORS = (APIError, httpx.HTTPError)
     SEARCH_NOTE = "\n        You have access to google search to find more information if needed."
 
     def __init__(self, model="gemini-3.5-flash-lite", api_key: str | None = None):
@@ -41,13 +44,16 @@ class GeminiHandler(BaseLLMHandler):
         }
 
     def _failed_answer(self, exc) -> dict:
+        if getattr(exc, "code", None) == 429:
+            problem = f"Rate limit or quota exhausted for model: {self.model}."
+        else:
+            problem = "An error occurred communicating with Gemini."
         return {
             "content": (
-                "An error occurred communicating with Gemini.\n"
+                f"{problem}\n"
                 f"Details: {exc}\n"
                 "You can monitor usage at https://ai.dev/usage?tab=rate-limit and adjust plan if needed."
             ),
-            "error": True,
         }
 
     @staticmethod
@@ -72,12 +78,11 @@ class GeminiHandler(BaseLLMHandler):
                 response_modalities=["TEXT"],
             ),
         )
-        parts = messages[-1]["parts"]
+        # Unlike the history, a new message is refused as plain dicts.
+        parts = [Part(**part) for part in messages[-1]["parts"]]
         text = ""
         response = None
-        async for response in await chat.send_message_stream(
-            parts if len(parts) > 1 else parts[0]["text"]
-        ):
+        async for response in await chat.send_message_stream(parts):
             if response.text:
                 text += response.text
                 yield response.text
