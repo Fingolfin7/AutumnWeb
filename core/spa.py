@@ -178,7 +178,7 @@ def spa(request, *args, **kwargs):
 
 @require_GET
 @login_required
-def reminder_action(request, reminder_id, action):
-    """The old per-reminder pages, still the target of a scheduled reminder's
-    Snooze notification action: open that dialog on the Notifications page."""
-    return redirect(f"{reverse('notifications')}?{action}={reminder_id}")
+def snooze_reminder(request, reminder_id):
+    """A scheduled reminder's Snooze notification action: open that dialog on
+    the Notifications page."""
+    return redirect(f"{reverse('notifications')}?snooze={reminder_id}")

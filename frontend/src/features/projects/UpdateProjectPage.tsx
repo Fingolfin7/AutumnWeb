@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useParams } from "react-router";
 import { faCheckCircle, faCodeBranch, faPen, faPlus, faSitemap, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
@@ -8,10 +8,9 @@ import { BackLink } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { formatJournalDuration, formatShortDate } from "@/lib/format";
 import type { Project, ProjectDetail } from "@/api/types";
-import { useCommitmentsAppliedTo } from "@/features/commitments/api";
+import { RelatedCommitments } from "@/features/commitments/RelatedCommitments";
 import { LastSessionNote } from "@/features/sessions/LastSessionNote";
 import { failure, useProject, useUpdateProject, type ProjectInput } from "./api";
-import { CommitmentsPanel } from "./CommitmentsPanel";
 import { conflictCurrent, splitErrors } from "./forms";
 import { STATUS_ORDER, changedFields, type ProjectValues } from "./logic";
 import { ProjectBrief } from "./ProjectBrief";
@@ -40,7 +39,6 @@ export default function UpdateProjectPage() {
 function ProjectDetailView({ project }: { project: ProjectDetail }) {
   const toast = useToast();
   const update = useUpdateProject(project.id);
-  const related = useCommitmentsAppliedTo("project", project.id).data ?? [];
   /* The project as the form was opened (or last saved/reloaded): the edit is
      diffed against it and the PATCH carries its version (If-Match). */
   const [baseline, setBaseline] = useState(project);
@@ -66,7 +64,6 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
     setEditing(false);
   };
 
-  const knownSubprojects = useMemo(() => new Map(project.subprojects.map((sub) => [sub.id, sub.name] as const)), [project.subprojects]);
 
   const save = (patch: Partial<ProjectInput>, version: number | undefined) => {
     update.mutate(
@@ -197,12 +194,7 @@ function ProjectDetailView({ project }: { project: ProjectDetail }) {
 
       <LastSessionNote projectId={project.id} />
 
-      <CommitmentsPanel
-        commitments={related}
-        addUrl={urls.createCommitment(project.id)}
-        entityLabel="project"
-        knownSubprojects={knownSubprojects}
-      />
+      <RelatedCommitments kind="project" id={project.id} />
 
       <Disclose id="project-subprojects" icon={faSitemap} iconClass="text-blue" title="Subprojects" summary={subprojectSummary(project.subprojects)}>
         {project.subprojects.length ? (

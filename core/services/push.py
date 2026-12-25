@@ -16,7 +16,7 @@ import logging
 import os
 import re
 from collections import Counter
-from datetime import datetime, timedelta, timezone as dt_timezone
+from datetime import timedelta
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -252,16 +252,6 @@ def validate_endpoint(endpoint: object) -> str:
     return endpoint
 
 
-def _expiration_time(value: int | None):
-    if value is None:
-        return None
-    try:
-        # The browser API exposes expirationTime as epoch milliseconds.
-        return datetime.fromtimestamp(value / 1000, tz=dt_timezone.utc)
-    except (ValueError, OverflowError, OSError):
-        raise PushValidationError("Subscription expiration time is invalid.") from None
-
-
 def validate_subscription(payload: dict) -> dict[str, object]:
     endpoint = validate_endpoint(payload["endpoint"])
     keys = payload["keys"]
@@ -271,7 +261,6 @@ def validate_subscription(payload: dict) -> dict[str, object]:
         "endpoint": endpoint,
         "p256dh": keys["p256dh"],
         "auth": keys["auth"],
-        "expiration_time": _expiration_time(payload.get("expirationTime")),
     }
 
 
@@ -305,22 +294,8 @@ def save_subscription(*, user, payload: dict):
         subscription.user = user
     subscription.p256dh = data["p256dh"]
     subscription.auth = data["auth"]
-    subscription.expiration_time = data["expiration_time"]
     subscription.active = True
-    subscription.disabled_at = None
-    subscription.last_error = ""
-    subscription.save(
-        update_fields=[
-            "user",
-            "p256dh",
-            "auth",
-            "expiration_time",
-            "active",
-            "disabled_at",
-            "last_error",
-            "updated_at",
-        ]
-    )
+    subscription.save(update_fields=["user", "p256dh", "auth", "active", "updated_at"])
     return subscription
 
 
@@ -333,10 +308,8 @@ def disable_subscription(*, user, endpoint: str):
         .first()
     )
     if subscription is not None and subscription.active:
-        now = timezone.now()
         subscription.active = False
-        subscription.disabled_at = now
-        subscription.save(update_fields=["active", "disabled_at", "updated_at"])
+        subscription.save(update_fields=["active", "updated_at"])
         _cancel_pending_deliveries(subscription, reason="Subscription disabled by user")
     return subscription
 
@@ -811,8 +784,6 @@ def dispatch_event(event_id: int, *, now=None) -> str:
                 status = "expired"
                 PushSubscription.objects.filter(pk=delivery.subscription_id).update(
                     active=False,
-                    disabled_at=timezone.now(),
-                    last_error=f"Push provider returned {code}",
                     updated_at=timezone.now(),
                 )
             elif transient and delivery.attempts < settings.PUSH_MAX_ATTEMPTS:

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { trackErrors } from "./helpers";
 
 const PAGES = [
-  "/", "/timers/", "/sessions/", "/projects/", "/charts/", "/review/weekly/", "/insights/",
+  "/", "/timers/", "/timers/recommendation-usage/", "/sessions/", "/projects/", "/charts/", "/review/weekly/", "/insights/",
   "/settings/account/", "/settings/appearance/", "/settings/defaults/", "/settings/notifications/",
   "/settings/contexts/", "/settings/tags/", "/settings/ai/", "/settings/import/", "/settings/export/", "/settings/backup/",
 ];

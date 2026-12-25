@@ -8,6 +8,12 @@ export function floatText(value: number): string {
 
 export const signed = (value: number, text: string = String(value)) => (value >= 0 ? `+${text}` : text);
 
+/** "+12m" / "-180m" / "+3" for bank figures. */
+export function formatSigned(value: number, timeBased: boolean): string {
+  const rounded = Math.round(value * 100) / 100;
+  return `${rounded >= 0 ? "+" : ""}${rounded}${timeBased ? "m" : ""}`;
+}
+
 /** "Oct 12" */
 export const monthDay = (value: string) =>
   new Date(value).toLocaleDateString("en-US", { month: "short", day: "2-digit" });

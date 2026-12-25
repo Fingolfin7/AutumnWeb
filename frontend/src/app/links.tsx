@@ -22,6 +22,7 @@ export const urls = {
   home: () => "/",
   projects: () => "/projects/",
   timers: () => "/timers/",
+  recommendationUsage: (days?: number) => `/timers/recommendation-usage/${days ? `?days=${days}` : ""}`,
   startTimer: () => "/start_timer/",
   /* With start/end (exact ISO instants) the form opens on that stretch; with
      next it returns there after saving. */

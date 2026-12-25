@@ -1,8 +1,14 @@
 """Collect provider-reported usage without recording prompts or responses."""
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import timedelta
 from decimal import Decimal
 import time
+
+from django.db.models import Avg, Count, Q, Sum
+from django.utils import timezone
+
+from core.models import RecommendationUsage
 
 _attempts = ContextVar("recommendation_attempts", default=None)
 _current = ContextVar("recommendation_attempt", default=None)
@@ -97,5 +103,33 @@ def capture_usage(usage):
                           "unreported_cache_writes": "not included"}
 
 
-def provider_label(provider):
-    return {"luna-search": "Luna search ordering"}.get(provider, provider.title())
+def recent_usage(user, days):
+    return RecommendationUsage.objects.filter(
+        user=user, created_at__gte=timezone.now() - timedelta(days=days)
+    )
+
+
+def usage_summary(user, days):
+    """Provider attempts grouped by how they were made, and cache hits per provider."""
+    rows = recent_usage(user, days)
+    attempts = rows.filter(event="attempt").values("provider", "model", "effort", "auth_route").annotate(
+        calls=Count("id"), failures=Count("id", filter=Q(success=False)),
+        known_usage=Count("input_tokens"), known_cost=Count("estimated_cost_usd"),
+        input_tokens_total=Sum("input_tokens"), cached_tokens_total=Sum("cached_input_tokens"),
+        output_tokens_total=Sum("output_tokens"), reasoning_tokens_total=Sum("reasoning_tokens"),
+        cost_usd=Sum("estimated_cost_usd"), average_ms=Avg("duration_ms"),
+    ).order_by("provider", "auth_route")
+    hits = rows.filter(event="cache_hit").values("provider").annotate(count=Count("id")).order_by("provider")
+    return {
+        "days": days,
+        "attempts": [dict(row, provider=_provider_label(row["provider"])) for row in attempts],
+        "cache_hits": [dict(row, provider=_provider_label(row["provider"])) for row in hits],
+    }
+
+
+def _provider_label(provider):
+    return {
+        "luna-search": "Luna search ordering",
+        "openai": "Search embeddings",
+        "weekly-email": "Weekly email recap",
+    }.get(provider, provider.title())

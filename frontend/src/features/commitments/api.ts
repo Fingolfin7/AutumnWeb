@@ -32,6 +32,22 @@ export function useCommitmentsAppliedTo(kind: EntityKind, id: number) {
   });
 }
 
+/* The last closed periods of a commitment, for "met in 6 of the last 8". */
+export function useRecentPeriods(commitmentId: number) {
+  return useQuery({
+    queryKey: [...keys.commitments(), "periods", commitmentId] as const,
+    queryFn: async () =>
+      (
+        await unwrap(
+          api.GET("/api/v2/commitments/{commitment_id}/periods/", {
+            params: { path: { commitment_id: commitmentId }, query: { limit: 8 } },
+          }),
+        )
+      ).periods,
+    staleTime: 60_000,
+  });
+}
+
 /* Single commitment, read fresh: carries the streak and the version that
    If-Match guards writes with. */
 export function useCommitment(id: number, enabled = true) {

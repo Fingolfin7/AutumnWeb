@@ -43,18 +43,16 @@ export default function NotificationsPage() {
     navigate(urls.notifications(), { replace: true });
   }, [missing, navigate, toast]);
 
-  /* ?snooze= / ?cancel= open that dialog: a reminder notification's Snooze
-     action lands here (via /notifications/schedules/<id>/snooze/). */
-  const actionParam = params.has("snooze") ? "snooze" : params.has("cancel") ? "cancel" : null;
-  const actionId = actionParam && Number(params.get(actionParam));
+  /* ?snooze= opens that dialog: a reminder notification's Snooze action lands
+     here (via /notifications/schedules/<id>/snooze/). */
+  const snoozeParam = params.get("snooze");
   useEffect(() => {
-    if (!actionParam || !settled) return;
-    const target = schedules.data?.schedules.find((item) => item.id === actionId);
-    if (!target) toast.info("That reminder no longer exists.");
-    else if (actionParam === "snooze") setSnoozing(target);
-    else setCancelling(target);
+    if (snoozeParam === null || !settled) return;
+    const target = schedules.data?.schedules.find((item) => item.id === Number(snoozeParam));
+    if (target) setSnoozing(target);
+    else toast.info("That reminder no longer exists.");
     navigate(urls.notifications(), { replace: true });
-  }, [actionParam, actionId, settled, schedules.data, navigate, toast]);
+  }, [snoozeParam, settled, schedules.data, navigate, toast]);
 
   useEffect(() => {
     if (editId) editorRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });

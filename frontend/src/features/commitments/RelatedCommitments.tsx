@@ -6,16 +6,17 @@ import { AppLink, urls } from "@/app/links";
 import { useAllProjects, useContexts, useTags } from "@/api/meta";
 import type { Commitment } from "@/api/types";
 import { commitmentRuleLines } from "@/features/projects/logic";
-import { useAllSubprojects, useCommitmentsAppliedTo } from "./api";
+import { pluralize } from "@/lib/format";
+import { useAllSubprojects, useCommitmentsAppliedTo, useRecentPeriods } from "./api";
 import { needsSubprojects, type EntityKind } from "./applies";
 import { CommitmentTarget } from "./CommitmentTarget";
-import { floatText, progressOf, signed } from "./display";
+import { formatSigned, progressOf } from "./display";
 import { aggregationLabel } from "./scope";
 import { periodLabel } from "./formModel";
 
-/* The "Commitments" slab on the context and tag edit pages: every commitment
-   that reaches this item, its progress, the rules it composes and a way to
-   edit or add one. */
+/* The "Commitments" slab on the project, subproject, context and tag pages:
+   every commitment that reaches this item, its progress, the rules it composes
+   and a way to edit or add one. */
 export function RelatedCommitments({ kind, id }: { kind: EntityKind; id: number }) {
   const applied = useCommitmentsAppliedTo(kind, id);
   const projects = useAllProjects();
@@ -65,7 +66,6 @@ export function RelatedCommitments({ kind, id }: { kind: EntityKind; id: number 
 function CommitmentCard({ commitment: c, lines, tagColor }: { commitment: Commitment; lines: string[]; tagColor?: string | null }) {
   const progress = progressOf(c);
   const time = c.commitment_type === "time";
-  const unit = time ? "m" : "";
   const pct = Math.round(progress.percentage);
   const balance = c.balance;
   return (
@@ -94,20 +94,15 @@ function CommitmentCard({ commitment: c, lines, tagColor }: { commitment: Commit
             <div className="bank-row">
               <div className="bank-cell">
                 <span className="bank-label">Bank (reconciled)</span>
-                <span className={`bank-value ${balance >= 0 ? "text-green" : "text-red"}`}>
-                  {signed(balance)}
-                  {unit}
-                </span>
+                <span className={`bank-value ${balance >= 0 ? "text-green" : "text-red"}`}>{formatSigned(balance, time)}</span>
               </div>
               <div className="bank-cell">
                 <span className="bank-label">This period (unbanked)</span>
-                <span className={`bank-value ${progress.surplus >= 0 ? "text-green" : "text-red"}`}>
-                  {signed(progress.surplus, time ? floatText(progress.surplus) : undefined)}
-                  {unit}
-                </span>
+                <span className={`bank-value ${progress.surplus >= 0 ? "text-green" : "text-red"}`}>{formatSigned(progress.surplus, time)}</span>
               </div>
             </div>
           ) : null}
+          <CommitmentRecord commitmentId={c.id} period={c.period} />
         </>
       ) : null}
 
@@ -127,5 +122,38 @@ function CommitmentCard({ commitment: c, lines, tagColor }: { commitment: Commit
         </AppLink>
       </div>
     </article>
+  );
+}
+
+const PERIOD_NOUN: Record<Commitment["period"], string> = {
+  daily: "day",
+  weekly: "week",
+  fortnightly: "fortnight",
+  monthly: "month",
+  quarterly: "quarter",
+  yearly: "year",
+};
+
+/* How the commitment has gone lately: "Met 6 of the last 8 weeks", with one
+   mark per closed period, oldest on the left. Judged against each period's
+   own target, not the bank. Nothing until a period has closed. */
+function CommitmentRecord({ commitmentId, period }: { commitmentId: number; period: Commitment["period"] }) {
+  const periods = useRecentPeriods(commitmentId).data;
+  if (!periods?.length) return null;
+  const oldestFirst = [...periods].reverse();
+  const met = periods.filter((p) => p.met).length;
+  const noun = PERIOD_NOUN[period];
+  const label = `the last ${periods.length === 1 ? noun : pluralize(periods.length, noun)}`;
+  return (
+    <div className="commit-record">
+      <ol className="commit-record-marks" aria-hidden="true">
+        {oldestFirst.map((p) => (
+          <li key={p.period_start} className={p.met ? "is-met" : undefined} title={`${p.period_start.slice(0, 10)}: ${p.met ? "met" : "missed"}`} />
+        ))}
+      </ol>
+      <span className="commit-record-text">
+        {met === periods.length ? `Met every one of ${label}` : `Met ${met} of ${label}`}
+      </span>
+    </div>
   );
 }

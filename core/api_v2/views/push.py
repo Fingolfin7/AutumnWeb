@@ -30,7 +30,6 @@ class PushKeysSerializer(serializers.Serializer):
 
 class PushSubscriptionRequestSerializer(serializers.Serializer):
     endpoint = serializers.URLField(max_length=2048)
-    expirationTime = serializers.IntegerField(required=False, allow_null=True)
     keys = PushKeysSerializer()
 
 

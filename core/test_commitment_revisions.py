@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone as dt_timezone
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import User
@@ -97,6 +97,22 @@ class CommitmentRevisionServiceTests(TestCase):
         commitment.refresh_from_db()
         self.assertEqual(commitment.target, 30)
         self.assertFalse(commitment.revisions.filter(status="pending").exists())
+
+    @freeze_time("2026-01-01 12:00:00+00:00")
+    def test_a_raised_target_keeps_the_streak_already_earned(self):
+        project = self.project("Raised")
+        commitment = self.create_commitment(project, target=30, banking_enabled=False)
+        CommitmentEditService.edit(commitment.pk, user=self.user, changes={"target": 90})
+        for day, hours in ((1, 1), (2, 2)):
+            start = datetime(2026, 1, day, 13, tzinfo=UTC)
+            self.session(project, start, start + timedelta(hours=hours))
+
+        with freeze_time("2026-01-03 12:00:00+00:00"):
+            recompute_commitment(commitment)
+            streak = calculate_commitment_streak(commitment)
+
+        self.assertEqual(streak["current_streak"], 2)
+        self.assertEqual([period["target"] for period in streak["periods"]], [30, 90, 90])
 
     @freeze_time("2026-01-01 12:00:00+00:00")
     def test_queued_filters_outlive_what_they_name(self):

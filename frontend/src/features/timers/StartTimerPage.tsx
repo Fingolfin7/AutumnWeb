@@ -11,7 +11,7 @@ import { formatInstant } from "@/features/notifications/dates";
 import { LastSessionNote } from "@/features/sessions/LastSessionNote";
 import { useStartTimer, type StartTimerInput } from "./api";
 import { minutesOf, planReminders, type DurationUnit, type ReminderMode } from "./reminderPlan";
-import { PushPermission } from "./PushPermission";
+import { BrowserPush } from "@/features/notifications/BrowserPush";
 import { ProjectFields, useProjectPick, type ProjectPick } from "./ProjectPick";
 import { LogSessionForm, type LogPrefill } from "./LogSessionForm";
 
@@ -351,7 +351,7 @@ function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean 
               <input type="checkbox" checked={notifyOnAutoStop} onChange={(event) => setNotifyOnAutoStop(event.target.checked)} />
               <span>Notify me when this timer auto-stops</span>
             </label>
-            <PushPermission />
+            <BrowserPush />
           </fieldset>
         </section>
         <div className="form-actions">

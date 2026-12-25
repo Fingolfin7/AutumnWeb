@@ -244,23 +244,6 @@ export function commitmentRuleLines(commitment: Commitment, names: NameLookup): 
   return lines;
 }
 
-/** Subproject ids a commitment's rules mention that are not yet named. */
-export function unnamedSubprojectIds(commitments: Commitment[], known: Map<number, string>): number[] {
-  const ids = new Set<number>();
-  for (const commitment of commitments) {
-    for (const id of [...commitment.filters.include_subproject_ids, ...commitment.filters.exclude_subproject_ids]) {
-      if (!known.has(id)) ids.add(id);
-    }
-  }
-  return [...ids].sort((a, b) => a - b);
-}
-
-/** "+12m" / "-180m" / "+3" for bank figures. */
-export function formatSigned(value: number, timeBased: boolean): string {
-  const rounded = Math.round(value * 100) / 100;
-  return `${rounded >= 0 ? "+" : ""}${rounded}${timeBased ? "m" : ""}`;
-}
-
 /* ------------------------------------------------------------------ edits */
 
 export interface ProjectValues {

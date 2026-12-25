@@ -82,14 +82,18 @@ class PersistentAdviceTests(TestCase):
     def test_review_and_export_are_private(self):
         RecommendationUsage.objects.create(user=self.other, provider="secret-provider")
         RecommendationUsage.objects.create(user=self.user, provider="luna", model="gpt-5.6-luna", effort="xhigh", auth_route="oauth")
-        url = reverse("recommendation_usage")
-        self.assertEqual(self.client.get(url).status_code, 302)
+        RecommendationUsage.objects.create(user=self.user, provider="luna", event="cache_hit")
+        export = reverse("recommendation_usage_csv", args=[7])
+        self.assertEqual(self.client.get(export).status_code, 302)
         self.client.force_login(self.user)
-        for suffix in ("", "?format=csv", "?days=invalid"):
-            response = self.client.get(url + suffix)
-            self.assertEqual(response.status_code, 200)
-            self.assertNotContains(response, "secret-provider")
-            self.assertContains(response, "luna" if suffix == "?format=csv" else "Luna")
+        response = self.client.get(export)
+        self.assertNotContains(response, "secret-provider")
+        self.assertContains(response, "gpt-5.6-luna")
+        url = "/api/v2/recommendations/usage/"
+        usage = self.client.get(url).json()
+        self.assertEqual([(row["provider"], row["calls"], row["failures"], row["cost_usd"]) for row in usage["attempts"]], [("Luna", 1, 1, None)])
+        self.assertEqual(usage["cache_hits"], [{"provider": "Luna", "count": 1}])
+        self.assertEqual(self.client.get(url, {"days": "91"}).status_code, 400)
 
     def test_manual_refresh_requires_post_csrf_and_only_expires_own_cache(self):
         self.get()

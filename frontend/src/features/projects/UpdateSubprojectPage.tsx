@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useParams } from "react-router";
 import { faCheckCircle, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
@@ -7,10 +7,9 @@ import { BackLink } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { formatDate, formatDurationWords } from "@/lib/format";
 import type { ProjectDetail, Subproject } from "@/api/types";
-import { useCommitmentsAppliedTo } from "@/features/commitments/api";
+import { RelatedCommitments } from "@/features/commitments/RelatedCommitments";
 import { DeskHead } from "@/features/contexts-tags/ui";
-import { failure, useFirstSessionDate, useProject, useSubproject, useUpdateSubproject } from "./api";
-import { CommitmentsPanel } from "./CommitmentsPanel";
+import { failure, useProject, useSubproject, useUpdateSubproject } from "./api";
 import { conflictCurrent, splitErrors } from "./forms";
 import { ConflictBanner, FieldError, FormErrors, LoadState } from "./Parts";
 
@@ -32,8 +31,6 @@ export default function UpdateSubprojectPage() {
 function SubprojectView({ subproject, project }: { subproject: Subproject; project: ProjectDetail }) {
   const toast = useToast();
   const update = useUpdateSubproject(subproject.id);
-  const related = useCommitmentsAppliedTo("subproject", subproject.id).data ?? [];
-  const first = useFirstSessionDate(subproject.id, subproject.session_count);
   /* The subproject as the form was opened (or last saved/reloaded): the edit
      is diffed against it and the PATCH carries its version (If-Match). */
   const [baseline, setBaseline] = useState(subproject);
@@ -50,8 +47,6 @@ function SubprojectView({ subproject, project }: { subproject: Subproject; proje
     setConflict(null);
     update.reset();
   };
-
-  const known = useMemo(() => new Map(project.subprojects.map((sub) => [sub.id, sub.name] as const)), [project.subprojects]);
 
   const save = (patch: { name?: string; description?: string }, version: number | undefined) => {
     update.mutate(
@@ -162,8 +157,8 @@ function SubprojectView({ subproject, project }: { subproject: Subproject; proje
               <span className="meta-value text-green">{formatDurationWords(average)}</span>
             </div>
             <div className="meta-row">
-              <span className="meta-label">First session</span>
-              <span className="meta-value text-cyan">{first.data ? formatDate(first.data) : "—"}</span>
+              <span className="meta-label">Created</span>
+              <span className="meta-value text-cyan">{formatDate(subproject.start_date)}</span>
             </div>
             <div className="meta-row">
               <span className="meta-label">Last updated</span>
@@ -173,12 +168,7 @@ function SubprojectView({ subproject, project }: { subproject: Subproject; proje
         </section>
       </div>
 
-      <CommitmentsPanel
-        commitments={related}
-        addUrl={`${urls.createCommitment()}?aggregation_type=subproject&target_id=${subproject.id}`}
-        entityLabel="subproject"
-        knownSubprojects={known}
-      />
+      <RelatedCommitments kind="subproject" id={subproject.id} />
     </>
   );
 }

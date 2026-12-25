@@ -70,6 +70,7 @@ from core.api_v2.views.push import PushStatusView, PushSubscriptionsView, PushTe
 from core.api_v2.views.recommendations import (
     LunaRecommendationsRefreshView,
     LunaRecommendationsView,
+    RecommendationUsageView,
     TimerRecommendationsView,
 )
 from core.api_v2.views.sessions import (
@@ -197,6 +198,11 @@ urlpatterns = [
         "recommendations/luna/refresh/",
         LunaRecommendationsRefreshView.as_view(),
         name="luna-recommendations-refresh",
+    ),
+    path(
+        "recommendations/usage/",
+        RecommendationUsageView.as_view(),
+        name="recommendation-usage",
     ),
     path("export/", ExportView.as_view(), name="export"),
     path("backup/", BackupView.as_view(), name="backup"),

@@ -107,6 +107,7 @@ MCP_EXCLUDED_OPERATION_IDS = {
     "projects_merge_preview",
     "sessions_split",
     "recommendations_luna_refresh_create",
+    "recommendations_usage_retrieve",
     "timers_reminders_destroy",
     "sessions_related_summary_retrieve",
     "sessions_best_match_order_retrieve",

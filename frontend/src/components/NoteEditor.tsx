@@ -329,7 +329,7 @@ function createDictation(deps: {
       }
       resetTranscript();
       shouldListen = true;
-      recognition.lang = document.documentElement.lang;
+      recognition.lang = navigator.language;
       try {
         recognition.start();
       } catch {

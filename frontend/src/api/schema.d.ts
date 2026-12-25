@@ -884,6 +884,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/recommendations/usage/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["recommendations_usage_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/reports/charts/": {
         parameters: {
             query?: never;
@@ -2579,7 +2595,6 @@ export interface components {
         PushSubscriptionRequest: {
             /** Format: uri */
             endpoint: string;
-            expirationTime?: number | null;
             keys: components["schemas"]["PushKeys"];
         };
         PushSubscriptionResponse: {
@@ -2593,6 +2608,34 @@ export interface components {
         PushUnsubscribe: {
             /** Format: uri */
             endpoint: string;
+        };
+        RecommendationUsage: {
+            days: number;
+            attempts: components["schemas"]["RecommendationUsageAttempts"][];
+            cache_hits: components["schemas"]["RecommendationUsageCacheHits"][];
+        };
+        /** @description Totals are null when no attempt reported them, which isn't zero. */
+        RecommendationUsageAttempts: {
+            provider: string;
+            model: string;
+            effort: string;
+            auth_route: string;
+            calls: number;
+            failures: number;
+            known_usage: number;
+            known_cost: number;
+            input_tokens_total: number | null;
+            cached_tokens_total: number | null;
+            output_tokens_total: number | null;
+            reasoning_tokens_total: number | null;
+            /** Format: double */
+            cost_usd: number | null;
+            /** Format: double */
+            average_ms: number;
+        };
+        RecommendationUsageCacheHits: {
+            provider: string;
+            count: number;
         };
         /**
          * @description * `included` - included
@@ -5210,6 +5253,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TimerSuggestionGroups"];
+                };
+            };
+        };
+    };
+    recommendations_usage_retrieve: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationUsage"];
                 };
             };
         };
