@@ -95,6 +95,33 @@ describe("offline queue", () => {
     expect(unsentStops()[1]).toMatchObject({ sessionId: null, note: "Bench" });
   });
 
+  it("still ends the timer when the server refuses part of what its stop carried", async () => {
+    const end = "2026-10-14T08:00:00+02:00";
+    const stop = { kind: "stop", target: { id: 9 }, end, note: "Hill repeats", display: { projectName: "Run" } } as const;
+    enqueue({ ...stop, reading: 5.2, subproject_allocations: [{ subproject_id: 7, allocation_bp: 4000 }, { subproject_id: 8, allocation_bp: 6000 }] });
+    const refuse = (field: string) => ({ status: 400, body: { error: { code: "validation_error", message: "Invalid input.", details: { [field]: ["No."] } } } });
+    const calls = server(({ url, body }) => {
+      if (url === "/api/v2/sessions/9") return { status: 200, body: { project: { id: 3 } } };
+      if (url === "/api/v2/projects/3/subprojects/") return { status: 200, body: { subprojects: [{ id: 7 }] } };
+      if ("reading" in body) return refuse("reading");
+      return (body.subproject_allocations as unknown[]).length > 1 ? refuse("subproject_ids") : { status: 200, body: { id: 9 } };
+    });
+
+    const report = await flushQueue();
+
+    expect(calls.at(-1)!.body).toEqual({ end, note: "Hill repeats", subproject_allocations: [{ subproject_id: 7, allocation_bp: 4000 }] });
+    expect(report).toMatchObject({ synced: 1, dropped: [], kept: 1, remaining: 0 });
+    expect(report.unassigned).toHaveLength(1);
+    expect(unsentStops()).toEqual([expect.objectContaining({ sessionId: 9, reading: 5.2, note: undefined })]);
+
+    // The end itself refused: reported once, never sent again.
+    enqueue({ ...stop });
+    const refused = server(() => refuse("end"));
+    expect(await flushQueue()).toMatchObject({ kept: 1, remaining: 0, dropped: [{ message: "end: No." }] });
+    expect(refused).toHaveLength(1);
+    expect(unsentStops()[1]).toMatchObject({ sessionId: 9, note: "Hill repeats" });
+  });
+
   it("cancelling a queued start removes its stop too", () => {
     start("u-1");
     enqueue({ kind: "stop", target: { uuid: "u-1" }, end: "2026-10-14T08:00:00+02:00" });

@@ -45,6 +45,9 @@ export interface FormState {
   /** What the scope-target search box shows. */
   targetText: string;
   rules: Record<RuleField, number[]>;
+  /** Limits whose entries were all deleted: nothing counts until each is
+      given new ones or removed here. */
+  lost: RuleField[];
   commitmentType: CommitmentType;
   period: Period;
   startDate: string;
@@ -71,6 +74,7 @@ export function newState(): FormState {
     targetId: null,
     targetText: "",
     rules: emptyRules(),
+    lost: [],
     commitmentType: "time",
     period: "weekly",
     startDate: "",
@@ -98,6 +102,7 @@ export function stateFromCommitment(c: Commitment): FormState {
     targetId: c.target.id,
     targetText: c.target.name,
     rules,
+    lost: RULE_FIELDS.filter((field) => c.lost_filters.includes(field) && !pending[field]),
     commitmentType: c.commitment_type,
     period: c.period,
     startDate: c.start_date,
@@ -119,6 +124,16 @@ export function normalize(state: FormState): FormState {
   }
   return { ...state, rules };
 }
+
+/** The dimensions whose lost limit still needs a new one, or removing. */
+export const undecidedLimits = (state: FormState): Dimension[] =>
+  RULE_DIMENSIONS[state.aggregation].filter((dimension) => {
+    const field = ruleField("include", dimension);
+    return state.lost.includes(field) && !state.rules[field].length;
+  });
+
+const isUndecided = (state: FormState, field: RuleField) =>
+  undecidedLimits(state).some((dimension) => ruleField("include", dimension) === field);
 
 /* Changing the scope or its target drops rule choices that fall outside it. */
 export function pruneRules(state: FormState, meta: ScopeMeta): FormState {
@@ -156,6 +171,8 @@ interface ValidateContext {
   nameOf: (dimension: Dimension, id: number) => string;
   /** The existing commitment on a target, if there is one that is not this one. */
   existingFor?: (aggregation: Aggregation, targetId: number) => Commitment | undefined;
+  /** The edit needs a restart, which can't guess what a lost limit should be. */
+  restarting?: boolean;
 }
 
 /* The server's rules for a commitment, as field errors. */
@@ -187,6 +204,11 @@ export function validateForm(state: FormState, context: ValidateContext): FormEr
 
   if (state.startDate && !/^\d{4}-\d{2}-\d{2}$/.test(state.startDate)) add("start_date", "Enter a valid date.");
 
+  const undecided = undecidedLimits(state);
+  if (context.restarting && undecided.length) {
+    add("rules", `Choose which ${undecided.map((dimension) => `${dimension}s`).join(" and ")} count, or count everything, before restarting.`);
+  }
+
   const general = overlappingRules(state, context.nameOf);
   return Object.keys(fields).length || general.length ? { fields, general } : NO_ERRORS;
 }
@@ -211,7 +233,7 @@ export function definitionPayload(s: FormState): CommitmentChanges {
   };
   payload[targetKey(s.aggregation)] = s.targetId ?? undefined;
   if (s.startDate) payload.start_date = s.startDate;
-  for (const field of RULE_FIELDS) payload[field] = s.rules[field];
+  for (const field of RULE_FIELDS) if (!isUndecided(s, field)) payload[field] = s.rules[field];
   return payload;
 }
 
@@ -240,6 +262,9 @@ interface EditChanges {
   immediate: string[];
 }
 
+const ruleChanged = (a: FormState, b: FormState, field: RuleField) =>
+  a.lost.includes(field) ? !isUndecided(b, field) : !sameIds(a.rules[field], b.rules[field]);
+
 export function classifyChanges(a: FormState, b: FormState): EditChanges {
   const restart: string[] = [];
   if (a.aggregation !== b.aggregation) restart.push("Applies to");
@@ -254,7 +279,7 @@ export function classifyChanges(a: FormState, b: FormState): EditChanges {
   if (a.banking !== b.banking) nextPeriod.push("Time banking");
   if (Number(a.maxBalance) !== Number(b.maxBalance)) nextPeriod.push("Surplus cap");
   if (Number(a.minBalance) !== Number(b.minBalance)) nextPeriod.push("Deficit cap");
-  if (RULE_FIELDS.some((field) => !sameIds(a.rules[field], b.rules[field]))) nextPeriod.push("Rules");
+  if (RULE_FIELDS.some((field) => ruleChanged(a, b, field))) nextPeriod.push("Rules");
 
   const immediate = a.active && !b.active ? ["Paused"] : [];
   return { restart, nextPeriod, immediate };
@@ -267,7 +292,7 @@ export function patchPayload(a: FormState, b: FormState): CommitmentChanges {
   if (a.banking !== b.banking) patch.banking_enabled = b.banking;
   if (Number(a.maxBalance) !== Number(b.maxBalance)) patch.max_balance = Number(b.maxBalance);
   if (Number(a.minBalance) !== Number(b.minBalance)) patch.min_balance = Number(b.minBalance);
-  for (const field of RULE_FIELDS) if (!sameIds(a.rules[field], b.rules[field])) patch[field] = b.rules[field];
+  for (const field of RULE_FIELDS) if (ruleChanged(a, b, field)) patch[field] = b.rules[field];
   if (a.active && !b.active) patch.active = false;
   return patch;
 }

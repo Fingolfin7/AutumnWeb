@@ -368,6 +368,17 @@ class V2ProjectSubprojectTests(TestCase):
         for response in (project_detail, subproject_detail, nested):
             self.assertEqual(response.status_code, 404)
             self.assertEqual(response.json()["error"]["code"], "not_found")
+        # A delete answers as it does for an ID nobody has, and deletes nothing.
+        for name, target in (
+            ("project", foreign_project),
+            ("subproject", foreign_subproject),
+            ("context", Context.objects.create(user=self.other_user, name="Foreign")),
+            ("tag", self.foreign_tag),
+        ):
+            with self.subTest(delete=name):
+                deleted = self.client.delete(reverse(f"api_v2:{name}-detail", args=[target.pk]))
+                self.assertEqual(deleted.status_code, 204)
+                target.refresh_from_db()
         self.assertEqual(unknown_tag.status_code, 400)
         self.assertEqual(
             unknown_tag.json()["error"]["code"], "validation_error"

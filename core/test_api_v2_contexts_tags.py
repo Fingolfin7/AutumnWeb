@@ -240,14 +240,10 @@ class V2ContextsTagsTests(TestCase):
                 reverse("api_v2:context-detail", args=[foreign_context.id]),
                 {"name": "Nope"}, format="json",
             ),
-            self.client.delete(
-                reverse("api_v2:context-detail", args=[foreign_context.id])
-            ),
             self.client.patch(
                 reverse("api_v2:tag-detail", args=[foreign_tag.id]),
                 {"name": "Nope"}, format="json",
             ),
-            self.client.delete(reverse("api_v2:tag-detail", args=[foreign_tag.id])),
         )
         for response in responses:
             with self.subTest(response=response):

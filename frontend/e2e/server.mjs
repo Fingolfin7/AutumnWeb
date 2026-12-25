@@ -32,7 +32,9 @@ if (existsSync(defaultAvatar)) copyFileSync(defaultAvatar, path.join(mediaDir, "
 const env = {
   ...process.env,
   SECRET_KEY: process.env.SECRET_KEY || "e2e-only-secret-key-not-for-anything-real",
-  DATABASE_URL: `sqlite:///${dbFile}`,
+  // SQLite refuses at once, whatever its timeout, a transaction that starts by
+  // reading and then writes while another writes. IMMEDIATE ones wait their turn.
+  DATABASE_URL: `sqlite:///${dbFile}?transaction_mode=IMMEDIATE`,
   MEDIA_ROOT: mediaDir,
   DEBUG: "TRUE",
   VITE_DEV_SERVER: "",

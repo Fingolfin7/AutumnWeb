@@ -4840,6 +4840,13 @@ components:
           type: boolean
         filters:
           $ref: '#/components/schemas/CommitmentFilters'
+        lost_filters:
+          type: array
+          items:
+            type: string
+          description: Include filters whose entries have all been deleted. The commitment
+            counts nothing until each is given a new list, or an empty one to count
+            everything. A restart that leaves one out is refused.
         current_period:
           $ref: '#/components/schemas/CommitmentCurrentPeriod'
         pending_revision:
@@ -4866,6 +4873,7 @@ components:
       - generation
       - id
       - ledger_start_at
+      - lost_filters
       - max_balance
       - min_balance
       - pending_revision

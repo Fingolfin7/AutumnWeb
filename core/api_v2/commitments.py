@@ -35,6 +35,7 @@ from core.commitments import (
     commitment_applies_to_tag,
     current_balance,
     get_commitment_progress,
+    lost_include_fields,
     reconcile_commitment,
 )
 from core.models import (
@@ -201,6 +202,7 @@ def serialize_commitment(commitment, *, include_streak=False, progress=None):
         progress = get_commitment_progress(commitment)
     revision = _active_revisions(commitment).last()
     target = commitment.target_object
+    lost_fields = lost_include_fields(commitment, revision)
     current_period = _current_period_payload(revision, progress)
     return {
         "id": commitment.pk,
@@ -228,6 +230,11 @@ def serialize_commitment(commitment, *, include_streak=False, progress=None):
             current_period["accrued"] - current_period["target"],
         ),
         "filters": _filter_payload(commitment),
+        "lost_filters": [
+            api_field
+            for api_field, (field, _) in FILTER_MODELS.items()
+            if field in lost_fields
+        ],
         "current_period": current_period,
         "pending_revision": _pending_payload(commitment, revision),
         "ledger_start_at": _iso(commitment.ledger_start_at),
@@ -357,7 +364,8 @@ class CommitmentsView(V2APIView):
             commitments = [
                 commitment
                 for commitment in commitments
-                if applies(commitment, target)
+                if getattr(commitment, f"{kind}_id") == target.pk
+                or applies(commitment, target)
             ]
         return Response(
             {

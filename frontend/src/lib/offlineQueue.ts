@@ -12,7 +12,8 @@ import { alreadyStoppedUnsaved, keepUnsentStop } from "@/lib/unsentStops";
    the existing record, and a repeated stop is answered 200. A stop of a timer
    stopped or deleted elsewhere (409/404) leaves the queue, but a note or
    reading it carried that the server didn't save is kept for the user to
-   recover (lib/unsentStops), as is one from any stop the server refuses.
+   recover (lib/unsentStops). A stop refused for what it carries is sent again
+   without the part refused, so the timer still ends when the user stopped it.
 
    An op can use what an earlier op creates before the server has it. A
    queued project or subproject gets a temporary negative id (a start has its
@@ -94,6 +95,9 @@ export interface FlushReport {
   /** Stops whose note or reading the server didn't save, kept on this
       device for the user to recover (lib/unsentStops). */
   kept: number;
+  /** Stops the server took without some of their subproject time, because
+      the subproject no longer exists. */
+  unassigned: QueuedStop[];
   /** Still waiting: the server couldn't be reached. */
   remaining: number;
 }
@@ -369,7 +373,9 @@ export function isNetworkFailure(status: number) {
   return status === 0 || status === 408 || status === 429 || (status >= 500 && status < 600);
 }
 
-interface Answer { status: number; data: unknown; retryAt?: number }
+/** What a stop carried that the server refused, and why. */
+interface Refused { note?: string | null; reading?: number; allocations?: boolean; reason: string }
+interface Answer { status: number; data: unknown; retryAt?: number; refused?: Refused }
 
 /** Signed out, or a failure that may pass: keep what was to be sent. */
 export function isWorthRetrying(status: number) {
@@ -426,6 +432,53 @@ async function existing(list: "projects" | "subprojects", url: string, name: str
 
 const timerId = ({ target }: QueuedStop, synced: Record<string, number>) => ("id" in target ? target.id : synced[target.uuid]);
 
+/* The allocations whose subprojects the timer's project still has. */
+async function survivingAllocations(id: number, allocations: NonNullable<QueuedStop["subproject_allocations"]>) {
+  const session = await request("GET", `/api/v2/sessions/${id}`);
+  if (session.status !== 200) return session;
+  const page = await request("GET", `/api/v2/projects/${(session.data as { project: { id: number } }).project.id}/subprojects/`);
+  if (page.status !== 200) return page;
+  const ids = new Set((page.data as { subprojects: { id: number }[] }).subprojects.map((sub) => sub.id));
+  return allocations.filter((item) => ids.has(item.subproject_id));
+}
+
+/* Ends the timer at the queued instant even if the server refuses something
+   the stop carries. Each retry carries less, so this always finishes. */
+async function sendStop(op: QueuedStop, id: number): Promise<Answer> {
+  const body: Partial<Pick<QueuedStop, "note" | "reading" | "subproject_allocations">> = {
+    ...(op.note !== undefined ? { note: op.note } : {}),
+    ...(op.subproject_allocations ? { subproject_allocations: op.subproject_allocations } : {}),
+    ...(op.reading !== undefined ? { reading: op.reading } : {}),
+  };
+  let refused: Refused | undefined;
+  for (;;) {
+    const answer = await request("POST", `/api/v2/timers/${id}/stop/`, { end: op.end, ...body });
+    if (answer.status < 400 || isWorthRetrying(answer.status) || answer.status === 404 || answer.status === 409) return { ...answer, refused };
+    const named = Object.keys(errorDetails(answer) ?? {}).map((field) => (field === "subproject_ids" ? "subproject_allocations" : field));
+    const carried = Object.keys(body) as (keyof typeof body)[];
+    if (!carried.length || named.includes("end")) return answer;
+    const blamed = carried.filter((field) => named.includes(field));
+    refused = { ...refused, reason: refused?.reason ?? messageOf(answer) };
+    for (const field of blamed.length ? blamed : carried) {
+      if (field === "note") refused.note = op.note;
+      else if (field === "reading") refused.reading = op.reading;
+      else {
+        const before = body.subproject_allocations!;
+        const left = await survivingAllocations(id, before);
+        if (!Array.isArray(left)) {
+          if (isWorthRetrying(left.status)) return left;
+        } else if (left.length < before.length) {
+          refused.allocations = true;
+          body.subproject_allocations = left;
+          continue;
+        }
+        refused.allocations = before.length > 0;
+      }
+      delete body[field];
+    }
+  }
+}
+
 /* One op, with its temporary ids already rewritten. Null: nothing to send. */
 async function send(op: QueuedOp, synced: Record<string, number>): Promise<Answer | null> {
   switch (op.kind) {
@@ -446,12 +499,7 @@ async function send(op: QueuedOp, synced: Record<string, number>): Promise<Answe
       const id = timerId(op, synced);
       /* Its start was rejected, so there is nothing to stop. */
       if (id === undefined) return null;
-      return request("POST", `/api/v2/timers/${id}/stop/`, {
-        end: op.end,
-        ...(op.note !== undefined ? { note: op.note } : {}),
-        ...(op.subproject_allocations ? { subproject_allocations: op.subproject_allocations } : {}),
-        ...(op.reading !== undefined ? { reading: op.reading } : {}),
-      });
+      return sendStop(op, id);
     }
   }
 }
@@ -481,15 +529,14 @@ export function isFlushing(): boolean {
 export function flushQueue(): Promise<FlushReport> {
   if (!flushing) {
     const run = async (): Promise<FlushReport> => {
-      const report: FlushReport = { synced: 0, dropped: [], kept: 0, remaining: 0 };
-      /* A stop the server answered without saving what it carried. */
-      const keepStop = (stop: QueuedStop, sessionId: number | undefined, answer: Answer | null, reason: string) => {
-        const unsaved = answer ? alreadyStoppedUnsaved(errorCode(answer), errorDetails(answer)) : null;
+      const report: FlushReport = { synced: 0, dropped: [], kept: 0, unassigned: [], remaining: 0 };
+      /* What a stop carried that the server didn't save. */
+      const keepStop = (stop: QueuedStop, sessionId: number | undefined, unsaved: Pick<QueuedStop, "note" | "reading">, reason: string) => {
         const kept = keepUnsentStop({
           sessionId: sessionId ?? null,
           project: stop.display?.projectName ?? "a timer",
-          note: unsaved ? unsaved.note : (stop.note ?? undefined),
-          reading: unsaved ? unsaved.reading : stop.reading,
+          note: unsaved.note ?? undefined,
+          reading: unsaved.reading,
           reason,
         });
         if (kept) report.kept += 1;
@@ -532,18 +579,23 @@ export function flushQueue(): Promise<FlushReport> {
           const id = (answer.data as { id?: number } | undefined)?.id;
           if (ref && id) synced[ref] = id;
           for (const listener of syncedListeners) listener(sent, answer.data);
+          if (op.kind === "stop" && answer.refused) {
+            keepStop(op, timerId(op, s.synced), answer.refused, answer.refused.reason);
+            if (answer.refused.allocations) report.unassigned.push(op);
+          }
         } else if (answer && op.kind === "stop" && (answer.status === 404 || answer.status === 409)) {
           /* Already stopped, or deleted, elsewhere. A plain repeat is answered
              200, so a 409 here means the note or reading wasn't saved. */
-          keepStop(op, answer.status === 404 ? undefined : timerId(op, s.synced), answer, messageOf(answer));
+          const unsaved = alreadyStoppedUnsaved(errorCode(answer), errorDetails(answer));
+          keepStop(op, answer.status === 404 ? undefined : timerId(op, s.synced), unsaved ? { ...answer.refused, ...unsaved } : op, messageOf(answer));
         } else if (answer) {
           report.dropped.push({ op, message: messageOf(answer) });
-          if (op.kind === "stop") keepStop(op, timerId(op, s.synced), null, messageOf(answer));
+          if (op.kind === "stop") keepStop(op, timerId(op, s.synced), op, messageOf(answer));
           const gone = withDependents(after.ops, op).filter((o) => o.key !== op.key);
           for (const dependent of gone) {
             /* A stop goes with its start, which is already reported; what it
                carried is kept for the user to recover. */
-            if (dependent.kind === "stop") keepStop(dependent, undefined, null, `its ${describeOp(op)} couldn't sync.`);
+            if (dependent.kind === "stop") keepStop(dependent, undefined, dependent, `its ${describeOp(op)} couldn't sync.`);
             else report.dropped.push({ op: dependent, message: `it used the ${describeOp(op)}, which couldn't sync.` });
           }
           const keys = new Set(gone.map((o) => o.key));

@@ -637,6 +637,14 @@ class CommitmentResourceSerializer(serializers.Serializer):
     current_surplus = serializers.FloatField()
     notifications_enabled = serializers.BooleanField(required=False)
     filters = CommitmentFiltersSerializer()
+    lost_filters = serializers.ListField(
+        child=serializers.CharField(),
+        help_text=(
+            "Include filters whose entries have all been deleted. The commitment "
+            "counts nothing until each is given a new list, or an empty one to "
+            "count everything. A restart that leaves one out is refused."
+        ),
+    )
     current_period = CommitmentCurrentPeriodSerializer()
     pending_revision = CommitmentPendingRevisionSerializer(allow_null=True)
     ledger_start_at = UTCDateTimeField()

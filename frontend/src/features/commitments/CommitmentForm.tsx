@@ -39,6 +39,7 @@ import {
   RULE_FIELDS,
   ruleField,
   stateFromCommitment,
+  undecidedLimits,
   validateForm,
   type CommitmentType,
   type FormState,
@@ -87,7 +88,7 @@ export function CommitmentForm({ commitment, prefill }: CommitmentFormProps) {
   });
   const [state, setState] = useState<FormState>(base);
   const [baseVersion, setBaseVersion] = useState(commitment?.version ?? 0);
-  const [rulesOpen, setRulesOpen] = useState(() => RULE_FIELDS.some((field) => state.rules[field].length > 0));
+  const [rulesOpen, setRulesOpen] = useState(() => state.lost.length > 0 || RULE_FIELDS.some((field) => state.rules[field].length > 0));
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS);
   const [restartRequested, setRestartRequested] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -115,7 +116,7 @@ export function CommitmentForm({ commitment, prefill }: CommitmentFormProps) {
   const stale = !!commitment && commitment.version !== baseVersion;
   const busy = create.isPending || update.isPending || restart.isPending;
 
-  const live = validateForm(current, { nameOf, existingFor });
+  const live = validateForm(current, { nameOf, existingFor, restarting: !!changes?.restart.length });
   const scopeClash = state.targetId !== null ? existingFor(state.aggregation, state.targetId) : undefined;
   const early: FormErrors = scopeClash
     ? { fields: { scope: [`This ${state.aggregation} already has a commitment.`] }, general: [] }
@@ -180,6 +181,7 @@ export function CommitmentForm({ commitment, prefill }: CommitmentFormProps) {
     event.preventDefault();
     setSubmitted(true);
     if (hasErrors(live)) {
+      if (live.fields.rules) setRulesOpen(true);
       setErrors(NO_ERRORS);
       return;
     }
@@ -247,6 +249,7 @@ export function CommitmentForm({ commitment, prefill }: CommitmentFormProps) {
     setSubmitted(false);
   };
 
+  const undecided = undecidedLimits(state).map((dimension) => `${dimension}s`).join(" and ");
   const ruleDimensions = DIMENSION_ORDER.filter((dimension) => RULE_DIMENSIONS[state.aggregation].includes(dimension));
 
   return (
@@ -322,6 +325,22 @@ export function CommitmentForm({ commitment, prefill }: CommitmentFormProps) {
                 Rules <span className="muted">(optional)</span>
                 <Icon icon={faChevronDown} className="rule-chevron" />
               </summary>
+              {undecided ? (
+                <aside className="msg msg--warning">
+                  <Icon icon={faInfoCircle} className="msg-icon" />
+                  <div>
+                    <p>
+                      This commitment only counted certain {undecided}, and they have all been deleted. Nothing counts towards it until you
+                      choose new {undecided} below or count everything.
+                    </p>
+                    <div className="form-actions">
+                      <button type="button" className="btn btn--ghost" onClick={() => setField({ lost: [] })}>
+                        Count everything
+                      </button>
+                    </div>
+                  </div>
+                </aside>
+              ) : null}
               {ruleDimensions.length === 0 ? (
                 <p className="muted">A subproject commitment counts that subproject alone, so there are no rules to add.</p>
               ) : (

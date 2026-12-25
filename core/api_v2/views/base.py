@@ -360,15 +360,6 @@ def _as_start_datetime(value):
     )
 
 
-def _delete_target_or_none(model, user, object_id, label):
-    target = model.objects.filter(user=user, pk=object_id).first()
-    if target is not None:
-        return target
-    if model.objects.filter(pk=object_id).exists():
-        raise NotFound(f"{label} {object_id} not found.")
-    return None
-
-
 def _related_summary(user, outcome, requested_similarity):
     default = round(min_similarity(user), 2)
     similarity = default if requested_similarity is None else requested_similarity

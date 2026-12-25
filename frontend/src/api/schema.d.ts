@@ -1668,6 +1668,8 @@ export interface components {
             current_surplus: number;
             notifications_enabled?: boolean;
             filters: components["schemas"]["CommitmentFilters"];
+            /** @description Include filters whose entries have all been deleted. The commitment counts nothing until each is given a new list, or an empty one to count everything. A restart that leaves one out is refused. */
+            lost_filters: string[];
             current_period: components["schemas"]["CommitmentCurrentPeriod"];
             pending_revision: components["schemas"]["CommitmentPendingRevision"] | null;
             /**

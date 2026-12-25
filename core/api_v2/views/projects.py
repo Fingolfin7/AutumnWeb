@@ -358,8 +358,6 @@ class ProjectDetailView(V2APIView):
                 .first()
             )
             if project is None:
-                if Projects.objects.filter(pk=project_id).exists():
-                    raise NotFound(f"Project {project_id} not found.")
                 return Response(status=status.HTTP_204_NO_CONTENT)
             expected_version = _parse_if_match(request)
             if expected_version is not None and expected_version != project.version:
@@ -580,8 +578,6 @@ class SubprojectDetailView(V2APIView):
                 .first()
             )
             if subproject is None:
-                if SubProjects.objects.filter(pk=subproject_id).exists():
-                    raise NotFound(f"Subproject {subproject_id} not found.")
                 return Response(status=status.HTTP_204_NO_CONTENT)
             expected_version = _parse_if_match(request)
             if (
