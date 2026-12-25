@@ -51,7 +51,9 @@ class TimerRecommendationsView(V2APIView):
     )
     def get(self, request):
         suggestions = timer_suggestions.build_timer_suggestions(
-            request.user, _requested_context(request)
+            request.user,
+            _requested_context(request),
+            timer_suggestions.evaluated_commitments(request.user),
         )
         return Response(
             {
