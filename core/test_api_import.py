@@ -47,6 +47,16 @@ class ImportJsonApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(Context.objects.filter(user=self.user, name__iexact="focused work").count(), 1)
 
+    def test_a_total_that_does_not_add_up_is_an_error(self):
+        payload = format_one_payload()
+        payload["Client Work"]["Total Time"] = 999
+
+        response = self.post({"data": payload})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Total time mismatch", str(response.json()["error"]["details"]))
+        self.assertFalse(Projects.objects.filter(user=self.user).exists())
+
     def test_reimport_skips_existing_project_and_merge_imports_new_session(self):
         self.post({"data": format_one_payload()})
 

@@ -59,14 +59,12 @@ export default function ImportPage() {
     }
   };
 
-  const follow = async (uploadId: string) => {
-    const controller = new AbortController();
-    source.current = controller;
+  const follow = async (uploadId: string, controller: AbortController) => {
     const handle = (message: string) => {
       append(message);
       const reached = projectPercent(message);
       if (reached !== null) setPercent(reached);
-      if (isFinal(message)) finish(succeeded(message) || message.includes("completed with skipped"));
+      if (isFinal(message)) finish(succeeded(message));
     };
     try {
       const response = await fetch(`/api/v2/import/uploads/${uploadId}/stream/`, {
@@ -89,7 +87,7 @@ export default function ImportPage() {
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (source.current) return;
     const found: Record<string, string[]> = {};
     if (!file) found.file = ["Choose a JSON file to import."];
     const tol = Number(tolerance);
@@ -109,7 +107,8 @@ export default function ImportPage() {
     if (contextId) body.append("import_context", contextId);
     if (newContext.trim()) body.append("import_context_new", newContext.trim());
 
-    source.current?.abort();
+    const controller = new AbortController();
+    source.current = controller;
     setBusy(true);
     setStarted(true);
     setLines([]);
@@ -117,12 +116,12 @@ export default function ImportPage() {
     setTitle(file.name);
     try {
       const { upload_id } = await requestJson<{ upload_id: string }>("POST", "/api/v2/import/uploads/", body);
-      void follow(upload_id);
+      void follow(upload_id, controller);
     } catch (error) {
       setErrors(parseFormErrors(error).fields);
       append(`Error: ${errorMessage(error)}`, "error");
       toast.error(errorMessage(error));
-      setBusy(false);
+      finish(false);
     }
   };
 

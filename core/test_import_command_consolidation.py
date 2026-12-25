@@ -4,7 +4,7 @@ import tempfile
 from io import StringIO
 
 from django.contrib.auth.models import User
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
@@ -170,3 +170,28 @@ class ImportCommandConsolidationTests(TestCase):
                 user=self.command_user, name='review'
             ).exists()
         )
+
+    def test_a_failed_force_import_keeps_the_existing_project(self):
+        self.call_import(format_one_payload())
+        bad_status = format_one_payload()
+        bad_status['Client Work']['Status'] = 'nonsense'
+        bad_total = format_one_payload()
+        bad_total['Client Work']['Total Time'] = 999
+
+        for payload in (bad_status, bad_total):
+            with self.subTest(payload=payload), self.assertRaises(CommandError):
+                self.call_import(payload, force=True)
+            session = Sessions.objects.get(user=self.command_user)
+            self.assertEqual(session.note, 'First import')
+
+    def test_a_merge_import_puts_a_new_project_in_the_files_context(self):
+        self.call_import(format_one_payload(), merge=True)
+
+        project = Projects.objects.get(user=self.command_user)
+        self.assertEqual(project.context.name, 'Exported Context')
+
+    def test_format_two_files_import_and_report_what_is_wrong_with_them(self):
+        self.call_import({'format': 2, 'projects': []})
+
+        with self.assertRaisesMessage(CommandError, 'projects: expected a list'):
+            self.call_import({'format': 2})
