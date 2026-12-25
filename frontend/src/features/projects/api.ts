@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { ApiError, errorMessage } from "@/api/errors";
 import { keys } from "@/api/keys";
@@ -82,36 +82,6 @@ const subprojectQuery = (id: number) =>
   });
 
 export const useSubproject = (id: number, enabled = true) => useQuery({ ...subprojectQuery(id), enabled });
-
-/* The day of a subproject's first session: one request for the oldest one. */
-export function useFirstSessionDate(subprojectId: number, sessionCount: number) {
-  return useQuery({
-    queryKey: ["sessions", "subproject-first", subprojectId, sessionCount] as const,
-    enabled: sessionCount > 0,
-    queryFn: async (): Promise<string | null> => {
-      const data = await unwrap(
-        api.GET("/api/v2/sessions/", {
-          params: {
-            query: {
-              subproject_ids: String(subprojectId),
-              active: false,
-              ordering: "newest",
-              limit: 1,
-              offset: sessionCount - 1,
-            },
-          },
-        }),
-      );
-      return data.sessions[0]?.start ?? null;
-    },
-  });
-}
-
-/** Names for subproject ids a commitment's rules mention. */
-export function useSubprojectNames(ids: number[]) {
-  const results = useQueries({ queries: ids.map((id) => ({ ...subprojectQuery(id), staleTime: 5 * 60_000 })) });
-  return new Map(results.flatMap((result) => (result.data ? [[result.data.id, result.data.name]] : [])));
-}
 
 /* -------------------------------------------------------------- mutations */
 
@@ -342,21 +312,5 @@ export function useDeleteReading(projectId: number) {
         }),
       ),
     onSuccess: () => invalidate("projects"),
-  });
-}
-
-/* The last closed periods of a commitment, for "met in 6 of the last 8". */
-export function useRecentPeriods(commitmentId: number) {
-  return useQuery({
-    queryKey: [...keys.commitments(), "periods", commitmentId] as const,
-    queryFn: async () =>
-      (
-        await unwrap(
-          api.GET("/api/v2/commitments/{commitment_id}/periods/", {
-            params: { path: { commitment_id: commitmentId }, query: { limit: 8 } },
-          }),
-        )
-      ).periods,
-    staleTime: 60_000,
   });
 }

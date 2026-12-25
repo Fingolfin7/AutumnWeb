@@ -50,7 +50,6 @@ class PushDeliveryTests(TestCase):
     def payload(self, endpoint="https://push.example.test/send/abc"):
         return {
             "endpoint": endpoint,
-            "expirationTime": None,
             "keys": {"p256dh": P256DH, "auth": AUTH},
         }
 

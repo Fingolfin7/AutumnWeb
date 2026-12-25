@@ -1,8 +1,6 @@
 import os
 from django.conf import settings
 from django.core.cache import cache
-from core.utils import get_active_context
-from core.models import Context
 
 
 def static_version(request):
@@ -25,19 +23,3 @@ def static_version(request):
 
     cache.set(cache_key, version, 0 if settings.DEBUG else 3600)
     return {'static_version': version}
-
-
-def active_context(request):
-    """
-    Inject the user's contexts and currently active context into all templates.
-    """
-    if not request.user.is_authenticated:
-        return {}
-
-    context_obj, _ = get_active_context(request)
-    user_contexts = Context.objects.filter(user=request.user).order_by('name')
-
-    return {
-        'active_context': context_obj,
-        'user_contexts': user_contexts,
-    }

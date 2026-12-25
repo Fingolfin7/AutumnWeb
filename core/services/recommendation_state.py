@@ -32,7 +32,6 @@ def build_recommendation_state(candidates, context):
     If the safety ceiling is reached, whole oldest session records are omitted
     and the coverage block reports the omission.
     """
-    now = context["now"]
     selected = context["active_context"]
     active_context = {"name": selected["name"].strip(), "mode": selected["mode"]}
     if selected["id"] is not None:
@@ -43,7 +42,6 @@ def build_recommendation_state(candidates, context):
     older = list(context["older_latest_sessions"])
     coverage = {
         **context["history_coverage"],
-        "recent_sessions_before_budget": len(recent),
         "omitted_session_ids": [],
         "recent_completed_sessions_included": len(recent),
         "older_latest_sessions_included": len(older),
@@ -54,14 +52,8 @@ def build_recommendation_state(candidates, context):
     }
 
     state = {
-        "now": now,
+        "now": context["now"],
         "active_context": active_context,
-        "context": {
-            "local_weekday": now["weekday"],
-            "local_time": now["local_time"],
-            "timezone": now["timezone"],
-            "active_context": active_context["name"],
-        },
         "history_coverage": coverage,
         "projects": context["projects"],
         "commitments": context["commitments"],
@@ -125,7 +117,7 @@ def _candidate_evidence(candidate):
         "project_id": candidate["project_id"],
         "project_name": candidate["project_name"].strip(),
         "subprojects": [
-            {"id": sub["id"], "name": sub["name"].strip(), "description": ""}
+            {"id": sub["id"], "name": sub["name"].strip()}
             for sub in candidate["subprojects"]
         ],
         "context_reason": candidate["reason"],

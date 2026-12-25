@@ -9,10 +9,13 @@ from core.api_v2.serializers import (
     LunaRecommendationsSerializer,
     LunaRefreshRequestSerializer,
     LunaRefreshResponseSerializer,
+    RecommendationUsageQuerySerializer,
+    RecommendationUsageSerializer,
     TimerSuggestionGroupsSerializer,
 )
 from core.models import RecommendationCache
 from core.services import timer_suggestions
+from core.services.recommendation_usage import usage_summary
 
 from .base import CONTEXT_PARAMETER, _requested_context
 
@@ -124,3 +127,17 @@ class LunaRecommendationsRefreshView(V2APIView):
                 "luna_recommendation_effort": profile.luna_recommendation_effort,
             }
         )
+
+
+class RecommendationUsageView(V2APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        parameters=[RecommendationUsageQuerySerializer],
+        responses=RecommendationUsageSerializer,
+    )
+    def get(self, request):
+        query = RecommendationUsageQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        summary = usage_summary(request.user, query.validated_data["days"])
+        return Response(RecommendationUsageSerializer(summary).data)

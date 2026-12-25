@@ -373,7 +373,7 @@ def build_luna_suggestions(user, selected_context):
                 "title": "Start nothing for now",
                 "no_activity": True,
                 "recommendation_score": row["score"],
-                "detail": explanation,
+                "detail": explanation or "Leave this time open or continue what you're doing.",
             })
             continue
         project = Projects.objects.filter(
@@ -393,10 +393,10 @@ def build_luna_suggestions(user, selected_context):
             continue
         suggestion = _build_timer_suggestion(
             kind="luna", icon="fa-lightbulb", title=project.name,
-            detail=f"Context: {candidate['reason']}" if candidate["reason"] else "",
+            detail=explanation or candidate["reason"],
             project=project, subprojects=subprojects,
         )
-        suggestion.update(detail=explanation, recommendation_score=row["score"])
+        suggestion["recommendation_score"] = row["score"]
         suggestions.append(suggestion)
     if stale_since and not suggestions:
         return unavailable

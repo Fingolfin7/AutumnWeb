@@ -14,6 +14,7 @@ export const pages: PageEntry[] = [
   { path: "/", title: "Autumn", load: () => import("@/features/dashboard/HomePage") },
 
   { path: "/timers/", title: "Timers", load: () => import("@/features/timers/TimersPage") },
+  { path: "/timers/recommendation-usage/", title: "Recommendation usage", load: () => import("@/features/timers/RecommendationUsagePage") },
   { path: "/start_timer/", title: "Start a timer", load: () => import("@/features/timers/StartTimerPage") },
   { path: "/stop_timer/:sessionId/", title: "Stop timer", load: () => import("@/features/timers/StopTimerPage") },
   { path: "/remove_timer/:sessionId/", title: "Remove timer", load: () => import("@/features/timers/RemoveTimerPage") },

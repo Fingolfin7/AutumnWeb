@@ -36,6 +36,7 @@
 }
 
 .mcp-head { margin-bottom: var(--s5); }
+@media (min-width: 900px) { .mcp-head { padding-top: var(--s5); } }
 /* The heading sits on the backdrop like every other page title; a soft
    shadow keeps it legible over a bright photo without adding a box. */
 .mcp-head > * { text-shadow: 0 1px 14px rgba(0, 0, 0, .55); }

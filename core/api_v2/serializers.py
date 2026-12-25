@@ -1391,6 +1391,40 @@ class LunaRefreshRequestSerializer(serializers.Serializer):
     )
 
 
+class RecommendationUsageQuerySerializer(serializers.Serializer):
+    days = serializers.IntegerField(required=False, default=7, min_value=1, max_value=90)
+
+
+class RecommendationUsageAttemptsSerializer(serializers.Serializer):
+    """Totals are null when no attempt reported them, which isn't zero."""
+
+    provider = serializers.CharField()
+    model = serializers.CharField()
+    effort = serializers.CharField()
+    auth_route = serializers.CharField()
+    calls = serializers.IntegerField()
+    failures = serializers.IntegerField()
+    known_usage = serializers.IntegerField()
+    known_cost = serializers.IntegerField()
+    input_tokens_total = serializers.IntegerField(allow_null=True)
+    cached_tokens_total = serializers.IntegerField(allow_null=True)
+    output_tokens_total = serializers.IntegerField(allow_null=True)
+    reasoning_tokens_total = serializers.IntegerField(allow_null=True)
+    cost_usd = serializers.FloatField(allow_null=True)
+    average_ms = serializers.FloatField()
+
+
+class RecommendationUsageCacheHitsSerializer(serializers.Serializer):
+    provider = serializers.CharField()
+    count = serializers.IntegerField()
+
+
+class RecommendationUsageSerializer(serializers.Serializer):
+    days = serializers.IntegerField()
+    attempts = RecommendationUsageAttemptsSerializer(many=True)
+    cache_hits = RecommendationUsageCacheHitsSerializer(many=True)
+
+
 class LunaRefreshResponseSerializer(serializers.Serializer):
     refreshed = serializers.BooleanField()
     luna_recommendation_effort = serializers.CharField()

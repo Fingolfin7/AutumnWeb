@@ -2348,6 +2348,31 @@ paths:
                 $ref: '#/components/schemas/TimerSuggestionGroups'
           description: ''
       x-autumn-mcp: include
+  /api/v2/recommendations/usage/:
+    get:
+      operationId: recommendations_usage_retrieve
+      parameters:
+      - in: query
+        name: days
+        schema:
+          type: integer
+          maximum: 90
+          minimum: 1
+          default: 7
+      tags:
+      - recommendations
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendationUsage'
+          description: ''
+      x-autumn-mcp: exclude
   /api/v2/reports/charts/:
     get:
       operationId: reports_charts_list
@@ -7049,9 +7074,6 @@ components:
           type: string
           format: uri
           maxLength: 2048
-        expirationTime:
-          type: integer
-          nullable: true
         keys:
           $ref: '#/components/schemas/PushKeys'
       required:
@@ -7086,6 +7108,87 @@ components:
           maxLength: 2048
       required:
       - endpoint
+    RecommendationUsage:
+      type: object
+      properties:
+        days:
+          type: integer
+        attempts:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecommendationUsageAttempts'
+        cache_hits:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecommendationUsageCacheHits'
+      required:
+      - attempts
+      - cache_hits
+      - days
+    RecommendationUsageAttempts:
+      type: object
+      description: Totals are null when no attempt reported them, which isn't zero.
+      properties:
+        provider:
+          type: string
+        model:
+          type: string
+        effort:
+          type: string
+        auth_route:
+          type: string
+        calls:
+          type: integer
+        failures:
+          type: integer
+        known_usage:
+          type: integer
+        known_cost:
+          type: integer
+        input_tokens_total:
+          type: integer
+          nullable: true
+        cached_tokens_total:
+          type: integer
+          nullable: true
+        output_tokens_total:
+          type: integer
+          nullable: true
+        reasoning_tokens_total:
+          type: integer
+          nullable: true
+        cost_usd:
+          type: number
+          format: double
+          nullable: true
+        average_ms:
+          type: number
+          format: double
+      required:
+      - auth_route
+      - average_ms
+      - cached_tokens_total
+      - calls
+      - cost_usd
+      - effort
+      - failures
+      - input_tokens_total
+      - known_cost
+      - known_usage
+      - model
+      - output_tokens_total
+      - provider
+      - reasoning_tokens_total
+    RecommendationUsageCacheHits:
+      type: object
+      properties:
+        provider:
+          type: string
+        count:
+          type: integer
+      required:
+      - count
+      - provider
     RelatedEnum:
       enum:
       - included

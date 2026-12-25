@@ -74,7 +74,6 @@ class Profile(models.Model):
     openai_chatgpt_token_enc = models.BinaryField(null=True, blank=True, editable=False)
     claude_api_key_enc = models.BinaryField(null=True, blank=True, editable=False)
     # Retired TypeSafe storage is retained for non-destructive compatibility.
-    typesafe_api_key_enc = models.BinaryField(null=True, blank=True, editable=False)
     luna_recommendation_effort = models.CharField(
         max_length=6, default="xhigh", db_default="xhigh",
         choices=(("low", "Low"), ("medium", "Medium"), ("high", "High"),

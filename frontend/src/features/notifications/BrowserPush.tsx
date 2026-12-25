@@ -16,7 +16,7 @@ export function useBrowserPushState() {
   return useQuery({ queryKey: PUSH_KEY, queryFn: permissionState, retry: false, refetchOnWindowFocus: true });
 }
 
-/* "This browser": enable, test and turn off Web Push here. */
+/* Enable, test and turn off Web Push in this browser. */
 export function BrowserPush() {
   const client = useQueryClient();
   const [status, setStatus] = useState("");

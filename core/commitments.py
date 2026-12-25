@@ -733,16 +733,18 @@ def calculate_commitment_streak(commitment) -> dict:
         .values_list("pk", "start_time", "end_time")
     )
     session_index = 0
-    # Closed rows are authoritative where present. Periods from before the
-    # ledger existed have none and are counted from the sessions.
-    replay_rows = {
+    # Closed rows are authoritative where present, judged by the terms they
+    # closed under. Periods from before the ledger existed have none and are
+    # counted from the sessions against today's terms.
+    rows = {
         row.period_start: row
         for row in commitment.period_rows.filter(
             generation=commitment.generation
-        )
+        ).select_related("revision")
     }
 
     all_periods = []
+    balance = 0
     check_date = start_dt
 
     while True:
@@ -757,30 +759,41 @@ def calculate_commitment_streak(commitment) -> dict:
             bucket.append(session_rows[session_index])
             session_index += 1
 
-        if commitment.commitment_type == "time":
-            actual = sum(
-                (end_time - start_time).total_seconds() / 60
-                for _, start_time, end_time in bucket
-            )
+        row = rows.get(period_start.astimezone(dt_timezone.utc))
+        if row is not None:
+            closed = _period_row_is_met(row)
+            result = {key: closed[key] for key in ("actual", "target", "met", "saved_by_bank")}
+            balance = row.balance_out
         else:
-            actual = len(bucket)
-
-        replay_row = replay_rows.get(period_start.astimezone(dt_timezone.utc))
-        if replay_row is not None:
-            actual = (
-                replay_row.accrued_numerator / 10000
-                if commitment.commitment_type == "time"
-                else replay_row.session_count
-            )
+            if commitment.commitment_type == "time":
+                actual = sum(
+                    (end_time - start_time).total_seconds() / 60
+                    for _, start_time, end_time in bucket
+                )
+            else:
+                actual = len(bucket)
+            surplus = actual - commitment.target
+            saved_by_bank = False
+            if commitment.banking_enabled and not is_current:
+                saved_by_bank = surplus < 0 <= balance + surplus
+                balance = max(
+                    commitment.min_balance,
+                    min(commitment.max_balance, balance + surplus),
+                )
+            result = {
+                "actual": actual,
+                "target": commitment.target,
+                "met": surplus >= 0 or saved_by_bank,
+                "saved_by_bank": saved_by_bank,
+            }
 
         all_periods.append(
             {
                 "period_start": period_start,
                 "effective_period_start": max(period_start, start_dt),
                 "period_end": period_end,
-                "actual": actual,
-                "target": commitment.target,
                 "is_current": is_current,
+                **result,
             }
         )
 
@@ -788,32 +801,6 @@ def calculate_commitment_streak(commitment) -> dict:
             break
 
         check_date = period_end + timedelta(seconds=1)
-
-    simulated_balance = 0
-    for period in all_periods:
-        surplus = period["actual"] - period["target"]
-
-        if period["is_current"]:
-            period["met"] = period["actual"] >= period["target"]
-            period["saved_by_bank"] = False
-        elif surplus >= 0:
-            period["met"] = True
-            period["saved_by_bank"] = False
-            if commitment.banking_enabled:
-                simulated_balance = min(
-                    commitment.max_balance, simulated_balance + surplus
-                )
-        elif commitment.banking_enabled and simulated_balance + surplus >= 0:
-            period["met"] = True
-            period["saved_by_bank"] = True
-            simulated_balance += surplus
-        else:
-            period["met"] = False
-            period["saved_by_bank"] = False
-            if commitment.banking_enabled:
-                simulated_balance = max(
-                    commitment.min_balance, simulated_balance + surplus
-                )
 
     current_streak = 0
     for period in reversed(all_periods):

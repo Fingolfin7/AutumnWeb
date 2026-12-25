@@ -375,13 +375,11 @@ def snooze_scheduled_reminder(*, user, reminder_id, version, choice, now=None):
         target = _local_instant(tomorrow, reminder.anchor_time, zone)
     reminder.next_fire_at = target
     reminder.snoozed_until = target
-    reminder.last_snoozed_at = now
     reminder.version += 1
     reminder.save(
         update_fields=[
             "next_fire_at",
             "snoozed_until",
-            "last_snoozed_at",
             "version",
             "updated_at",
         ]

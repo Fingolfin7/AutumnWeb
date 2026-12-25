@@ -1,9 +1,8 @@
 from django.urls import path, re_path
 from django.http import JsonResponse
 from core.settings_pages import settings_redirect
-from core.spa import reminder_action, spa
-from core.views.contexts_tags import switch_context
-from core.views.recommendation_usage import recommendation_usage
+from core.spa import snooze_reminder, spa
+from core.views.recommendation_usage import recommendation_usage_csv
 
 
 def healthz(request):
@@ -29,28 +28,16 @@ urlpatterns = [
     path("projects/", spa, name="projects"),
     path("timers/", spa, name="timers"),
     path("start_timer/", spa, name="start_timer"),
-    path("timers/recommendation-usage/", recommendation_usage, name="recommendation_usage"),
+    path("timers/recommendation-usage/", spa, name="recommendation_usage"),
+    path("timers/recommendation-usage/<int:days>.csv", recommendation_usage_csv, name="recommendation_usage_csv"),
     path("stop_timer/<int:session_id>/", spa, name="stop_timer"),
     path("remove_timer/<int:session_id>/", spa, name="remove_timer"),
     path("notifications/", settings_redirect, {"section": "notifications"}, name="notifications"),
     path("review/weekly/", spa, name="weekly_review"),
     path(
-        "notifications/schedules/<int:reminder_id>/edit/",
-        reminder_action,
-        {"action": "edit"},
-        name="edit_scheduled_reminder",
-    ),
-    path(
         "notifications/schedules/<int:reminder_id>/snooze/",
-        reminder_action,
-        {"action": "snooze"},
+        snooze_reminder,
         name="snooze_scheduled_reminder",
-    ),
-    path(
-        "notifications/schedules/<int:reminder_id>/cancel/",
-        reminder_action,
-        {"action": "cancel"},
-        name="cancel_scheduled_reminder",
     ),
     path("create_project/", spa, name="create_project"),
     # A project created offline has a negative id until it syncs.
@@ -70,7 +57,6 @@ urlpatterns = [
     path("merge_subprojects/<int:project_id>/", spa, name="merge_subprojects"),
     path("contexts/", settings_redirect, {"section": "contexts"}, name="contexts"),
     path("tags/", settings_redirect, {"section": "tags"}, name="tags"),
-    path("set-context/", switch_context, name="set_active_context"),
     # context/tag update/delete
     path("update_context/<int:pk>/", spa, name="update_context"),
     path("delete_context/<int:pk>/", spa, name="delete_context"),

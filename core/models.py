@@ -20,7 +20,6 @@ class MCPGrant(models.Model):
     """Accounts and permissions consented to by one user for one OAuth client."""
     owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name="mcp_grants")
     name = models.CharField(max_length=100)
-    token_digest = models.CharField(max_length=64, unique=True, null=True, blank=True)
     oauth_application = models.ForeignKey("oauth2_provider.Application", null=True, blank=True,
                                           on_delete=models.CASCADE, related_name="autumn_grants")
     default_account = models.CharField(max_length=128)
@@ -399,12 +398,9 @@ class PushSubscription(models.Model):
     endpoint = models.URLField(max_length=2048, unique=True)
     p256dh = models.CharField(max_length=255)
     auth = models.CharField(max_length=255)
-    expiration_time = models.DateTimeField(null=True, blank=True)
     active = models.BooleanField(default=True, db_default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-    disabled_at = models.DateTimeField(null=True, blank=True)
-    last_error = models.TextField(blank=True, default="", db_default="")
 
     class Meta:
         ordering = ["-updated_at", "-id"]
@@ -661,7 +657,6 @@ class ScheduledReminder(models.Model):
     cancelled_at = models.DateTimeField(null=True, blank=True)
     last_fired_at = models.DateTimeField(null=True, blank=True)
     snoozed_until = models.DateTimeField(null=True, blank=True)
-    last_snoozed_at = models.DateTimeField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1, db_default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -765,7 +760,7 @@ class ScheduledReminder(models.Model):
             if self.cancelled_at is not None:
                 errors["cancelled_at"] = "An active reminder cannot be cancelled."
 
-        for field_name in ("cancelled_at", "last_fired_at", "snoozed_until", "last_snoozed_at"):
+        for field_name in ("cancelled_at", "last_fired_at", "snoozed_until"):
             instant = getattr(self, field_name)
             if instant is not None and timezone.is_naive(instant):
                 errors[field_name] = "Reminder instants must be timezone-aware."
@@ -831,9 +826,6 @@ class NotificationEvent(models.Model):
     payload = models.JSONField(default=dict)
     scheduled_at = models.DateTimeField()
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="pending")
-    attempts = models.PositiveIntegerField(default=0, db_default=0)
-    next_attempt_at = models.DateTimeField(null=True, blank=True)
-    lease_until = models.DateTimeField(null=True, blank=True)
     last_error = models.TextField(blank=True, default="", db_default="")
     last_error_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -847,7 +839,6 @@ class NotificationEvent(models.Model):
     class Meta:
         ordering = ["scheduled_at", "id"]
         indexes = [
-            models.Index(fields=["status", "next_attempt_at", "id"], name="notifyevent_due_idx"),
             models.Index(fields=["user", "scheduled_at", "id"], name="notifyevent_user_idx"),
         ]
         constraints = [

@@ -199,7 +199,7 @@ class MCPAuthorizationView(AuthorizationView):
             User.objects.select_for_update().get(pk=self.request.user.pk)
             revoke_tokens(self.request.user, application)
             grant, _ = MCPGrant.objects.update_or_create(owner=self.request.user, oauth_application=application, defaults={
-                "name": (application.name or "MCP client")[:100], "token_digest": None,
+                "name": (application.name or "MCP client")[:100],
                 "default_account": names[form.cleaned_data["default_account"].pk],
                 "allow_writes": "autumn:write" in form.cleaned_data["scope"].split(),
                 "expires_at": timezone.now() + timedelta(days=90), "revoked_at": None,
