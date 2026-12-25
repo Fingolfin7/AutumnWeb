@@ -4,7 +4,7 @@ import json
 from datetime import timedelta
 
 from django.contrib.auth.models import User
-from django.test import RequestFactory, TestCase
+from django.test import TestCase
 from django.utils import timezone
 from freezegun import freeze_time
 
@@ -18,13 +18,10 @@ class RecommendationContextContractTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("luna-contract", email="contract@example.com")
         self.project = Projects.objects.create(user=self.user, name="Own project")
-        self.request = RequestFactory().get("/timers/luna-recommendations/")
-        self.request.user = self.user
-        self.request.session = {}
 
     def payload(self):
-        candidates = build_recommendation_candidates(self.user, self.request)
-        context = build_recommendation_context(self.user, self.request, candidates)
+        candidates = build_recommendation_candidates(self.user, None)
+        context = build_recommendation_context(self.user, None, candidates)
         return build_recommendation_state(candidates, context)
 
 

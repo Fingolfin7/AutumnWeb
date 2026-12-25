@@ -11,7 +11,8 @@ lock key, so an external cron and the in-process thread do not overlap a pass
 when they share a cache backend.  The durable concurrency guarantees live in
 the database layer (conditional-update claiming), not in that lock.
 
-Keep this module import-light: it is imported from ``AppConfig.ready()``.
+Every process imports this module from ``AppConfig.ready()``, so the delivery
+services are only imported where a pass needs them.
 """
 
 from __future__ import annotations
@@ -22,10 +23,25 @@ import threading
 import time
 from uuid import uuid4
 
+from django.apps import apps
+from django.conf import settings
+from django.core.cache import cache
+from django.db import close_old_connections, connections, transaction
+from django.db.models import DateTimeField, Exists, Min, OuterRef, Q, Value
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+
+from core.models import (
+    NotificationDelivery,
+    NotificationEvent,
+    NotificationPreference,
+    ScheduledReminder,
+    Sessions,
+    TimerReminder,
+)
+
 logger = logging.getLogger(__name__)
 
-# Reuse the management command's lock key so cron and the in-process thread
-# serialise against each other on a shared cache backend.
 LOCK_KEY = "autumn:dispatch_timer_reminders:lock"
 
 _thread = None
@@ -39,7 +55,6 @@ _last_history_cleanup_monotonic = None
 # dispatcher immediately; this is only the durable fallback for writes which
 # bypass this process's signals.
 MIN_SAFETY_RESCAN_SECONDS = 300.0
-DEFAULT_SAFETY_RESCAN_SECONDS = 900.0
 LOCK_RETRY_SECONDS = 5.0
 
 
@@ -49,8 +64,6 @@ def run_dispatch_pass(*, limit=100, now=None):
     Returns ``(stopped_count, claimed_events, flushed_count)``. Timer and
     proactive claims share the pass limit and the same scheduling instant.
     """
-    from django.utils import timezone
-
     from core.services.proactive_notifications import claim_due_proactive_notifications
     from core.services.push import flush_outbox
     from core.services.reminders import claim_due_reminders
@@ -60,8 +73,8 @@ def run_dispatch_pass(*, limit=100, now=None):
     now = now or timezone.now()
     stopped = stop_expired_timers(now=now)
     claimed = claim_due_reminders(now=now, limit=limit)
-    remaining = max(0, int(limit) - len(claimed))
-    if remaining:
+    remaining = limit - len(claimed)
+    if remaining > 0:
         claimed.extend(claim_due_proactive_notifications(now=now, limit=remaining))
     flushed = flush_outbox(limit=limit, now=now)
     send_due_weekly_emails(now=now)
@@ -76,56 +89,30 @@ def run_dispatch_pass(*, limit=100, now=None):
     return len(stopped), claimed, flushed
 
 
-
-def should_start_dispatcher(argv, environ, *, enabled):
+def should_start_dispatcher(argv, environ):
     """Decide whether this process should own the dispatcher thread.
 
-    Pure function: no imports of Django state, no side effects.  Only a web
-    server process should run it -- never ``test``, ``migrate``, ``check``, or
-    the dispatch command itself.
+    Only a web server process should run it -- never ``test``, ``migrate``,
+    ``check``, or the dispatch command itself.
     """
-    if not enabled:
-        return False
-
-    argv = list(argv or [])
-    if not argv:
-        return False
-
-    program = os.path.basename(str(argv[0])).lower()
-    command = str(argv[1]) if len(argv) > 1 else ""
+    program = os.path.basename(argv[0]).lower()
 
     if program.startswith("manage.py") or program == "django-admin":
-        if command != "runserver":
-            # Any other management command (test, migrate, check, the cron
-            # dispatcher itself) must stay single-purpose.
+        if argv[1:2] != ["runserver"]:
             return False
-        if "--noreload" in argv:
-            # Autoreload is off, so this process is the only one.
-            return True
         # Under autoreload only the child process (RUN_MAIN=true) should run it.
-        return (environ or {}).get("RUN_MAIN") == "true"
+        return "--noreload" in argv or environ.get("RUN_MAIN") == "true"
 
-    if "gunicorn" in program:
-        # Gunicorn may import Django in its master process. Starting a thread
-        # there leaves workers with a copied, dead Thread object after fork.
-        # gunicorn.conf.py starts it from post_worker_init instead.
-        return False
-
-    if any(server in program for server in ("uvicorn", "daphne")):
-        return True
-
-    return False
+    # Not gunicorn: it may import Django in its master process, and a thread
+    # started there leaves workers with a copied, dead Thread object after
+    # fork. gunicorn.conf.py starts it from post_worker_init instead.
+    return any(server in program for server in ("uvicorn", "daphne"))
 
 
 def _dispatch_once():
     """One locked pass. Returns True when the pass actually ran."""
-    from django.conf import settings
-    from django.core.cache import cache
-    from django.db import close_old_connections
-
     close_old_connections()
 
-    limit = int(getattr(settings, "PUSH_DISPATCH_LIMIT", 100))
     lock_token = uuid4().hex
     try:
         acquired = cache.add(LOCK_KEY, lock_token, timeout=300)
@@ -137,7 +124,7 @@ def _dispatch_once():
         return False
 
     try:
-        run_dispatch_pass(limit=limit)
+        run_dispatch_pass()
     finally:
         # Never delete a lock that expired and was re-acquired elsewhere; the
         # TTL is the hard safety boundary.
@@ -169,34 +156,10 @@ def _maybe_cleanup_notification_history():
         _last_history_cleanup_monotonic = now
 
 
-def _safety_rescan_seconds():
-    from django.conf import settings
-
-    try:
-        configured = float(
-            getattr(
-                settings,
-                "PUSH_DISPATCH_SAFETY_RESCAN_SECONDS",
-                DEFAULT_SAFETY_RESCAN_SECONDS,
-            )
-        )
-    except (TypeError, ValueError):
-        configured = DEFAULT_SAFETY_RESCAN_SECONDS
-    return max(MIN_SAFETY_RESCAN_SECONDS, configured)
-
-
-def wake_dispatcher():
-    """Wake this process's dispatcher after relevant state commits."""
-
-    _wake_event.set()
-
-
 def wake_dispatcher_on_commit():
     """Schedule a wake without letting the thread observe uncommitted state."""
 
-    from django.db import transaction
-
-    transaction.on_commit(wake_dispatcher)
+    transaction.on_commit(_wake_event.set)
 
 
 def next_dispatch_at(*, now=None):
@@ -208,27 +171,6 @@ def next_dispatch_at(*, now=None):
     ``lease_until``.  This mirrors ``flush_outbox`` without changing its
     claiming, retry, or terminal-state behavior.
     """
-
-    from django.db.models import (
-        DateTimeField,
-        Exists,
-        F,
-        Min,
-        OuterRef,
-        Q,
-        Value,
-    )
-    from django.db.models.functions import Coalesce
-    from django.utils import timezone
-
-    from core.models import (
-        NotificationDelivery,
-        NotificationEvent,
-        NotificationPreference,
-        ScheduledReminder,
-        Sessions,
-        TimerReminder,
-    )
 
     now = now or timezone.now()
     instant = Value(now, output_field=DateTimeField())
@@ -250,7 +192,7 @@ def next_dispatch_at(*, now=None):
             Sessions.objects.filter(
                 end_time__isnull=True, auto_stop_at__isnull=False
             ),
-            F("auto_stop_at"),
+            "auto_stop_at",
         ),
         minimum(
             TimerReminder.objects.filter(
@@ -258,7 +200,7 @@ def next_dispatch_at(*, now=None):
                 next_fire_at__isnull=False,
                 session__end_time__isnull=True,
             ),
-            F("next_fire_at"),
+            "next_fire_at",
         ),
         minimum(
             ScheduledReminder.objects.filter(
@@ -269,21 +211,21 @@ def next_dispatch_at(*, now=None):
                 active=True,
                 next_fire_at__isnull=False,
             ),
-            F("next_fire_at"),
+            "next_fire_at",
         ),
         minimum(
             NotificationPreference.objects.filter(
                 commitment_checks_enabled=True,
                 next_commitment_check_at__isnull=False,
             ),
-            F("next_commitment_check_at"),
+            "next_commitment_check_at",
         ),
         minimum(
             NotificationPreference.objects.filter(
                 weekly_review_enabled=True,
                 next_weekly_review_at__isnull=False,
             ),
-            F("next_weekly_review_at"),
+            "next_weekly_review_at",
         ),
     ]
 
@@ -309,7 +251,7 @@ def next_dispatch_at(*, now=None):
         Coalesce("lease_until", instant),
     )
     weekly_emails = minimum(
-        NotificationEvent.objects.filter(email_due_at__isnull=False), F("email_due_at")
+        NotificationEvent.objects.filter(email_due_at__isnull=False), "email_due_at"
     )
     deadlines.extend((immediate_events, pending_deliveries, processing_deliveries, weekly_emails))
 
@@ -324,8 +266,6 @@ def _dispatch_step(*, now=None):
     Returns the number of seconds to wait.  ``None`` means a pass ran and the
     caller should immediately rescan, which also drains bounded backlogs.
     """
-
-    from django.utils import timezone
 
     now = now or timezone.now()
     deadline = next_dispatch_at(now=now)
@@ -342,7 +282,7 @@ def _dispatch_step(*, now=None):
     else:
         cleanup_elapsed = 0.0
     return min(
-        _safety_rescan_seconds(),
+        max(MIN_SAFETY_RESCAN_SECONDS, settings.PUSH_DISPATCH_SAFETY_RESCAN_SECONDS),
         max(0.0, until_deadline - cleanup_elapsed),
     )
 
@@ -358,8 +298,6 @@ def _dispatch_loop():
     # the app registry.  Wait for the registry's completion event rather than
     # guessing at a delay, so the initial durable scan never triggers Django's
     # database-during-app-initialization warning.
-    from django.apps import apps
-
     apps.ready_event.wait()
     last_error = None
     consecutive_errors = 0
@@ -389,8 +327,6 @@ def _dispatch_loop():
             # before a potentially long wait avoids holding Neon open and also
             # makes a resumed compute reconnect cleanly.
             try:
-                from django.db import connections
-
                 connections.close_all()
             except Exception:
                 logger.debug(
@@ -404,7 +340,7 @@ def _dispatch_loop():
 def start_dispatcher_thread():
     """Start one dispatcher thread in the current process.
 
-    The PID check is load-bearing for prefork servers: a worker can inherit a
+    The PID check is for prefork servers: a worker can inherit a
     Thread object from its master, but the actual thread does not survive the
     fork and must be replaced in the child.
     """

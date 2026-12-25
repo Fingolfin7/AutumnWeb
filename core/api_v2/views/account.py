@@ -94,13 +94,6 @@ class SocialAccountsSerializer(serializers.Serializer):
     has_usable_password = serializers.BooleanField()
 
 
-def _form_errors(form):
-    return {
-        field: [str(message) for message in messages]
-        for field, messages in form.errors.items()
-    }
-
-
 def _pending_login_payload(device_code):
     """Return only browser-useful device data; keep the poll credential in session."""
     return {
@@ -134,7 +127,7 @@ class AccountView(V2APIView):
         old_email = request.user.email
         form = AccountUpdateForm(merged, instance=request.user)
         if not form.is_valid():
-            raise ValidationError(_form_errors(form))
+            raise ValidationError(form.errors)
         user = form.save()
         if old_email and user.email.lower() != old_email.lower():
             notify_security(request, user, "Your account email was changed",
@@ -261,10 +254,11 @@ class ApiKeyView(V2APIView):
     permission_classes = [IsAuthenticated]
     PROVIDERS = {"gemini", "openai", "claude"}
 
-    def _provider(self, provider):
+    def _check_allowed(self, request, provider):
         if provider not in self.PROVIDERS:
             raise NotFound("Unknown API key provider.")
-        return provider
+        if not request.user.profile.ai_features_enabled:
+            raise PermissionDenied("AI features are disabled for this account.")
 
     @extend_schema(
         operation_id="me_api_keys_update",
@@ -272,9 +266,7 @@ class ApiKeyView(V2APIView):
         responses=ConfiguredSerializer,
     )
     def put(self, request, provider):
-        provider = self._provider(provider)
-        if not request.user.profile.ai_features_enabled:
-            raise PermissionDenied("AI features are disabled for this account.")
+        self._check_allowed(request, provider)
         serializer = ApiKeyRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         profile = request.user.profile
@@ -288,9 +280,7 @@ class ApiKeyView(V2APIView):
         responses={200: ConfiguredSerializer},
     )
     def delete(self, request, provider):
-        provider = self._provider(provider)
-        if not request.user.profile.ai_features_enabled:
-            raise PermissionDenied("AI features are disabled for this account.")
+        self._check_allowed(request, provider)
         profile = request.user.profile
         profile.set_api_key(provider, None)
         profile.save()
@@ -428,7 +418,7 @@ class SocialAccountDetailView(V2APIView):
             raise NotFound("Social account not found.")
         form = DisconnectForm(data={"account": account.pk}, request=request._request)
         if not form.is_valid():
-            raise ValidationError(_form_errors(form))
+            raise ValidationError(form.errors)
         try:
             form.save()
         except SocialApp.DoesNotExist:

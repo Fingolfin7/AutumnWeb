@@ -9,7 +9,6 @@ database transaction.
 from __future__ import annotations
 
 import base64
-import binascii
 import hashlib
 import ipaddress
 import json
@@ -22,28 +21,18 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from django.conf import settings
-from django.db import IntegrityError, OperationalError, transaction
+from django.db import OperationalError, transaction
 from django.db.models import F, Q
 from django.utils import timezone
+from py_vapid import Vapid
+from pywebpush import webpush
 
 from core.models import NotificationDelivery, NotificationEvent, PushSubscription
-
-try:  # Keep imports useful for migrations and environments before install.
-    from pywebpush import webpush
-except ImportError:  # pragma: no cover - requirements install supplies this
-    webpush = None
-
-
-try:  # Same guard: the private key is only validated when py_vapid is present.
-    from py_vapid import Vapid
-except ImportError:  # pragma: no cover - requirements install supplies this
-    Vapid = None
 
 
 logger = logging.getLogger(__name__)
 
 MAX_ENDPOINT_LENGTH = 2048
-MAX_SUBSCRIPTION_BODY_BYTES = 32 * 1024
 MAX_PAYLOAD_BYTES = 4096
 MAX_DELIVERIES_PER_PASS = 100
 MAX_ERROR_LENGTH = 500
@@ -68,6 +57,15 @@ NOTIFICATION_ALLOWED_PATH_PREFIXES = (
 )
 VAPID_CLI_PREFIX = "Application Server Key ="
 
+# What tells two notifications apart, most specific first.
+_IDENTITY_KEYS = (
+    "identity",
+    "reminder_id",
+    "scheduled_reminder_id",
+    "commitment_id",
+    "session_id",
+    "week_start",
+)
 _NOTIFICATION_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:+-]*$")
 
 
@@ -75,11 +73,7 @@ class PushValidationError(ValueError):
     """Client supplied an invalid subscription payload."""
 
 
-class PushUnavailable(RuntimeError):
-    """The deployment cannot send push at this time."""
-
-
-def _normalise_vapid_public_key(value: object) -> str:
+def _normalise_vapid_public_key(value: str) -> str:
     """Return canonical unpadded base64url from the configured value.
 
     ``python -m py_vapid --applicationServerKey`` prints
@@ -90,8 +84,6 @@ def _normalise_vapid_public_key(value: object) -> str:
     base64url check, so the alphabet and padding are canonicalised here too.
     """
 
-    if not isinstance(value, str):
-        return ""
     lines = [line.strip() for line in value.splitlines() if line.strip()]
     if not lines:
         return ""
@@ -101,7 +93,7 @@ def _normalise_vapid_public_key(value: object) -> str:
     return candidate.replace("+", "-").replace("/", "_")
 
 
-def _private_key_loads(private_key: object) -> bool:
+def _private_key_loads(private_key: str) -> bool:
     """Load the private key the way ``pywebpush`` will at send time.
 
     ``pywebpush`` dispatches on ``os.path.isfile``, and ``Vapid.from_string``
@@ -109,8 +101,6 @@ def _private_key_loads(private_key: object) -> bool:
     into the environment variable only fail once a notification is being sent.
     """
 
-    if Vapid is None:  # pragma: no cover - requirements install supplies this
-        return True
     try:
         if os.path.isfile(private_key):
             Vapid.from_file(private_key)
@@ -148,11 +138,9 @@ def _valid_vapid_subject(subject: str) -> bool:
 def vapid_configuration() -> dict[str, object]:
     """Return validated, browser-safe VAPID configuration metadata."""
 
-    public_key = _normalise_vapid_public_key(
-        getattr(settings, "PUSH_VAPID_PUBLIC_KEY", "")
-    )
-    private_key = getattr(settings, "PUSH_VAPID_PRIVATE_KEY", "")
-    subject = getattr(settings, "PUSH_VAPID_SUBJECT", "")
+    public_key = _normalise_vapid_public_key(settings.PUSH_VAPID_PUBLIC_KEY)
+    private_key = settings.PUSH_VAPID_PRIVATE_KEY
+    subject = settings.PUSH_VAPID_SUBJECT
     if not public_key or not private_key or not subject:
         return {
             "configured": False,
@@ -165,7 +153,7 @@ def vapid_configuration() -> dict[str, object]:
             altchars=b"-_",
             validate=True,
         )
-    except (binascii.Error, ValueError, TypeError):
+    except ValueError:
         decoded = b""
     if len(decoded) != 65 or decoded[:1] != b"\x04":
         return {
@@ -185,7 +173,7 @@ def vapid_configuration() -> dict[str, object]:
                 "base64url DER key (not raw PEM contents)."
             ),
         }
-    if not _valid_vapid_subject(str(subject)):
+    if not _valid_vapid_subject(subject):
         return {
             "configured": False,
             "public_key": None,
@@ -197,13 +185,7 @@ def vapid_configuration() -> dict[str, object]:
     return {"configured": True, "public_key": public_key, "error": None}
 
 
-def push_configured() -> bool:
-    """Return whether all VAPID values needed by pywebpush are valid."""
-
-    return bool(vapid_configuration()["configured"])
-
-
-def _decode_key(value: object, *, name: str) -> bytes:
+def _validate_key(value: object, *, name: str) -> None:
     if not isinstance(value, str) or not value or len(value) > 256:
         raise PushValidationError(f"Subscription key {name} is invalid.")
     try:
@@ -212,13 +194,12 @@ def _decode_key(value: object, *, name: str) -> bytes:
         decoded = base64.b64decode(
             value + "=" * (-len(value) % 4), altchars=b"-_", validate=True
         )
-    except (binascii.Error, ValueError, TypeError):
+    except ValueError:
         raise PushValidationError(f"Subscription key {name} is invalid.") from None
     if name == "p256dh" and len(decoded) != 65:
         raise PushValidationError("Subscription p256dh key is invalid.")
     if name == "auth" and not 8 <= len(decoded) <= 64:
         raise PushValidationError("Subscription auth key is invalid.")
-    return decoded
 
 
 def validate_endpoint(endpoint: object) -> str:
@@ -263,40 +244,29 @@ def validate_endpoint(endpoint: object) -> str:
         or address.is_reserved
     ):
         raise PushValidationError("Subscription endpoint host is invalid.")
-    allowed_suffixes = getattr(settings, "PUSH_ALLOWED_ENDPOINT_SUFFIXES", ())
     if not any(
         hostname == suffix or hostname.endswith(f".{suffix}")
-        for suffix in allowed_suffixes
+        for suffix in settings.PUSH_ALLOWED_ENDPOINT_SUFFIXES
     ):
         raise PushValidationError("Subscription endpoint provider is not allowed.")
     return endpoint
 
 
-def _expiration_time(value: object):
-    if value in (None, ""):
+def _expiration_time(value: int | None):
+    if value is None:
         return None
-    if isinstance(value, bool):
-        raise PushValidationError("Subscription expiration time is invalid.")
     try:
         # The browser API exposes expirationTime as epoch milliseconds.
-        timestamp = float(value)
-        if timestamp > 10_000_000_000:
-            timestamp /= 1000
-        result = datetime.fromtimestamp(timestamp, tz=dt_timezone.utc)
-    except (TypeError, ValueError, OverflowError, OSError):
+        return datetime.fromtimestamp(value / 1000, tz=dt_timezone.utc)
+    except (ValueError, OverflowError, OSError):
         raise PushValidationError("Subscription expiration time is invalid.") from None
-    return result
 
 
-def validate_subscription(payload: object) -> dict[str, object]:
-    if not isinstance(payload, dict):
-        raise PushValidationError("Subscription must be a JSON object.")
-    endpoint = validate_endpoint(payload.get("endpoint"))
-    keys = payload.get("keys")
-    if not isinstance(keys, dict):
-        raise PushValidationError("Subscription keys are required.")
-    _decode_key(keys.get("p256dh"), name="p256dh")
-    _decode_key(keys.get("auth"), name="auth")
+def validate_subscription(payload: dict) -> dict[str, object]:
+    endpoint = validate_endpoint(payload["endpoint"])
+    keys = payload["keys"]
+    _validate_key(keys.get("p256dh"), name="p256dh")
+    _validate_key(keys.get("auth"), name="auth")
     return {
         "endpoint": endpoint,
         "p256dh": keys["p256dh"],
@@ -318,65 +288,40 @@ def _cancel_pending_deliveries(subscription, *, reason: str) -> None:
     )
 
 
-def save_subscription(*, user, payload: object):
+@transaction.atomic
+def save_subscription(*, user, payload: dict):
     """Create or transfer a globally unique endpoint to ``user``."""
 
     data = validate_subscription(payload)
-    # The nested savepoint makes a uniqueness race recoverable on both SQLite
-    # and PostgreSQL.  The endpoint is then locked before its owner changes.
-    for attempt in range(2):
-        try:
-            with transaction.atomic():
-                subscription = (
-                    PushSubscription.objects.select_for_update()
-                    .filter(endpoint=data["endpoint"])
-                    .first()
-                )
-                if subscription is None:
-                    try:
-                        with transaction.atomic():
-                            subscription = PushSubscription.objects.create(
-                                user=user,
-                                endpoint=data["endpoint"],
-                                p256dh=data["p256dh"],
-                                auth=data["auth"],
-                                expiration_time=data["expiration_time"],
-                                active=True,
-                            )
-                    except IntegrityError:
-                        subscription = PushSubscription.objects.select_for_update().get(
-                            endpoint=data["endpoint"]
-                        )
-
-                changed_owner = subscription.user_id != user.id
-                if changed_owner:
-                    _cancel_pending_deliveries(
-                        subscription, reason="Subscription endpoint ownership transferred"
-                    )
-                    subscription.user = user
-                subscription.p256dh = data["p256dh"]
-                subscription.auth = data["auth"]
-                subscription.expiration_time = data["expiration_time"]
-                subscription.active = True
-                subscription.disabled_at = None
-                subscription.last_error = ""
-                subscription.save(
-                    update_fields=[
-                        "user",
-                        "p256dh",
-                        "auth",
-                        "expiration_time",
-                        "active",
-                        "disabled_at",
-                        "last_error",
-                        "updated_at",
-                    ]
-                )
-                return subscription
-        except IntegrityError:
-            if attempt == 1:
-                raise
-    raise AssertionError("unreachable")
+    # get_or_create settles a race on the unique endpoint, and the row is
+    # locked before its owner changes.
+    subscription, _ = PushSubscription.objects.select_for_update().get_or_create(
+        endpoint=data["endpoint"], defaults={**data, "user": user}
+    )
+    if subscription.user_id != user.id:
+        _cancel_pending_deliveries(
+            subscription, reason="Subscription endpoint ownership transferred"
+        )
+        subscription.user = user
+    subscription.p256dh = data["p256dh"]
+    subscription.auth = data["auth"]
+    subscription.expiration_time = data["expiration_time"]
+    subscription.active = True
+    subscription.disabled_at = None
+    subscription.last_error = ""
+    subscription.save(
+        update_fields=[
+            "user",
+            "p256dh",
+            "auth",
+            "expiration_time",
+            "active",
+            "disabled_at",
+            "last_error",
+            "updated_at",
+        ]
+    )
+    return subscription
 
 
 @transaction.atomic
@@ -396,19 +341,6 @@ def disable_subscription(*, user, endpoint: str):
     return subscription
 
 
-def _response_status(exc: BaseException) -> int | None:
-    response = getattr(exc, "response", None)
-    status = getattr(response, "status_code", None)
-    if status is None:
-        status = getattr(response, "status", None)
-    if status is None:
-        status = getattr(exc, "status_code", None)
-    try:
-        return int(status) if status is not None else None
-    except (TypeError, ValueError):
-        return None
-
-
 def _safe_error(exc: BaseException) -> str:
     # Provider exceptions can contain an endpoint URL; retain only a bounded
     # diagnostic for operators and never put it in a browser response.
@@ -420,10 +352,7 @@ def _allowed_notification_path(path: str) -> bool:
     """Return whether *path* is an explicitly supported Autumn route."""
 
     # Do not let a browser URL parser turn a backslash or dot segment into a
-    # different path after validation.  Fragments and query strings are fine,
-    # including the timer hash used by the existing reminder events.
-    # Empty components are normal for a trailing slash, but dot segments and
-    # backslashes are rejected because browser URL parsers canonicalise them.
+    # different path after validation.
     if (
         "\\" in path
         or re.search(r"%(?:2e|2f|5c)", path, flags=re.IGNORECASE)
@@ -436,7 +365,7 @@ def _allowed_notification_path(path: str) -> bool:
     )
 
 
-def validate_notification_url(value: object, *, default: str = "/timers/") -> str:
+def validate_notification_url(value: object) -> str:
     """Validate a same-origin, relative notification destination.
 
     Notification destinations are data supplied by claimers and eventually
@@ -447,8 +376,8 @@ def validate_notification_url(value: object, *, default: str = "/timers/") -> st
     """
 
     if value in (None, ""):
-        value = default
-    if not isinstance(value, str) or not value or len(value) > MAX_NOTIFICATION_URL_LENGTH:
+        value = "/timers/"
+    if not isinstance(value, str) or len(value) > MAX_NOTIFICATION_URL_LENGTH:
         raise PushValidationError("Notification URL is invalid.")
     if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
         raise PushValidationError("Notification URL is invalid.")
@@ -482,29 +411,10 @@ def _bounded_text(
 def _stable_identity(payload: dict) -> str:
     """Choose a deterministic identity for browser deduplication."""
 
-    value = payload.get("identity")
-    if value in (None, ""):
-        for key in (
-            "reminder_id",
-            "scheduled_reminder_id",
-            "schedule_id",
-            "commitment_id",
-            "session_id",
-            "week_start",
-        ):
-            if payload.get(key) not in (None, ""):
-                value = payload[key]
-                break
-    if value in (None, ""):
-        value = "general"
-    if isinstance(value, (dict, list, tuple, set)):
-        try:
-            value = json.dumps(value, sort_keys=True, separators=(",", ":"))
-        except (TypeError, ValueError):
-            value = repr(value)
-    value = str(value).strip()
-    if not value:
-        value = "general"
+    value = next(
+        (payload[key] for key in _IDENTITY_KEYS if payload.get(key) not in (None, "")), ""
+    )
+    value = str(value).strip() or "general"
     # A long arbitrary identity should not consume the payload cap or make a
     # browser tag collide merely because it was truncated at the same prefix.
     if len(value) > MAX_NOTIFICATION_IDENTITY_LENGTH:
@@ -519,101 +429,79 @@ def _stable_tag(payload: dict, *, kind: str, identity: str) -> str:
     if not isinstance(value, str):
         raise PushValidationError("Notification tag is invalid.")
     value = value.strip()
-    if not value or len(value) > MAX_NOTIFICATION_TAG_LENGTH:
-        if value:
-            value = hashlib.sha256(value.encode("utf-8")).hexdigest()[:24]
-        else:
-            raise PushValidationError("Notification tag is invalid.")
+    if len(value) > MAX_NOTIFICATION_TAG_LENGTH:
+        value = hashlib.sha256(value.encode("utf-8")).hexdigest()[:24]
     if not _NOTIFICATION_TOKEN_RE.fullmatch(value):
         raise PushValidationError("Notification tag is invalid.")
     return value
 
 
-def _normalise_action(action: object, index: int) -> dict[str, str]:
+def _normalise_action(action: object) -> dict[str, str]:
     if not isinstance(action, dict):
         raise PushValidationError("Notification actions must be objects.")
-    if "url" not in action or not action.get("url"):
+    if not action.get("url"):
         raise PushValidationError("Notification action URL is required.")
-    label_key = "title" if "title" in action else "label"
-    label = _bounded_text(
-        action.get(label_key), name="action label", length=MAX_NOTIFICATION_ACTION_LABEL_LENGTH
+    title = _bounded_text(
+        action.get("title"), name="action label", length=MAX_NOTIFICATION_ACTION_LABEL_LENGTH
     )
-    url = validate_notification_url(action.get("url"))
-    identifier = action.get("action", f"action-{index + 1}")
+    url = validate_notification_url(action["url"])
     identifier = _bounded_text(
-        identifier, name="action identifier", length=MAX_NOTIFICATION_ACTION_ID_LENGTH
+        action.get("action"), name="action identifier", length=MAX_NOTIFICATION_ACTION_ID_LENGTH
     )
     if not _NOTIFICATION_TOKEN_RE.fullmatch(identifier):
         raise PushValidationError("Notification action identifier is invalid.")
-    # Keep the input's label spelling for forward compatibility while always
-    # emitting the standard Notification API title field for the service
-    # worker.  Unknown action fields are intentionally not forwarded.
-    result = {"action": identifier, "title": label, "url": url}
-    if label_key == "label":
-        result["label"] = label
-    return result
+    return {"action": identifier, "title": title, "url": url}
 
 
 def validate_notification_payload(payload: object) -> dict:
     """Validate and bound the browser-facing notification payload.
 
-    This is intentionally usable by future claim services at event creation
-    time.  :func:`_serialize_payload` calls it again immediately before
-    provider I/O, covering events created by older code or a management job.
+    The proactive claimers call this at event creation.
+    :func:`_serialize_payload` calls it again immediately before provider I/O,
+    which also covers timer events and rows created by older code.
     """
 
     if not isinstance(payload, dict):
         raise PushValidationError("Notification payload must be a JSON object.")
-    value = dict(payload)
-    kind = value.get("kind", value.get("event_type", "timer"))
-    if not isinstance(kind, str) or not kind.strip():
-        raise PushValidationError("Notification kind is invalid.")
-    kind = kind.strip()[:MAX_NOTIFICATION_ACTION_ID_LENGTH]
+    kind = _bounded_text(
+        payload.get("kind", "timer"), name="kind", length=MAX_NOTIFICATION_ACTION_ID_LENGTH
+    )
     if not _NOTIFICATION_TOKEN_RE.fullmatch(kind):
         raise PushValidationError("Notification kind is invalid.")
-    identity = _stable_identity(value)
-    tag = _stable_tag(value, kind=kind, identity=identity)
+    identity = _stable_identity(payload)
+    tag = _stable_tag(payload, kind=kind, identity=identity)
 
     output = {}
     for key, length in (
         ("title", MAX_NOTIFICATION_TITLE_LENGTH),
         ("body", MAX_NOTIFICATION_BODY_LENGTH),
     ):
-        if key in value:
+        if key in payload:
             output[key] = _bounded_text(
-                value[key], name=key, length=length, allow_empty=key == "body"
+                payload[key], name=key, length=length, allow_empty=key == "body"
             )
-    output["url"] = validate_notification_url(value.get("url"))
+    output["url"] = validate_notification_url(payload.get("url"))
     output["kind"] = kind
     output["identity"] = identity
     output["tag"] = tag
-    if "event_type" in value:
-        event_type = value["event_type"]
-        if not isinstance(event_type, str):
-            raise PushValidationError("Notification event type is invalid.")
-        output["event_type"] = event_type.strip()[:MAX_NOTIFICATION_ACTION_ID_LENGTH]
-
     for key in (
         "session_id",
         "session_uuid",
         "reminder_id",
         "scheduled_reminder_id",
-        "schedule_id",
         "commitment_id",
         "week_start",
         "scheduled_at",
     ):
-        if key in value:
-            output[key] = value[key]
-    if "actions" in value:
-        actions = value["actions"]
+        if key in payload:
+            output[key] = payload[key]
+    if "actions" in payload:
+        actions = payload["actions"]
         if not isinstance(actions, list) or len(actions) > MAX_NOTIFICATION_ACTIONS:
             raise PushValidationError(
                 f"Notification actions must contain at most {MAX_NOTIFICATION_ACTIONS} items."
             )
-        normalised_actions = [
-            _normalise_action(action, index) for index, action in enumerate(actions)
-        ]
+        normalised_actions = [_normalise_action(action) for action in actions]
         if len({action["action"] for action in normalised_actions}) != len(
             normalised_actions
         ):
@@ -622,18 +510,15 @@ def validate_notification_payload(payload: object) -> dict:
     return output
 
 
-def _event_terminal_status(event, status: str, *, error: str | None = None):
+def _event_terminal_status(event, status: str, *, error: str | None):
     now = timezone.now()
-    fields = {
-        "status": status,
-        "delivered_at": now if status == "delivered" else None,
-        "completed_at": now,
-    }
-    if error is not None:
-        fields.update(last_error=error[:MAX_ERROR_LENGTH], last_error_at=now)
-    else:
-        fields.update(last_error="", last_error_at=None)
-    NotificationEvent.objects.filter(pk=event.pk, status="pending").update(**fields)
+    NotificationEvent.objects.filter(pk=event.pk, status="pending").update(
+        status=status,
+        delivered_at=now if status == "delivered" else None,
+        completed_at=now,
+        last_error=(error or "")[:MAX_ERROR_LENGTH],
+        last_error_at=now if error else None,
+    )
 
 
 def _serialize_payload(payload: object) -> str:
@@ -642,44 +527,34 @@ def _serialize_payload(payload: object) -> str:
     # adds framing bytes, so MAX_PAYLOAD_BYTES remains a conservative ceiling
     # rather than allowing an event payload to become a provider failure.
     payload = validate_notification_payload(payload)
-    try:
+    value = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+    # Unicode characters may occupy more than one byte, so converge by bytes
+    # rather than assuming one character equals one byte.
+    while payload.get("body") and len(value.encode("utf-8")) > MAX_PAYLOAD_BYTES:
+        payload["body"] = payload["body"][: len(payload["body"]) // 2]
         value = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
-    except (TypeError, ValueError) as exc:
-        raise PushValidationError("Notification payload is not JSON serializable.") from exc
     if len(value.encode("utf-8")) > MAX_PAYLOAD_BYTES:
-        if isinstance(payload, dict) and isinstance(payload.get("body"), str):
-            body = payload["body"]
-            # Unicode characters may occupy more than one byte, so converge
-            # by bytes rather than assuming one character equals one byte.
-            while body and len(value.encode("utf-8")) > MAX_PAYLOAD_BYTES:
-                body = body[: max(0, len(body) // 2)]
-                payload["body"] = body
-                value = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
-        if len(value.encode("utf-8")) > MAX_PAYLOAD_BYTES:
-            # Retain a valid, bounded notification even for a caller-supplied
-            # payload containing huge user text or future fields. Preserve the
-            # stable identity/tag so a fallback cannot collapse into an
-            # unrelated browser notification.
-            value = json.dumps(
-                {
-                    "title": "Autumn",
-                    "body": "Your notification is ready.",
-                    "url": "/timers/",
-                    "kind": payload.get("kind", "timer"),
-                    "identity": payload.get("identity", "general"),
-                    "tag": payload.get("tag", "autumn-timer-general"),
-                },
-                separators=(",", ":"),
-            )
+        # Retain a valid, bounded notification even when the title and URLs
+        # alone are too big. Preserve the stable identity/tag so a fallback
+        # cannot collapse into an unrelated browser notification.
+        value = json.dumps(
+            {
+                "title": "Autumn",
+                "body": "Your notification is ready.",
+                "url": "/timers/",
+                "kind": payload["kind"],
+                "identity": payload["identity"],
+                "tag": payload["tag"],
+            },
+            separators=(",", ":"),
+        )
     return value
 
 
-def send_push(subscription, payload: object, *, ttl: int = 300):
+def send_push(subscription, payload: object):
     """Perform the one external network call used by the dispatcher."""
 
-    if not push_configured() or webpush is None:
-        raise PushUnavailable("Web Push is not configured.")
-    return webpush(
+    webpush(
         subscription_info={
             "endpoint": subscription.endpoint,
             "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth},
@@ -687,19 +562,17 @@ def send_push(subscription, payload: object, *, ttl: int = 300):
         data=_serialize_payload(payload),
         vapid_private_key=settings.PUSH_VAPID_PRIVATE_KEY,
         vapid_claims={"sub": settings.PUSH_VAPID_SUBJECT},
-        ttl=ttl,
-        timeout=getattr(settings, "PUSH_WEBPUSH_TIMEOUT", 10.0),
+        ttl=300,
+        timeout=settings.PUSH_WEBPUSH_TIMEOUT,
     )
 
 
-@transaction.atomic
 def enqueue_push_test(*, user):
     """Queue a fixed diagnostic event; delivery happens in the dispatcher."""
 
-    now = timezone.now().replace(microsecond=0)
     return NotificationEvent.objects.create(
         dedupe_key=f"push-test:{user.pk}:{uuid4()}",
-        event_type="reminder",  # model v1 has reminder and auto_stop types
+        event_type="reminder",
         user=user,
         payload={
             "title": "Autumn test notification",
@@ -707,13 +580,13 @@ def enqueue_push_test(*, user):
             "url": "/timers/",
             "kind": "test",
         },
-        scheduled_at=now,
+        scheduled_at=timezone.now().replace(microsecond=0),
     )
 
 
 def _retry_delay(attempts: int) -> timedelta:
-    base = max(1, int(getattr(settings, "PUSH_RETRY_BASE_SECONDS", 30)))
-    return timedelta(seconds=min(base * (2 ** max(0, attempts - 1)), 3600))
+    base = max(1, settings.PUSH_RETRY_BASE_SECONDS)
+    return timedelta(seconds=min(base * 2 ** (attempts - 1), 3600))
 
 
 def _claim_delivery(delivery_id: int, *, now):
@@ -725,9 +598,7 @@ def _claim_delivery(delivery_id: int, *, now):
     transaction commits.
     """
 
-    lease_until = now + timedelta(
-        seconds=max(1, int(getattr(settings, "PUSH_CLAIM_LEASE_SECONDS", 120)))
-    )
+    lease_until = now + timedelta(seconds=max(1, settings.PUSH_CLAIM_LEASE_SECONDS))
     try:
         with transaction.atomic():
             due = Q(next_attempt_at__isnull=True) | Q(next_attempt_at__lte=now)
@@ -756,13 +627,15 @@ def _claim_delivery(delivery_id: int, *, now):
 def _fanout_event(event):
     """Add one pending delivery for every currently active subscription."""
 
-    active = list(PushSubscription.objects.filter(user_id=event.user_id, active=True))
-    rows = [
-        NotificationDelivery(event=event, subscription=subscription, status="pending")
-        for subscription in active
-    ]
-    if rows:
-        NotificationDelivery.objects.bulk_create(rows, ignore_conflicts=True)
+    NotificationDelivery.objects.bulk_create(
+        [
+            NotificationDelivery(event=event, subscription=subscription)
+            for subscription in PushSubscription.objects.filter(
+                user_id=event.user_id, active=True
+            )
+        ],
+        ignore_conflicts=True,
+    )
     return NotificationDelivery.objects.filter(event=event).exists()
 
 
@@ -784,7 +657,7 @@ def _delivery_summary(event):
         "devices_failed": counts["failed"],
         "devices_expired": counts["expired"],
         "devices_unavailable": counts["unavailable"],
-        "attempts": sum(attempts or 0 for _, _, attempts, _ in deliveries),
+        "attempts": sum(attempts for _, _, attempts, _ in deliveries),
         "provider_accepted_at": accepted_at,
         "errors": [
             error
@@ -795,30 +668,17 @@ def _delivery_summary(event):
 
 
 def _event_state_from_summary(summary):
-    statuses = {
-        status
-        for status, count in (
-            ("pending", summary["devices_pending"]),
-            ("delivered", summary["devices_delivered"]),
-            ("failed", summary["devices_failed"]),
-            ("expired", summary["devices_expired"]),
-            ("unavailable", summary["devices_unavailable"]),
-        )
-        if count
-    }
-    if not statuses:
-        return "unavailable", "No active subscriptions"
-    if "pending" in statuses:
+    if summary["devices_pending"]:
         return "pending", None
-    if "delivered" in statuses:
+    if summary["devices_delivered"]:
         return "delivered", None
-    if statuses <= {"unavailable", "expired"}:
+    if not summary["devices_failed"]:
         return "unavailable", "No active subscriptions could receive this notification"
     errors = summary["errors"]
     return "failed", (errors[0] if errors else "All push deliveries failed")
 
 
-def _log_dispatch_result(event, status, summary, *, error=None):
+def _log_dispatch_result(event, status, summary, *, error):
     """Write an operator-safe, searchable delivery summary to the app log."""
 
     accepted_at = summary["provider_accepted_at"]
@@ -846,7 +706,7 @@ def _log_dispatch_result(event, status, summary, *, error=None):
     )
 
 
-def _log_device_failure(event, delivery, status, *, provider_status=None, error=None):
+def _log_device_failure(event, delivery, status, *, provider_status, error):
     logger.warning(
         "notification_device_failure event_id=%s event_type=%s user_id=%s "
         "subscription_id=%s status=%s provider_status=%s attempt=%s error=%s",
@@ -856,23 +716,19 @@ def _log_device_failure(event, delivery, status, *, provider_status=None, error=
         delivery.subscription_id,
         status,
         provider_status if provider_status is not None else "-",
-        delivery.attempts or 0,
-        json.dumps(_safe_error(error) if error is not None else "", ensure_ascii=True),
+        delivery.attempts,
+        json.dumps(_safe_error(error), ensure_ascii=True),
     )
 
 
-def _active_subscription_count(user_id):
-    return PushSubscription.objects.filter(user_id=user_id, active=True).count()
-
-
-def _empty_delivery_summary(*, targeted=0, unavailable=0):
+def _undelivered_summary(devices):
     return {
-        "devices_targeted": targeted,
+        "devices_targeted": devices,
         "devices_delivered": 0,
         "devices_pending": 0,
         "devices_failed": 0,
         "devices_expired": 0,
-        "devices_unavailable": unavailable,
+        "devices_unavailable": devices,
         "attempts": 0,
         "provider_accepted_at": None,
         "errors": [],
@@ -883,20 +739,10 @@ def _event_payload(event) -> dict:
     """Attach a durable fallback identity without changing timer payloads."""
 
     payload = dict(event.payload) if isinstance(event.payload, dict) else {}
-    # Legacy timer events derive their identity from reminder/session IDs and
-    # intentionally default to the old ``autumn-timer-*`` category/tag.  For
-    # an event with no source identity at all, use its durable unique key so
+    # Timer events derive their identity from reminder/session IDs.  For an
+    # event with no source identity at all, use its durable unique key so
     # unrelated events cannot collapse into one browser notification.
-    identity_keys = (
-        "identity",
-        "reminder_id",
-        "scheduled_reminder_id",
-        "schedule_id",
-        "commitment_id",
-        "session_id",
-        "week_start",
-    )
-    if not any(payload.get(key) not in (None, "") for key in identity_keys):
+    if not any(payload.get(key) not in (None, "") for key in _IDENTITY_KEYS):
         payload["identity"] = event.dedupe_key
     return payload
 
@@ -911,11 +757,9 @@ def dispatch_event(event_id: int, *, now=None) -> str:
         return "missing"
     if event.status != "pending":
         return event.status
-    if not push_configured():
-        active_devices = _active_subscription_count(event.user_id)
-        summary = _empty_delivery_summary(
-            targeted=active_devices,
-            unavailable=active_devices,
+    if not vapid_configuration()["configured"]:
+        summary = _undelivered_summary(
+            PushSubscription.objects.filter(user_id=event.user_id, active=True).count()
         )
         error = "VAPID is not configured"
         _event_terminal_status(event, "unavailable", error=error)
@@ -930,60 +774,40 @@ def dispatch_event(event_id: int, *, now=None) -> str:
         )
         if event.status != "pending":
             return event.status
-        has_deliveries = _fanout_event(event)
-        if not has_deliveries:
+        if not _fanout_event(event):
             error = "No active subscriptions"
-            summary = _empty_delivery_summary()
+            summary = _undelivered_summary(0)
             _event_terminal_status(event, "unavailable", error=error)
             _log_dispatch_result(event, "unavailable", summary, error=error)
             return "unavailable"
 
     due_filter = Q(next_attempt_at__isnull=True) | Q(next_attempt_at__lte=now)
     stale_filter = Q(lease_until__isnull=True) | Q(lease_until__lte=now)
-    deliveries = list(
+    delivery_ids = list(
         NotificationDelivery.objects.filter(event=event)
         .filter(
             (Q(status="pending") & due_filter)
             | (Q(status="processing") & stale_filter)
         )
-        .select_related("subscription")
-        .order_by("id")[:MAX_DELIVERIES_PER_PASS]
+        .order_by("id")
+        .values_list("pk", flat=True)[:MAX_DELIVERIES_PER_PASS]
     )
-    for candidate in deliveries:
-        delivery = _claim_delivery(candidate.pk, now=now)
+    for delivery_id in delivery_ids:
+        delivery = _claim_delivery(delivery_id, now=now)
         if delivery is None:
             continue
         try:
             # The transaction opened by _claim_delivery has committed here.
             send_push(delivery.subscription, _event_payload(event))
-        except PushUnavailable as exc:
-            NotificationDelivery.objects.filter(pk=delivery.pk).update(
-                status="unavailable",
-                last_error=_safe_error(exc),
-                last_error_at=timezone.now(),
-                lease_until=None,
-                next_attempt_at=None,
-            )
-            _log_device_failure(event, delivery, "unavailable", error=exc)
-        except PushValidationError as exc:
-            # A malformed event is a permanent producer error. Retrying it
-            # cannot make an unsafe URL or oversized action become valid and
-            # would keep the outbox pending until the retry cap is exhausted.
-            NotificationDelivery.objects.filter(pk=delivery.pk).update(
-                status="failed",
-                last_error=_safe_error(exc),
-                last_error_at=timezone.now(),
-                lease_until=None,
-                next_attempt_at=None,
-            )
-            _log_device_failure(event, delivery, "failed", error=exc)
         except Exception as exc:  # Provider/network errors stay per-device.
-            code = _response_status(exc)
-            attempts = delivery.attempts or 0
-            max_attempts = max(1, int(getattr(settings, "PUSH_MAX_ATTEMPTS", 5)))
+            # A WebPushException carries the provider's response, if any.
+            code = getattr(getattr(exc, "response", None), "status_code", None)
             # 429 is a provider throttle and should back off; all other 4xx
-            # responses are terminal, including malformed/auth requests.
-            transient = code is None or code in (408, 425, 429) or code >= 500
+            # responses are terminal, including malformed/auth requests.  So is
+            # a malformed event: retrying cannot make its payload valid.
+            transient = not isinstance(exc, PushValidationError) and (
+                code is None or code in (408, 425, 429) or code >= 500
+            )
             if code in (404, 410):
                 status = "expired"
                 PushSubscription.objects.filter(pk=delivery.subscription_id).update(
@@ -992,20 +816,19 @@ def dispatch_event(event_id: int, *, now=None) -> str:
                     last_error=f"Push provider returned {code}",
                     updated_at=timezone.now(),
                 )
-            elif transient and attempts < max_attempts:
+            elif transient and delivery.attempts < settings.PUSH_MAX_ATTEMPTS:
                 status = "pending"
             else:
                 status = "failed"
-            values = {
-                "status": status,
-                "next_attempt_at": now + _retry_delay(attempts)
+            NotificationDelivery.objects.filter(pk=delivery.pk).update(
+                status=status,
+                next_attempt_at=now + _retry_delay(delivery.attempts)
                 if status == "pending"
                 else None,
-                "last_error": _safe_error(exc),
-                "last_error_at": timezone.now(),
-                "lease_until": None,
-            }
-            NotificationDelivery.objects.filter(pk=delivery.pk).update(**values)
+                last_error=_safe_error(exc),
+                last_error_at=timezone.now(),
+                lease_until=None,
+            )
             _log_device_failure(
                 event,
                 delivery,
@@ -1031,12 +854,9 @@ def dispatch_event(event_id: int, *, now=None) -> str:
     return status
 
 
-def flush_outbox(*, limit: int = 100, now=None) -> int:
+def flush_outbox(*, limit: int, now) -> int:
     """Dispatch up to ``limit`` pending events and return events inspected."""
 
-    if limit < 1:
-        return 0
-    now = now or timezone.now()
     event_ids = list(
         NotificationEvent.objects.filter(status="pending")
         .order_by("created_at", "id")

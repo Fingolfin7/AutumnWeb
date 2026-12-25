@@ -14,13 +14,16 @@ const RETRY_MS = 20_000;
 type Status = { text: string; state: "saved" | "dirty" | "error" };
 
 const pad = (n: number) => String(n).padStart(2, "0");
-export const timestamp = (date = new Date()) => `— ${pad(date.getHours())}:${pad(date.getMinutes())} —`;
+const clock = () => {
+  const now = new Date();
+  return `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+};
 
-/* Insert "— HH:MM — " at the caret, on its own line (timer_notes.js). */
-export function insertStamp(value: string, caret: number, stamp = timestamp()): { value: string; caret: number } {
+/* Insert "— HH:MM — " at the caret, on its own line. */
+function insertStamp(value: string, caret: number): { value: string; caret: number } {
   const before = value.slice(0, caret);
   const after = value.slice(caret);
-  const insertion = `${before && !before.endsWith("\n") ? "\n" : ""}${stamp} `;
+  const insertion = `${before && !before.endsWith("\n") ? "\n" : ""}— ${clock()} — `;
   return { value: before + insertion + after, caret: before.length + insertion.length };
 }
 
@@ -102,7 +105,7 @@ export function TimerNoteEditor({ timer }: { timer: Timer }) {
       if (valueRef.current === sent) {
         dirty.current = false;
         clearNoteDraft(timer.uuid);
-        setStatus({ text: `Saved ✓ ${timestamp().replaceAll("—", "").trim()}`, state: "saved" });
+        setStatus({ text: `Saved ✓ ${clock()}`, state: "saved" });
       } else {
         markDirty();
       }

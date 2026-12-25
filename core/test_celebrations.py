@@ -7,12 +7,12 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 from django.utils import timezone
 
-from core.celebrations import (
+from core.models import Commitment, Context, Projects
+from core.services import SessionMutationService
+from core.services.celebrations import (
     crossed_tracked_time_milestone,
     is_completion_transition,
 )
-from core.models import Commitment, Context, Projects
-from core.services import SessionMutationService
 
 
 class CelebrationDecisionTests(TestCase):

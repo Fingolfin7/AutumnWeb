@@ -884,22 +884,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v2/recommendations/usage/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["recommendations_usage_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v2/reports/charts/": {
         parameters: {
             query?: never;
@@ -2093,14 +2077,6 @@ export interface components {
         InsightStreamRequest: {
             /** Format: uuid */
             chat_id?: string;
-            /** @description Answer this chat's final saved question with its original attachments. */
-            answer_message_id?: number;
-            message: string;
-            /** @description Files uploaded with POST /api/v2/insights/attachments/ to send with this message. */
-            attachment_ids?: string[];
-            provider?: string;
-            model?: string;
-            reasoning_effort?: string;
             search?: string;
             related?: boolean;
             /**
@@ -2119,6 +2095,14 @@ export interface components {
             tags?: number[];
             include_projects?: number[];
             exclude_projects?: number[];
+            /** @description Answer this chat's final saved question with its original attachments. */
+            answer_message_id?: number;
+            message: string;
+            /** @description Files uploaded with POST /api/v2/insights/attachments/ to send with this message. */
+            attachment_ids?: string[];
+            provider?: string;
+            model?: string;
+            reasoning_effort?: string;
         };
         InsightUsage: {
             prompt?: number;
@@ -2400,7 +2384,6 @@ export interface components {
         PreferenceContext: {
             id: number;
             name: string;
-            color: string | null;
         };
         PreferencesResponse: {
             timezone: string;
@@ -2626,38 +2609,6 @@ export interface components {
             /** Format: uri */
             endpoint: string;
         };
-        RecommendationCacheHit: {
-            provider: string;
-            count: number;
-        };
-        RecommendationUsageRequest: {
-            /** @default 7 */
-            days?: number;
-        };
-        RecommendationUsageResponse: {
-            days: number;
-            summary: components["schemas"]["RecommendationUsageSummary"][];
-            cache_hits: components["schemas"]["RecommendationCacheHit"][];
-        };
-        RecommendationUsageSummary: {
-            provider_label: string;
-            provider: string;
-            model: string | null;
-            effort: string | null;
-            auth_route: string | null;
-            calls: number;
-            failures: number;
-            known_usage: number;
-            known_cost: number;
-            input_total: number | null;
-            cached_total: number | null;
-            output_total: number | null;
-            reasoning_total: number | null;
-            /** Format: decimal */
-            cost_total: string | null;
-            /** Format: double */
-            average_ms: number | null;
-        };
         /**
          * @description * `included` - included
          *     * `unavailable` - unavailable
@@ -2681,8 +2632,6 @@ export interface components {
             count: number;
             /** Format: double */
             best: number | null;
-            /** Format: double */
-            loosen_to: number | null;
         };
         RelatedSummaryMark: {
             label: string;
@@ -5282,31 +5231,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TimerSuggestionGroups"];
-                };
-            };
-        };
-    };
-    recommendations_usage_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["RecommendationUsageRequest"];
-                "application/x-www-form-urlencoded": components["schemas"]["RecommendationUsageRequest"];
-                "multipart/form-data": components["schemas"]["RecommendationUsageRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecommendationUsageResponse"];
                 };
             };
         };

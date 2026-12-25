@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { LocalTimeNotice, useLocalTime } from "@/components/LocalTimeNotice";
 import { isAppPath, urls } from "@/app/links";
@@ -8,7 +8,7 @@ import { errorMessage } from "@/api/errors";
 import { bootstrap } from "@/bootstrap";
 import { parseInstant } from "@/lib/format";
 import { LastSessionNote } from "@/features/sessions/LastSessionNote";
-import { useStartTimer } from "./api";
+import { useStartTimer, type StartTimerInput } from "./api";
 import { minutesOf, planReminders, type DurationUnit, type ReminderMode } from "./reminderPlan";
 import { PushPermission } from "./PushPermission";
 import { ProjectFields, useProjectPick, type ProjectPick } from "./ProjectPick";
@@ -31,13 +31,10 @@ const numberOrNull = (value: string) => {
   return value.trim() && Number.isFinite(n) && n > 0 ? n : null;
 };
 
-/* New timer (start_timer.html + timer_search_projects.js + timer_reminders.js),
-   or, with ?mode=log, a session that already happened. Both modes share the
-   project choice and its ?project_id=&subproject_id= prefill. */
 /* ?start=&end= (ISO instants) open Log past on that stretch; ?next= (an app
    path, nothing else) is where saving or Back returns to. An unreadable or
    backwards pair is ignored, leaving the usual "an hour, just now". */
-export function readLogPrefill(params: URLSearchParams): LogPrefill | null {
+function readLogPrefill(params: URLSearchParams): LogPrefill | null {
   const start = params.get("start");
   const end = params.get("end");
   const from = parseInstant(start);
@@ -47,6 +44,8 @@ export function readLogPrefill(params: URLSearchParams): LogPrefill | null {
   return { start, end, next: next && isAppPath(next) ? next : null };
 }
 
+/* New timer or, with ?mode=log, a session that already happened. Both modes
+   share the project choice and its ?project_id=&subproject_id= prefill. */
 export default function StartTimerPage() {
   const [params, setParams] = useSearchParams();
   const logMode = params.get("mode") === "log";
@@ -122,19 +121,15 @@ function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean 
   }, []);
 
   const stopAfter = autoStop ? { amount: numberOrNull(stopAmount), unit: stopUnit } : null;
-  const plan = useMemo(
-    () =>
-      planReminders(
-        {
-          mode,
-          stopAfter,
-          after: { amount: numberOrNull(afterAmount), unit: afterUnit },
-          interval: { amount: numberOrNull(intervalAmount), unit: intervalUnit },
-          at: atTime.instant ?? "",
-        },
-        now,
-      ),
-    [mode, stopAfter?.amount, stopAfter?.unit, afterAmount, afterUnit, intervalAmount, intervalUnit, atTime.instant, now],
+  const plan = planReminders(
+    {
+      mode,
+      stopAfter,
+      after: { amount: numberOrNull(afterAmount), unit: afterUnit },
+      interval: { amount: numberOrNull(intervalAmount), unit: intervalUnit },
+      at: atTime.instant ?? "",
+    },
+    now,
   );
 
   const stopMinutes = minutesOf(stopAfter);
@@ -143,7 +138,7 @@ function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!project) return;
-    let reminder: Parameters<typeof start.mutate>[0]["reminder"];
+    let reminder: StartTimerInput["reminder"];
     if (mode === "after" || mode === "interval") {
       const amount = numberOrNull(mode === "after" ? afterAmount : intervalAmount);
       if (amount === null) {

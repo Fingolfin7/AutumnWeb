@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { faCheckCircle, faExclamationTriangle } from "@fortawesome/free-solid-svg-icons";
 import { AllocationEditor } from "@/components/AllocationEditor";
@@ -15,16 +15,15 @@ import { useToast } from "@/app/toasts";
 import { useAllProjects, useSubprojects } from "@/api/meta";
 import { ApiError, errorMessage } from "@/api/errors";
 import type { Project, SessionPatch } from "@/api/types";
-import { sameAllocations, type AllocationItem, type AllocationWrite } from "@/lib/allocation";
+import { DeskHead, FieldErrors } from "@/features/contexts-tags/ui";
+import { sameAllocations, type AllocationWrite } from "@/lib/allocation";
 import { toDateTimeLocal } from "@/lib/format";
 import { parseSessionParam, useSession, useUpdateSession, type SessionRow } from "./api";
 import { SplitSession } from "./SplitSession";
 
-/* /update_session/<id or uuid>/ (update_session.html). Three slabs' worth of
-   fields in two: what it was (project), when it ran, the note, then how the
-   time splits across subprojects. Only fields the user changed are sent, so
-   an untouched start/end keeps its sub-second precision, and the PATCH
-   carries the version the form was opened on (If-Match). */
+/* /update_session/<id or uuid>/. Only fields the user changed are sent, so an
+   untouched start/end keeps its sub-second precision, and the PATCH carries
+   the version the form was opened on (If-Match). */
 export default function UpdateSessionPage() {
   const { sessionId } = useParams();
   const parsed = parseSessionParam(sessionId);
@@ -102,7 +101,7 @@ function SessionForm({ session }: { session: SessionRow }) {
   const endTime = useLocalTime(form.end, baseline.end);
 
   const subprojects = useSubprojects(form.projectId);
-  const baselineIds = useMemo(() => initialState(baseline).subprojectIds, [baseline]);
+  const initial = initialState(baseline);
   const changedElsewhere = session.version !== baseline.version;
 
   /* The save button is far below the banners: bring them into view. */
@@ -126,7 +125,7 @@ function SessionForm({ session }: { session: SessionRow }) {
          number: nothing carried over, except coming back to the project the
          session started on. */
       const back = id === baseline.project.id;
-      return { ...current, projectText: text, projectId: id, subprojectIds: back ? baselineIds : [], reading: back ? initialState(baseline).reading : "" };
+      return { ...current, projectText: text, projectId: id, subprojectIds: back ? initial.subprojectIds : [], reading: back ? initial.reading : "" };
     });
   };
 
@@ -136,21 +135,19 @@ function SessionForm({ session }: { session: SessionRow }) {
       subprojectIds: (checked ? [...current.subprojectIds, id] : current.subprojectIds.filter((value) => value !== id)).sort((a, b) => a - b),
     }));
 
-  const items: AllocationItem[] = useMemo(() => {
-    const stored = new Map(baseline.subproject_allocations.map((a) => [a.subproject_id, a.allocation_bp]));
-    const byId = new Map((subprojects.data ?? []).map((sub) => [sub.id, sub.name]));
-    return form.subprojectIds.map((id) => ({
+  const items = form.subprojectIds.map((id) => {
+    const stored = baseline.subproject_allocations.find((a) => a.subproject_id === id);
+    return {
       id,
-      name: byId.get(id) ?? baseline.subproject_allocations.find((a) => a.subproject_id === id)?.name ?? `#${id}`,
-      bp: form.projectId === baseline.project.id ? stored.get(id) ?? 0 : 0,
-    }));
-  }, [form.subprojectIds, form.projectId, subprojects.data, baseline]);
+      name: subprojects.data?.find((sub) => sub.id === id)?.name ?? stored?.name ?? `#${id}`,
+      bp: form.projectId === baseline.project.id ? stored?.allocation_bp : 0,
+    };
+  });
 
   /* Build the PATCH from what differs from the baseline. */
   const buildPatch = (): { body: SessionPatch } | { errors: Record<string, string[]> } => {
     const errors: Record<string, string[]> = {};
     const body: SessionPatch = {};
-    const initial = initialState(baseline);
 
     if (form.projectId === null) errors.project = ["Choose one of your projects."];
     else if (form.projectId !== baseline.project.id) body.project_id = form.projectId;
@@ -174,7 +171,7 @@ function SessionForm({ session }: { session: SessionRow }) {
       else body.reading = reading;
     }
 
-    const sameIds = form.subprojectIds.length === baselineIds.length && form.subprojectIds.every((id, i) => id === baselineIds[i]);
+    const sameIds = form.subprojectIds.length === initial.subprojectIds.length && form.subprojectIds.every((id, i) => id === initial.subprojectIds[i]);
     const baselineSplit = baseline.subproject_allocations.map((a) => ({ subproject_id: a.subproject_id, allocation_bp: a.allocation_bp }));
     if (form.subprojectIds.length >= 2) {
       if (allocations && (!sameIds || !sameAllocations(allocations, baselineSplit))) body.subproject_allocations = allocations;
@@ -194,7 +191,7 @@ function SessionForm({ session }: { session: SessionRow }) {
         onSuccess: (saved) => {
           toast.success("Updated session");
           reset(saved);
-          /* Where the old view redirected: the numeric URL of this session. */
+          /* The page may have been opened by uuid. */
           navigate(urls.updateSession(saved.id), { replace: true });
         },
         onError: (error) => {
@@ -232,18 +229,9 @@ function SessionForm({ session }: { session: SessionRow }) {
     save(built.body);
   };
 
-  const conflictBody = () => {
-    const built = buildPatch();
-    return "body" in built ? built.body : null;
-  };
-
   return (
     <>
-      <div className="desk-head">
-        <div>
-          <h1 className="page-title">{baseline.project.name || "Session"}</h1>
-        </div>
-      </div>
+      <DeskHead title={baseline.project.name || "Session"} />
 
       {conflict || changedElsewhere ? (
         <div ref={bannerRef} className="msg msg--warning" role="alert" style={{ marginBottom: "var(--s4)" }}>
@@ -261,8 +249,8 @@ function SessionForm({ session }: { session: SessionRow }) {
               className="toast-action"
               disabled={update.isPending}
               onClick={() => {
-                const body = conflictBody();
-                if (body) save(body, conflict.version);
+                const built = buildPatch();
+                if ("body" in built) save(built.body, conflict.version);
               }}
             >
               Save mine anyway
@@ -298,7 +286,7 @@ function SessionForm({ session }: { session: SessionRow }) {
                 value={form.start}
                 onChange={(event) => setForm({ ...form, start: event.target.value })}
               />
-              <FieldErrors messages={fieldErrors.start?.filter((message) => message !== startTime.error)} />
+              <FieldErrors errors={fieldErrors.start?.filter((message) => message !== startTime.error)} />
               <LocalTimeNotice field={startTime} label="the start" />
             </div>
             <div className="field">
@@ -310,7 +298,7 @@ function SessionForm({ session }: { session: SessionRow }) {
                 value={form.end}
                 onChange={(event) => setForm({ ...form, end: event.target.value })}
               />
-              <FieldErrors messages={fieldErrors.end?.filter((message) => message !== endTime.error)} />
+              <FieldErrors errors={fieldErrors.end?.filter((message) => message !== endTime.error)} />
               <LocalTimeNotice field={endTime} label="the end" />
             </div>
           </div>
@@ -351,7 +339,7 @@ function SessionForm({ session }: { session: SessionRow }) {
               ))
             )}
           </div>
-          <FieldErrors messages={fieldErrors.subprojects} />
+          <FieldErrors errors={fieldErrors.subprojects} />
           <AllocationEditor items={items} onChange={setAllocations} />
         </section>
 
@@ -364,17 +352,6 @@ function SessionForm({ session }: { session: SessionRow }) {
       </form>
       <SplitSession key={`${baseline.id}-${baseline.version}`} session={baseline} projects={projects.data ?? []} onSplit={reset} />
     </>
-  );
-}
-
-function FieldErrors({ messages }: { messages?: string[] }) {
-  if (!messages?.length) return null;
-  return (
-    <ul className="errorlist">
-      {messages.map((message) => (
-        <li key={message}>{message}</li>
-      ))}
-    </ul>
   );
 }
 
@@ -430,7 +407,7 @@ function ProjectField({
         placeholder="Projects"
         invalid={Boolean(errors?.length) || unmatched}
       />
-      <FieldErrors messages={errors} />
+      <FieldErrors errors={errors} />
       {unmatched && !errors?.length ? <ul className="errorlist"><li>No project with that name. Pick one from the list.</li></ul> : null}
     </div>
   );

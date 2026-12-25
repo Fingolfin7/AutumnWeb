@@ -21,13 +21,18 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 
-from core.commitments import commitment_remaining, get_commitment_evaluation
-from core.models import Commitment, NotificationEvent, NotificationPreference, Projects, Sessions
-from core.services.project_health import DUE_WITHIN_DAYS, metric_now, projected_at
+from core.commitments import get_commitment_evaluation
+from core.models import (
+    Commitment, NotificationEvent, NotificationPreference, Projects, RecommendationUsage, Sessions,
+)
+from core.services.proactive_notifications import weekly_review_window
+from core.services.project_health import (
+    BASELINE_WEEKS, DUE_WITHIN_DAYS, due_words, duration, metric_now, projected_at, with_unit,
+)
+from core.services.recommendation_usage import capture_usage, collect_attempts, provider_attempt
 
 logger = logging.getLogger(__name__)
 
-BASELINE_WEEKS = 4
 QUIET_AFTER_DAYS = 30  # Same rule as the Projects page (frontend/src/features/projects/logic.ts).
 MAX_ATTEMPTS = 3
 RECAP_NOTE_CHARS = 4000  # Per note; long journal entries keep their opening.
@@ -35,24 +40,6 @@ RECAP_TOTAL_CHARS = 60000
 
 
 # ---------------------------------------------------------------- formatting
-
-def duration(minutes):
-    total = max(0, int(round(minutes)))
-    hours, minutes = divmod(total, 60)
-    if hours and minutes:
-        return f"{hours}h {minutes}m"
-    return f"{hours}h" if hours else f"{minutes}m"
-
-
-def _number(value):
-    return f"{round(value, 2):g}"
-
-
-def _with_unit(value, unit):
-    if not unit:
-        return _number(value)
-    return f"{_number(value)}{unit}" if unit[0] in "%°" else f"{_number(value)} {unit}"
-
 
 def _plain(note):
     """Markdown down to readable text for a quote."""
@@ -134,10 +121,10 @@ def _commitments_coming(user, now, zone):
     for commitment in Commitment.objects.filter(user=user, active=True).select_related("project", "subproject"):
         try:
             evaluation = get_commitment_evaluation(commitment, reference_instant=now)
-            remaining = commitment_remaining(evaluation)
         except Exception:  # A commitment that can't be evaluated just isn't listed.
             logger.exception("Weekly email skipped commitment %s", commitment.pk)
             continue
+        remaining = evaluation["remaining"]
         ends = evaluation["period_end"]
         if remaining <= 0 or ends - now > timedelta(days=8):
             continue
@@ -150,10 +137,6 @@ def _commitments_coming(user, now, zone):
     return [{"name": row["name"], "text": row["text"]} for row in sorted(rows, key=lambda row: row["ends"])]
 
 
-def _metric_now(project, readings):
-    return metric_now(project.metric_kind, readings)
-
-
 def _plans_coming(user, today, now):
     rows = []
     projects = Projects.objects.filter(
@@ -162,9 +145,7 @@ def _plans_coming(user, today, now):
     ).order_by("due_date", "name")
     for project in projects:
         days = (project.due_date - today).days
-        when = ("due today" if days == 0 else "due tomorrow" if days == 1
-                else f"due in {days} days" if days > 0 else f"{-days} day{'s' if days != -1 else ''} late")
-        parts = []
+        parts = [due_words(days)]
         if project.estimate_minutes:
             spent = sum(
                 (end - start).total_seconds() / 60
@@ -173,14 +154,14 @@ def _plans_coming(user, today, now):
             parts.append(f"{spent / project.estimate_minutes:.0%} of its {duration(project.estimate_minutes)} budget used")
         if project.metric_name:
             readings = list(project.readings.values_list("recorded_at", "value"))
-            current = _metric_now(project, readings)
+            current = metric_now(project.metric_kind, readings)
             if current is not None:
-                target = f" of {_with_unit(project.metric_target, project.metric_unit)}" if project.metric_target is not None else ""
-                parts.append(f"{project.metric_name} at {_with_unit(current, project.metric_unit)}{target}")
+                target = f" of {with_unit(project.metric_target, project.metric_unit)}" if project.metric_target is not None else ""
+                parts.append(f"{project.metric_name} at {with_unit(current, project.metric_unit)}{target}")
                 pace = _metric_pace(project, readings, current, now, days)
                 if pace:
                     parts.append(pace)
-        rows.append({"name": project.name, "text": ", ".join([when] + parts)})
+        rows.append({"name": project.name, "text": ", ".join(parts)})
     return rows
 
 
@@ -192,7 +173,7 @@ def _metric_pace(project, readings, current, now, days_left):
     projected = projected_at(project, readings, current, now, days_left)
     if projected is None:
         return ""
-    return f"at this pace about {_with_unit(projected, project.metric_unit)} by then"
+    return f"at this pace about {with_unit(projected, project.metric_unit)} by then"
 
 
 def _quiet_projects(user, now, today):
@@ -310,8 +291,6 @@ def ai_recap(user, sessions, zone):
     entries = _recap_input(sessions, zone)
     if not credentials or not entries:
         return None
-    from core.models import RecommendationUsage
-    from core.services.recommendation_usage import collect_attempts, provider_attempt
 
     # The account picks the model and effort; an unsaved preference carries the defaults.
     preference = NotificationPreference.objects.filter(user=user).first() or NotificationPreference(user=user)
@@ -351,7 +330,6 @@ def ai_recap(user, sessions, zone):
 def _recap_once(credential, route, entries, schema, projects, model, effort):
     from openai import OpenAI
 
-    from core.services.recommendation_usage import capture_usage
     from users.codex_auth import CODEX_CHATGPT_BASE_URL
 
     connection = {"base_url": CODEX_CHATGPT_BASE_URL} if route == "oauth" else {}
@@ -386,12 +364,8 @@ def _recap_once(credential, route, entries, schema, projects, model, effort):
 
 # ---------------------------------------------------------------- sending
 
-def _origin():
-    return settings.MCP_ORIGIN  # The deployment's public origin.
-
-
 def render_weekly_email(user, digest):
-    origin = _origin()
+    origin = settings.MCP_ORIGIN  # The deployment's public origin.
     review_url = f"{origin}{reverse('weekly_review')}?week={digest['week_start'].isoformat()}"
     settings_url = f"{origin}{reverse('notifications')}"
     context = {
@@ -412,8 +386,6 @@ def render_weekly_email(user, digest):
 
 def send_weekly_email(event, *, now=None):
     """Build and send one event's email. True when sent, False when there was nothing to send."""
-    from core.services.proactive_notifications import weekly_review_window
-
     user = event.user
     preference = user.notification_preferences
     if not (preference.weekly_review_enabled and preference.weekly_review_email and user.email and user.is_active):

@@ -1,10 +1,11 @@
-import { infiniteQueryOptions, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { useInvalidate } from "@/api/sync";
-import type { Session } from "@/api/types";
+import type { Session, SessionPatch } from "@/api/types";
 import { useToast } from "@/app/toasts";
 import { ApiError, errorMessage } from "@/api/errors";
+import type { AllocationWrite } from "@/lib/allocation";
 import { enqueue, isNetworkFailure, resolveRefs, type QueuedOp } from "@/lib/offlineQueue";
 
 export interface SessionFilters {
@@ -22,12 +23,12 @@ export interface SessionFilters {
 }
 
 /* Session rows as the list pages need them. note_html is the server's
-   sanitised markdown rendering (see components/SessionNote). */
-/* pending_sync: logged while Autumn was unreachable; lives in the offline
-   queue until it syncs. */
+   sanitised markdown rendering (see components/SessionNote). pending_sync:
+   logged while Autumn was unreachable; lives in the offline queue until it
+   syncs. */
 export type SessionRow = Session & { pending_sync?: boolean };
 
-export const SESSION_PAGE = 30;
+const SESSION_PAGE = 30;
 
 interface SessionPage {
   sessions: SessionRow[];
@@ -118,8 +119,7 @@ export function mergeSessionPages(pages: readonly SessionPage[], orderedHead?: S
 
 /** The filtered list's whole duration, whatever pages are loaded. */
 export function useSessionTotals(filters: SessionFilters, enabled: boolean) {
-  const { ordering: _ordering, ...rest } = filters;
-  const query = Object.fromEntries(Object.entries(rest).filter(([, value]) => value)) as Omit<SessionFilters, "ordering">;
+  const query = cleanFilters({ ...filters, ordering: undefined });
   const params = { ...query, active: "false", ...(query.search ? { related: true } : {}) };
   return useQuery({
     queryKey: keys.reports("totals", params),
@@ -144,8 +144,7 @@ export function saveSessionOrder(order: "best" | "newest") {
 }
 
 export function useBestMatchOrder(filters: SessionFilters, depth: string, enabled: boolean) {
-  const { ordering: _ordering, ...rest } = filters;
-  const query = Object.fromEntries(Object.entries(rest).filter(([, value]) => value)) as typeof rest;
+  const query = cleanFilters({ ...filters, ordering: undefined });
   return useQuery({
     queryKey: keys.sessions({ bestMatchOrder: query, depth }),
     enabled,
@@ -168,12 +167,12 @@ export interface LogSessionInput {
   end: string;
   note?: string | null;
   subproject_ids?: number[];
-  subproject_allocations?: { subproject_id: number; allocation_bp: number }[];
+  subproject_allocations?: AllocationWrite[];
   /** A reading of the project's tracked number, dated at the session's end. */
   reading?: number;
 }
 
-const postSession = (body: LogSessionInput) => unwrap(api.POST("/api/v2/sessions/", { body })) as Promise<SessionRow>;
+const postSession = (body: LogSessionInput) => unwrap(api.POST("/api/v2/sessions/", { body }));
 
 /** Record a session that already happened (Log past session). Kept on the
     device when Autumn can't be reached, or when it is on a project or
@@ -280,16 +279,11 @@ export function useDeleteSession() {
   });
 }
 
-/* ---- Single-session reads and edits (edit / delete pages) ---------------- */
-
-import { useQuery } from "@tanstack/react-query";
-import type { SessionPatch } from "@/api/types";
-
 const UUID_RE = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 
 /* The URL param of /update_session/:id/ is a numeric id or a session uuid
    (the uuid survives export/re-import, so it works as a stable link). */
-export type SessionParam = { kind: "id"; id: number } | { kind: "uuid"; uuid: string } | { kind: "invalid" };
+type SessionParam = { kind: "id"; id: number } | { kind: "uuid"; uuid: string } | { kind: "invalid" };
 
 export function parseSessionParam(param: string | undefined): SessionParam {
   if (param && /^\d+$/.test(param)) return { kind: "id", id: Number(param) };
@@ -344,8 +338,8 @@ export interface SplitInput {
   /** ISO instant strictly inside the session. */
   at: string;
   note_to: "first" | "second" | "both";
-  firstProjectId?: number;
-  secondProjectId?: number;
+  firstProjectId: number;
+  secondProjectId: number;
 }
 
 /* Split a finished session in two at `at` (POST .../split/, If-Match). A half
@@ -360,8 +354,8 @@ export function useSplitSession() {
           body: {
             at,
             note_to,
-            ...(firstProjectId && firstProjectId !== session.project.id ? { first: { project_id: firstProjectId } } : {}),
-            ...(secondProjectId && secondProjectId !== session.project.id ? { second: { project_id: secondProjectId } } : {}),
+            ...(firstProjectId !== session.project.id ? { first: { project_id: firstProjectId } } : {}),
+            ...(secondProjectId !== session.project.id ? { second: { project_id: secondProjectId } } : {}),
           },
         }),
       ),
@@ -376,16 +370,16 @@ export function useUpdateSession() {
   const client = useQueryClient();
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: async ({ session, body, version }: { session: SessionRow; body: SessionPatch; version?: number }) =>
+    mutationFn: ({ session, body, version }: { session: SessionRow; body: SessionPatch; version?: number }): Promise<SessionRow> =>
       unwrap(
         api.PATCH("/api/v2/sessions/{session_id}", {
           params: { path: { session_id: session.id }, header: { "If-Match": version ?? session.version } },
           body,
         }),
-      ) as Promise<SessionRow>,
-    onSuccess: (session, { body }) => {
+      ),
+    onSuccess: (session) => {
       writeSessionCache(client, session);
-      invalidate("sessions", ...("reading" in body ? (["projects"] as const) : []));
+      invalidate("sessions");
     },
   });
 }

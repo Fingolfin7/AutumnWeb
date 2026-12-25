@@ -65,9 +65,9 @@ class CommitmentReplayTests(TestCase):
         )
 
         with freeze_time("2025-01-02 12:00:00+00:00"):
-            self.assertTrue(reconcile_commitment(commitment))
+            reconcile_commitment(commitment)
         with freeze_time("2025-01-03 12:00:00+00:00"):
-            self.assertTrue(reconcile_commitment(commitment))
+            reconcile_commitment(commitment)
             rows = list(
                 commitment.period_rows.order_by("period_start").values_list(
                     "balance_out", flat=True
@@ -274,4 +274,3 @@ class CommitmentReplayTests(TestCase):
         recompute_commitment(commitment)
         self.assertEqual(current_balance(commitment), expected)
         self.assertEqual(current_balance(Commitment.objects.get(pk=commitment.pk)), expected)
-        self.assertFalse(recompute_commitment(commitment))

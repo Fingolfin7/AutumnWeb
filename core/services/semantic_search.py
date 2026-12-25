@@ -114,13 +114,6 @@ def parse_similarity(value):
     return round(number, 2)
 
 
-def loosen_similarity(best, cutoff):
-    """The slider step that includes ``best``, only when ``cutoff`` excludes it."""
-    if best is None or best >= cutoff:
-        return None
-    return max(SIMILARITY_FLOOR, math.floor(best * 100 + 1e-9) / 100)
-
-
 def semantic_search_available(user):
     """Whether a search could use meaning at all; decides if the toggle shows."""
     profile = getattr(user, "profile", None)

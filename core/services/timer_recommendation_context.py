@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from core.commitments import get_commitment_evaluation
 from core.models import Commitment, Projects, Sessions, SubProjects
-from core.utils import filter_by_active_context, get_active_context
+from core.utils import filter_by_context
 
 from .recommendation_state import MAX_CANDIDATES
 
@@ -221,7 +221,7 @@ def _commitment_row(commitment, evaluation, candidates, projects_by_id, now):
     }
 
 
-def build_recommendation_candidates(user, request):
+def build_recommendation_candidates(user, selected_context):
     """Return active, selected-context candidates excluding all running projects."""
     from core.services.timer_suggestions import (
         build_timer_suggestions,
@@ -231,11 +231,11 @@ def build_recommendation_candidates(user, request):
     )
 
     active_projects = list(
-        filter_by_active_context(
+        filter_by_context(
             Projects.objects.filter(user=user, status="active")
             .select_related("context")
             .prefetch_related("tags", "subprojects"),
-            request,
+            selected_context,
         )
     )
     active_project_ids = {project.id for project in active_projects}
@@ -246,7 +246,7 @@ def build_recommendation_candidates(user, request):
     )
     running_projects = {timer.project_id for timer in active_timers}
     active_keys = {session_combo_key(timer) for timer in active_timers}
-    suggestions = build_timer_suggestions(user, request)
+    suggestions = build_timer_suggestions(user, selected_context)
     candidates, by_key = [], {}
 
     def add_combo(project, subs, *, signal=None, reason=""):
@@ -311,7 +311,7 @@ def build_recommendation_candidates(user, request):
     recent_start = timezone.now() - timedelta(days=30)
     active_by_id = {project.id: project for project in active_projects}
     for session in (
-        filter_by_active_context(
+        filter_by_context(
             Sessions.objects.filter(
                 user=user,
                 project__user=user,
@@ -327,7 +327,7 @@ def build_recommendation_candidates(user, request):
                 ),
             ))
             .order_by("-end_time", "-id"),
-            request,
+            selected_context,
         )
     ):
         project = active_by_id.get(session.project_id)
@@ -396,11 +396,10 @@ def build_recommendation_candidates(user, request):
     return candidates
 
 
-def build_recommendation_context(user, request, candidates):
+def build_recommendation_context(user, selected_context, candidates):
     """Build the account-wide rich state used to score selected-context candidates."""
     now = timezone.now()
     local_now = timezone.localtime(now)
-    selected_context, mode = get_active_context(request)
     recent_start = now - timedelta(days=30)
     recent = list(
         Sessions.objects.filter(
@@ -545,7 +544,7 @@ def build_recommendation_context(user, request, candidates):
         "active_context": {
             "id": selected_context.id if selected_context else None,
             "name": selected_context.name if selected_context else "all",
-            "mode": mode,
+            "mode": "single" if selected_context else "all",
         },
         "history_coverage": {
             "requested_days": 30,
@@ -566,7 +565,7 @@ def build_recommendation_context(user, request, candidates):
     }
 
 
-def recommendation_cache_key(user, request, candidates, context):
+def recommendation_cache_key(user, candidates, context):
     """Fingerprint evidence; the persistent cache controls the 30-minute age.
 
     Exact clock, sliding query boundaries and elapsed counters must not turn

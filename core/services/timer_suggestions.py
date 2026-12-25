@@ -17,7 +17,7 @@ from core.services.timer_recommendation_context import (
     build_recommendation_context,
     recommendation_cache_key,
 )
-from core.utils import filter_by_active_context, get_active_context
+from core.utils import filter_by_context
 
 
 logger = logging.getLogger(__name__)
@@ -183,13 +183,13 @@ def _pick_commitment_timer_combo(commitment, recent_sessions, available_projects
 
 
 def _timer_commitment_suggestions(
-    user, request, recent_sessions, active_keys, limit=4
+    user, selected_context, recent_sessions, active_keys, limit=4
 ):
     available_projects = list(
-        filter_by_active_context(
+        filter_by_context(
             Projects.objects.filter(user=user, status="active")
             .select_related("context").prefetch_related("tags"),
-            request,
+            selected_context,
         )
     )
     suggestions = []
@@ -250,27 +250,27 @@ def _timer_commitment_suggestions(
     return suggestions
 
 
-def build_timer_suggestions(user, request):
+def build_timer_suggestions(user, selected_context):
     now = timezone.now()
     lookback_start = now - timedelta(days=90)
-    active_timers = filter_by_active_context(
+    active_timers = filter_by_context(
         Sessions.objects.filter(user=user, end_time__isnull=True)
         .select_related("project").prefetch_related("subprojects"),
-        request,
+        selected_context,
     )
     active_keys = {session_combo_key(timer) for timer in active_timers}
-    recent_sessions_qs = filter_by_active_context(
+    recent_sessions_qs = filter_by_context(
         Sessions.objects.filter(
             user=user, end_time__isnull=False, end_time__gte=lookback_start
         )
         .select_related("project").prefetch_related("subprojects")
         .order_by("-end_time"),
-        request,
+        selected_context,
     )
     recent_sessions = list(recent_sessions_qs[:200])
     return {
         "commitments": _timer_commitment_suggestions(
-            user, request, recent_sessions, active_keys
+            user, selected_context, recent_sessions, active_keys
         ),
         "habits": _timer_habit_suggestions(recent_sessions, active_keys, now),
         "recent": _timer_recent_suggestions(recent_sessions, active_keys),
@@ -285,7 +285,7 @@ def recommendation_candidate_id(project, subprojects):
     return f"project:{project.id}:subprojects:{subproject_ids}"
 
 
-def build_luna_suggestions(user, request):
+def build_luna_suggestions(user, selected_context):
     from core.services.luna_recommendations import LUNA_MODEL, rank_luna_candidates
     from core.services.recommendation_cache import (
         RecommendationPending, StaleRecommendation, generation_in_progress,
@@ -317,13 +317,12 @@ def build_luna_suggestions(user, request):
 
     effort = profile.luna_recommendation_effort
     provider = "luna"
+    scope = f"single:{selected_context.id}" if selected_context else "all:all"
     try:
-        selected_context, mode = get_active_context(request)
-        scope = f"{mode}:{selected_context.id if selected_context else 'all'}"
         if generation_in_progress(user, provider, scope):
             return LunaSuggestionResult(suggestions=[], pending=True)
-        candidates = build_recommendation_candidates(user, request)
-        context = build_recommendation_context(user, request, candidates)
+        candidates = build_recommendation_candidates(user, selected_context)
+        context = build_recommendation_context(user, selected_context, candidates)
     except Exception as exc:
         logger.warning("Luna context unavailable category=%s", type(exc).__name__)
         return LunaSuggestionResult(
@@ -333,7 +332,7 @@ def build_luna_suggestions(user, request):
     candidate_map = {candidate["id"]: candidate for candidate in candidates}
     stale_since = None
     version = f"luna:{LUNA_MODEL}:{effort}:v4"
-    cache_key = recommendation_cache_key(user, request, candidates, context) + version
+    cache_key = recommendation_cache_key(user, candidates, context) + version
     try:
         result = get_or_generate(
             user, provider, scope, cache_key,

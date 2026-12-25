@@ -32,7 +32,7 @@ export interface LogPrefill {
 /** The instant to send. While a prefilled field still shows its original
  *  second (and occurrence, in a repeated DST hour) the original string goes
  *  as it came, sub-second part and all; an edit sends the field's instant. */
-export function exactInstant(field: LocalTimeField, original: string | undefined): string | null {
+function exactInstant(field: LocalTimeField, original: string | undefined): string | null {
   if (!field.instant || !original) return field.instant;
   const second = (iso: string) => Math.floor(Date.parse(iso) / 1000);
   return second(field.instant) === second(original) ? original : field.instant;
@@ -42,7 +42,7 @@ export function exactInstant(field: LocalTimeField, original: string | undefined
    minute) and the start to an hour before, so "an hour, just now" is one
    tap; the length buttons move the start and keep the end. A prefill opens
    it on an exact stretch instead, to the second. */
-export function LogSessionForm({ pick, autoFocus, prefill = null }: { pick: ProjectPick; autoFocus: boolean; prefill?: LogPrefill | null }) {
+export function LogSessionForm({ pick, autoFocus, prefill }: { pick: ProjectPick; autoFocus: boolean; prefill?: LogPrefill | null }) {
   const finish = useFinishForm();
   const toast = useToast();
   const log = useLogSession();

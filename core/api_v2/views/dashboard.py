@@ -1,11 +1,14 @@
 import logging
-from datetime import datetime
 
 from django.db.models import prefetch_related_objects
-
-from .base import *
+from django.utils import timezone
+from drf_spectacular.utils import extend_schema
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
 from core.api_v2.commitments import serialize_commitment
+from core.api_v2.exceptions import V2APIView
 from core.api_v2.serializers import (
     ClientErrorRequestSerializer,
     DashboardResponseSerializer,
@@ -15,8 +18,15 @@ from core.api_v2.serializers import (
 )
 from core.services.dashboard import build_dashboard, build_dashboard_timeline, on_this_day
 from core.templatetags.markdown_render import markdown as render_markdown
-from core.utils import get_active_context
 from users.throttle import over_limit
+
+from .base import (
+    CONTEXT_PARAMETER,
+    _requested_context,
+    _serialize,
+    _session_prefetches,
+    _session_queryset,
+)
 
 logger = logging.getLogger("core.client")
 
@@ -63,8 +73,8 @@ def _serialize_timeline(timeline):
         "tracked_minutes": round(timeline["tracked_minutes"], 2),
         "start_date": timeline["start_day"],
         "end_date": timeline["date"],
-        "window_start": datetime.fromisoformat(timeline["window_start_iso"]),
-        "window_end": datetime.fromisoformat(timeline["window_end_iso"]),
+        "window_start": timeline["window_start"],
+        "window_end": timeline["window_end"],
         "window_start_hour": timeline["window_start_hour"],
         "window_end_hour": timeline["window_end_hour"],
         "ticks": timeline["ticks"],
@@ -132,21 +142,13 @@ class DashboardAPIView(V2APIView):
     permission_classes = [IsAuthenticated]
 
     @extend_schema(
-        parameters=[
-            OpenApiParameter(
-                "context",
-                OpenApiTypes.STR,
-                OpenApiParameter.QUERY,
-                description="Context ID or 'all'; defaults to all contexts.",
-            )
-        ],
+        parameters=[CONTEXT_PARAMETER],
         responses=DashboardResponseSerializer,
     )
     def get(self, request):
-        context_request = _context_request(request)
         return Response(
             _dashboard_payload(
-                build_dashboard(request.user, context=context_request)
+                build_dashboard(request.user, context=_requested_context(request))
             )
         )
 
@@ -204,12 +206,10 @@ class TimelineAPIView(V2APIView):
     def get(self, request):
         query = TimelineQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
-        context_request = _context_request(request)
-        context, _ = get_active_context(context_request)
         timeline = build_dashboard_timeline(
             request.user,
             start_date=query.validated_data.get("start"),
             end_date=query.validated_data.get("end"),
-            context=context,
+            context=_requested_context(request),
         )
         return Response(_serialize_timeline(timeline))

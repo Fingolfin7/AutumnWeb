@@ -42,12 +42,8 @@ class TimerRecommendationContextTests(TestCase):
             end_time=completed_at,
             note="Other-context history should remain evidence.",
         )
-        session = self.client.session
-        session["active_context_id"] = str(self.context.id)
-        session.save()
-        request = self.client.get("/api/v2/recommendations/luna/").wsgi_request
-        candidates = build_recommendation_candidates(self.user, request)
-        context = build_recommendation_context(self.user, request, candidates)
+        candidates = build_recommendation_candidates(self.user, self.context)
+        context = build_recommendation_context(self.user, self.context, candidates)
         self.assertNotIn(other_project.id, {candidate["project_id"] for candidate in candidates})
         self.assertIn(
             "Other-context history should remain evidence.",

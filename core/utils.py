@@ -128,17 +128,10 @@ def set_active_context(request: HttpRequest, context_id: str | None) -> None:
         request.session[ACTIVE_CONTEXT_SESSION_KEY] = str(context_id)
 
 
-def filter_by_active_context(
-    data: QuerySet[Projects | Sessions],
-    request: HttpRequest,
-    override_context_id: str | None = None,
+def filter_by_context(
+    data: QuerySet[Projects | Sessions], context: Context | None
 ) -> QuerySet:
-    """
-    Keep only rows belonging to the active context, or every row when there is
-    none.
-    """
-    context, _ = get_active_context(request, override_context_id=override_context_id)
-
+    """Keep only rows belonging to the context, or every row when there is none."""
     if context is None:
         return data
     if data.model is Projects:

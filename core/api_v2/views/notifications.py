@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from core.api_v2.exceptions import V2APIView
 from core.forms import ScheduledReminderForm
 from core.models import Commitment, ScheduledReminder
-from core.services.project_health import weekly_metric_progress
+from core.services.project_health import duration, weekly_metric_progress
 from core.services.proactive_notifications import (
     cancel_scheduled_reminder,
     create_scheduled_reminder,
@@ -27,16 +27,9 @@ from core.services.proactive_notifications import (
 )
 
 
-def _form_errors(form):
-    return {
-        field: [str(message) for message in messages]
-        for field, messages in form.errors.items()
-    }
-
-
 def _django_error(exc):
     if hasattr(exc, "message_dict"):
-        return {key: [str(value) for value in values] for key, values in exc.message_dict.items()}
+        return exc.message_dict
     return {"non_field_errors": [str(exc)]}
 
 
@@ -146,9 +139,6 @@ def _schedule_payload(schedule):
         "timezone": schedule.timezone,
         "local_date": schedule.anchor_date,
         "local_time": schedule.anchor_time,
-        # Pre-schema names, kept so existing callers don't break.
-        "anchor_date": schedule.anchor_date,
-        "anchor_time": schedule.anchor_time,
         "next_fire_at": schedule.next_fire_at,
         "snoozed_until": schedule.snoozed_until,
         "active": schedule.active,
@@ -175,7 +165,7 @@ def _form_data(data):
 def _validated_schedule_form(user, data):
     form = ScheduledReminderForm(_form_data(data), user=user)
     if not form.is_valid():
-        raise ValidationError(_form_errors(form))
+        raise ValidationError(form.errors)
     return form
 
 
@@ -474,15 +464,12 @@ class WeeklyReviewView(V2APIView):
             {**detail, "target_name": commitments[detail["commitment_id"]].target_name}
             for detail in summary["details"]
         ]
-        total = max(0, int(round(summary["total_minutes"] or 0)))
-        hours, minutes = divmod(total, 60)
-        duration_label = f"{hours}h {minutes}m" if hours and minutes else f"{hours}h" if hours else f"{minutes}m"
         return Response(
             {
                 **summary,
                 "week_start": week_start,
                 "week_end": week_start + timedelta(days=6),
-                "duration_label": duration_label,
+                "duration_label": duration(summary["total_minutes"]),
                 "details": details,
                 "metrics": weekly_metric_progress(
                     request.user, summary["window_start"], summary["window_end"], zone

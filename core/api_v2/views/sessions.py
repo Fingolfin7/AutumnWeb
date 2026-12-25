@@ -1,19 +1,57 @@
 import logging
 from statistics import median
 
-from .base import *
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+from drf_spectacular.utils import OpenApiResponse, extend_schema
+from rest_framework import status
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
+from core.api_v2.exceptions import V2APIView, _envelope, related_outcome
+from core.api_v2.filters import SessionFilterSpec
 from core.api_v2.serializers import (
+    CommitmentHistoryWarningSerializer,
+    RelatedSummarySerializer,
+    ResourceIncludeQuerySerializer,
     SessionBestMatchOrderQuerySerializer,
     SessionBestMatchOrderResponseSerializer,
+    SessionListQuerySerializer,
+    SessionListResponseSerializer,
+    SessionPatchRequestSerializer,
+    SessionRelatedSummaryQuerySerializer,
+    SessionResourceSerializer,
     SessionSplitRequestSerializer,
     SessionSplitResponseSerializer,
+    SessionTrackRequestSerializer,
 )
 from core.models import RecommendationUsage
-from core.services import rerank
+from core.search import DIRECT, RELATED, SESSION_ORDER
+from core.services import UNSET, SessionMutationService, StaleVersionError, rerank
 from core.services.recommendation_usage import collect_attempts, provider_attempt
 from core.services.semantic_search import matching_passages, session_texts
+from core.session_canonical import canonical_existing_session
+
+from .base import (
+    IF_MATCH_PARAMETER,
+    _add_session_reading,
+    _canonical_track_payload,
+    _check_session_reading,
+    _commitment_history_unaffected,
+    _even_allocation_pairs,
+    _explicit_allocation_pairs,
+    _get_session,
+    _parse_if_match,
+    _related_summary,
+    _resolve_project,
+    _resolve_subprojects,
+    _serialize,
+    _session_queryset,
+    _set_session_reading,
+    _validate_not_future,
+    _version_conflict,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +73,7 @@ def _list_rows(request, rows, *, searching, include_note, include_note_html):
             if session.pk in passages:
                 row["match_passage"] = passages[session.pk]
     return out
+
 
 class SessionsView(V2APIView):
     permission_classes = [IsAuthenticated]
@@ -114,7 +153,7 @@ class SessionsView(V2APIView):
         if "uuid" in data:
             existing = _session_queryset(request.user).filter(uuid=data["uuid"]).first()
             if existing is not None:
-                if _canonical_existing(existing) == _canonical_track_payload(
+                if canonical_existing_session(existing) == _canonical_track_payload(
                     project, allocations, data
                 ):
                     return Response(_serialize(existing), status=status.HTTP_200_OK)
@@ -349,10 +388,10 @@ class SessionDetailView(V2APIView):
                     session.pk,
                     user=request.user,
                     project=project if "project_id" in data else UNSET,
-                    start_time=data["start"] if "start" in data else UNSET,
-                    end_time=data["end"] if "end" in data else UNSET,
+                    start_time=data.get("start", UNSET),
+                    end_time=data.get("end", UNSET),
                     auto_stop_at=None if "end" in data else UNSET,
-                    note=data["note"] if "note" in data else UNSET,
+                    note=data.get("note", UNSET),
                     allocations=allocations,
                     expected_version=expected_version,
                 )

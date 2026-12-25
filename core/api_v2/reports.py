@@ -39,7 +39,7 @@ from core.chart_reports import SUPPORTED_CHARTS, build_chart_payload
 from core.models import Context, Projects, Sessions
 from core.search import search_sessions
 from core.totals import annotate_project_totals, rounded_session_minutes
-from core.utils import filter_by_active_context, filter_sessions_by_params
+from core.utils import filter_by_context, filter_sessions_by_params, get_active_context
 
 # Chart types the web page renders from legacy-shaped tallies/hierarchies.
 # They moved under this endpoint when the v1 API was removed (S12); the
@@ -381,11 +381,8 @@ class ReportChartsView(V2APIView):
         page_params = request.query_params.copy()
         for key in ("start_date", "end_date", "search"):
             page_params.pop(key, None)
-        sessions = filter_by_active_context(
-            sessions,
-            request,
-            override_context_id=request.query_params.get("context"),
-        )
+        context, _ = get_active_context(request, request.query_params.get("context"))
+        sessions = filter_by_context(sessions, context)
         sessions = filter_sessions_by_params(sessions, page_params, user=request.user)
         if spec.search is not None:
             sessions = search_sessions(

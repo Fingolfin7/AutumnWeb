@@ -14,7 +14,7 @@ from core.timeline import DEFAULT_RANGE, build_timeline
 from core.totals import session_minute_totals_since
 from core.utils import (
     calculate_daily_activity_streak,
-    filter_by_active_context,
+    filter_by_context,
     stop_expired_timers,
 )
 
@@ -159,14 +159,13 @@ def build_dashboard(user, *, context=None, now=None) -> dict:
 
     # Quick starts only need each subproject's identity and name.
     subprojects = Prefetch("subprojects", queryset=SubProjects.objects.only("id", "name"))
-    active_timers = (
+    active_timers = filter_by_context(
         Sessions.objects.filter(user=user, end_time__isnull=True)
         .select_related("project")
         .defer("project__description")
-        .prefetch_related(subprojects)
+        .prefetch_related(subprojects),
+        context,
     )
-    if context is not None:
-        active_timers = filter_by_active_context(active_timers, context)
     visible_timers = list(active_timers[:6])
     active_timers_count = active_timers.count() if len(visible_timers) > 5 else len(visible_timers)
     active_timers = visible_timers[:5]
@@ -179,9 +178,7 @@ def build_dashboard(user, *, context=None, now=None) -> dict:
         .order_by("-end_time")[:QUICK_START_LOOKBACK]
     )
 
-    health_projects = Projects.objects.filter(user=user)
-    if context is not None:
-        health_projects = filter_by_active_context(health_projects, context)
+    health_projects = filter_by_context(Projects.objects.filter(user=user), context)
 
     return {
         "project_health": project_health(health_projects, today=local_today, now=now),

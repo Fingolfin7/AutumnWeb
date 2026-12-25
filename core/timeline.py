@@ -329,8 +329,8 @@ def build_timeline(
         "now_label": timezone.localtime(now).strftime("%H:%M") if now_pct is not None else None,
         # The client ticks live blocks forward between polls; it needs the
         # window in absolute terms to do that without asking the server.
-        "window_start_iso": window_start.isoformat(),
-        "window_end_iso": window_end.isoformat(),
+        "window_start": window_start,
+        "window_end": window_end,
     }
 
 

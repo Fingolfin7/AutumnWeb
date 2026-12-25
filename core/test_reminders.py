@@ -2,7 +2,6 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from concurrent.futures import ThreadPoolExecutor
 
 from django.contrib.auth.models import User
-from django.core.exceptions import ValidationError
 from django.db import close_old_connections, connections
 from django.test import TestCase, TransactionTestCase
 
@@ -19,8 +18,6 @@ from core.utils import stop_expired_timers
 class TimerReminderServiceTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("reminder-user", password="password")
-        self.user.profile.timezone = "Europe/Prague"
-        self.user.profile.save(update_fields=["timezone"])
         self.project = Projects.objects.create(user=self.user, name="Reminder project")
         self.start = datetime(2026, 1, 15, 10, 0, tzinfo=dt_timezone.utc)
 
@@ -45,26 +42,6 @@ class TimerReminderServiceTests(TestCase):
 
         self.assertEqual(reminder.next_fire_at, self.start + timedelta(minutes=2))
         self.assertEqual(reminder.interval_seconds, None)
-
-    def test_profile_timezone_rejects_dst_gap_and_fold(self):
-        self.user.profile.timezone = "America/New_York"
-        self.user.profile.save(update_fields=["timezone"])
-        session = self.session()
-
-        with self.assertRaises(ValidationError):
-            create_timer_reminder(
-                user=self.user,
-                session=session,
-                mode="at",
-                at_local=datetime(2026, 3, 8, 2, 30),
-            )
-        with self.assertRaises(ValidationError):
-            create_timer_reminder(
-                user=self.user,
-                session=session,
-                mode="at",
-                at_local=datetime(2026, 11, 1, 1, 30),
-            )
 
     def test_interval_claim_skips_missed_occurrences(self):
         session = self.session()

@@ -393,7 +393,6 @@ class RelatedSummarySerializer(serializers.Serializer):
     counts = serializers.ListField(child=serializers.IntegerField())
     count = serializers.IntegerField()
     best = serializers.FloatField(allow_null=True)
-    loosen_to = serializers.FloatField(allow_null=True)
 
 
 class CommitmentHistoryWarningSerializer(serializers.Serializer):
@@ -1335,7 +1334,6 @@ class ChartHierarchyResponseSerializer(serializers.Serializer):
 class PreferenceContextSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     name = serializers.CharField()
-    color = serializers.CharField(allow_null=True)
 
 
 class BackgroundSerializer(serializers.Serializer):
@@ -1481,39 +1479,6 @@ class LunaRefreshRequestSerializer(serializers.Serializer):
 class LunaRefreshResponseSerializer(serializers.Serializer):
     refreshed = serializers.BooleanField()
     luna_recommendation_effort = serializers.CharField()
-
-
-class RecommendationUsageRequestSerializer(serializers.Serializer):
-    days = serializers.IntegerField(required=False, default=7, min_value=1, max_value=90)
-
-
-class RecommendationUsageSummarySerializer(serializers.Serializer):
-    provider_label = serializers.CharField()
-    provider = serializers.CharField()
-    model = serializers.CharField(allow_null=True)
-    effort = serializers.CharField(allow_null=True)
-    auth_route = serializers.CharField(allow_null=True)
-    calls = serializers.IntegerField()
-    failures = serializers.IntegerField()
-    known_usage = serializers.IntegerField()
-    known_cost = serializers.IntegerField()
-    input_total = serializers.IntegerField(allow_null=True)
-    cached_total = serializers.IntegerField(allow_null=True)
-    output_total = serializers.IntegerField(allow_null=True)
-    reasoning_total = serializers.IntegerField(allow_null=True)
-    cost_total = serializers.DecimalField(max_digits=16, decimal_places=8, allow_null=True)
-    average_ms = serializers.FloatField(allow_null=True)
-
-
-class RecommendationCacheHitSerializer(serializers.Serializer):
-    provider = serializers.CharField()
-    count = serializers.IntegerField()
-
-
-class RecommendationUsageResponseSerializer(serializers.Serializer):
-    days = serializers.IntegerField()
-    summary = RecommendationUsageSummarySerializer(many=True)
-    cache_hits = RecommendationCacheHitSerializer(many=True)
 
 
 class TimelineTickSerializer(serializers.Serializer):

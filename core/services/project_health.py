@@ -58,17 +58,17 @@ def remaining_to_target(project, readings, current):
     return project.metric_target - current
 
 
-def recent_rate(project, readings, current, now, days=PACE_DAYS):
-    """Movement per day over the last ``days`` (signed, in the metric's units),
+def recent_rate(project, readings, current, now):
+    """Movement per day over the last PACE_DAYS (signed, in the metric's units),
     or None without enough readings to tell."""
-    since = now - timedelta(days=days)
+    since = now - timedelta(days=PACE_DAYS)
     recent = [(when, value) for when, value in readings if when >= since]
     if project.metric_kind == "total":
-        return sum(value for _, value in recent) / days if recent else None
+        return sum(value for _, value in recent) / PACE_DAYS if recent else None
     older = [value for when, value in readings if when < since]
     if not older and len(recent) < 2:
         return None
-    return (current - (older[0] if older else recent[-1][1])) / days
+    return (current - (older[0] if older else recent[-1][1])) / PACE_DAYS
 
 
 def projected_at(project, readings, current, now, days_left):
@@ -113,8 +113,8 @@ def with_unit(value, unit):
     return f"{number(value)}{unit}" if unit[0] in "%°" else f"{number(value)} {unit}"
 
 
-def _duration(minutes):
-    total = max(0, int(round(minutes)))
+def duration(minutes):
+    total = max(0, round(minutes))
     hours, minutes = divmod(total, 60)
     if hours and minutes:
         return f"{hours}h {minutes}m"
@@ -154,7 +154,7 @@ def project_health(projects, *, today, now):
             if spent >= project.estimate_minutes:
                 over = spent - project.estimate_minutes
                 reasons.append(
-                    f"time budget used up ({_duration(over)} over)" if over >= 1 else "time budget used up"
+                    f"time budget used up ({duration(over)} over)" if over >= 1 else "time budget used up"
                 )
                 severity = "late"
         if project.metric_name and project.metric_target is not None:
@@ -199,9 +199,9 @@ def _window_change(kind, readings, start, end):
     return None if before is None else after - before
 
 
-def weekly_metric_progress(user, start, end, zone, *, weeks=BASELINE_WEEKS):
+def weekly_metric_progress(user, start, end, zone):
     """Each tracked number's movement in the reviewed week [start, end), against
-    the previous ``weeks`` weeks and what the target needs, with time alongside.
+    the previous BASELINE_WEEKS weeks and what the target needs, with time alongside.
 
     ``start`` and ``end`` are the review window's instants (local midnights in
     the account's zone), so readings land in the week the user saw them in.
@@ -218,7 +218,7 @@ def weekly_metric_progress(user, start, end, zone, *, weeks=BASELINE_WEEKS):
         week_change = _window_change(project.metric_kind, readings, start, end)
         earlier = [
             _window_change(project.metric_kind, readings, start - timedelta(weeks=n + 1), start - timedelta(weeks=n))
-            for n in range(weeks)
+            for n in range(BASELINE_WEEKS)
         ]
         earlier_known = [value for value in earlier if value is not None]
         readings_in_week = sum(1 for when, _ in readings if start <= when < end)
@@ -226,7 +226,7 @@ def weekly_metric_progress(user, start, end, zone, *, weeks=BASELINE_WEEKS):
             continue
         current = metric_value_at(project.metric_kind, readings, end)
         minutes = _minutes(project, start, end)
-        usual_minutes = _minutes(project, start - timedelta(weeks=weeks), start) / weeks
+        usual_minutes = _minutes(project, start - timedelta(weeks=BASELINE_WEEKS), start) / BASELINE_WEEKS
         needed = None
         left = remaining_to_target(project, readings, current)
         if left is not None and left > 0 and project.due_date:

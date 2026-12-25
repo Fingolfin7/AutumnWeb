@@ -1,10 +1,59 @@
-from .base import *
-from django.db.models import F
+from datetime import timedelta
 
-from core.celebrations import is_completion_transition
-from core.services.celebrations import project_completion_celebration
+from django.db import transaction
+from django.db.models import F
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
+from rest_framework import status
+from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from core.api_v2.exceptions import V2APIView, _envelope, related_outcome
+from core.api_v2.serializers import (
+    ProjectCreateRequestSerializer,
+    ProjectDetailResourceSerializer,
+    ProjectListItemSerializer,
+    ProjectListQuerySerializer,
+    ProjectListResponseSerializer,
+    ProjectMergePreviewQuerySerializer,
+    ProjectMergePreviewSerializer,
+    ProjectMergeRequestSerializer,
+    ProjectPatchRequestSerializer,
+    ProjectRelatedSummaryQuerySerializer,
+    ProjectResourceSerializer,
+    RelatedSummarySerializer,
+    SubprojectCreateRequestSerializer,
+    SubprojectListResponseSerializer,
+    SubprojectMergeRequestSerializer,
+    SubprojectPatchRequestSerializer,
+    SubprojectResourceSerializer,
+)
+from core.models import Context, Projects, SubProjects, Tag
+from core.search import search_projects, with_extra
+from core.services import DestructiveMutationService, DestructiveOperationError
+from core.services.celebrations import (
+    is_completion_transition,
+    project_completion_celebration,
+)
 from core.services.destructive import MergeChoiceRequired, project_merge_preview
-from core.api_v2.serializers import ProjectMergePreviewQuerySerializer, ProjectMergePreviewSerializer
+from core.services.embedding_sync import request_sync_on_commit
+from core.services.semantic_search import related_project_ids
+
+from .base import (
+    _as_start_datetime,
+    _conflict,
+    _get_project,
+    _get_subproject,
+    _parse_if_match,
+    _parse_owned_filter_ids,
+    _project_queryset,
+    _related_summary,
+    _resolve_context,
+    _resolve_project,
+    _resolve_tags,
+    _subproject_queryset,
+)
 
 
 PROJECT_IF_MATCH_PARAMETER = OpenApiParameter(
@@ -88,25 +137,13 @@ def _filtered_projects(request, serializer_class):
     if excluded_ids is not None:
         queryset = queryset.exclude(pk__in=excluded_ids)
 
-    current_timezone = timezone.get_current_timezone()
     if data.get("start_date") is not None:
-        start = timezone.make_aware(
-            datetime.combine(data["start_date"], time.min),
-            current_timezone,
-        )
-        queryset = queryset.filter(start_date__gte=start)
+        queryset = queryset.filter(start_date__gte=_as_start_datetime(data["start_date"]))
     if data.get("end_date") is not None:
-        end = timezone.make_aware(
-            datetime.combine(data["end_date"] + timedelta(days=1), time.min),
-            current_timezone,
+        queryset = queryset.filter(
+            start_date__lt=_as_start_datetime(data["end_date"] + timedelta(days=1))
         )
-        queryset = queryset.filter(start_date__lt=end)
     return data, queryset
-
-
-def _project_keyword_matches(queryset, term):
-    """The Projects API list's direct text matches (core.search.search_projects)."""
-    return search_projects(queryset, term)
 
 
 class ProjectRelatedSummaryView(V2APIView):
@@ -128,7 +165,7 @@ class ProjectRelatedSummaryView(V2APIView):
             related_project_ids(
                 request.user,
                 queryset,
-                _project_keyword_matches(queryset, term),
+                search_projects(queryset, term),
                 term,
                 limit=None,
                 cutoff=data.get("similarity"),
@@ -151,7 +188,7 @@ class ProjectsView(V2APIView):
         data, queryset = _filtered_projects(request, ProjectListQuerySerializer)
         # Last: related matches are drawn from what the other filters left.
         if data.get("search"):
-            matches = _project_keyword_matches(queryset, data["search"])
+            matches = search_projects(queryset, data["search"])
             if data.get("related"):
                 matches = with_extra(
                     queryset,
@@ -196,7 +233,7 @@ class ProjectsView(V2APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         if Projects.objects.filter(user=request.user, name=data["name"]).exists():
-            return _conflict(DestructiveOperationError("Project name already exists"))
+            return _conflict("Project name already exists")
         context = (
             _resolve_context(request.user, data["context_id"])
             if "context_id" in data
@@ -284,20 +321,17 @@ class ProjectDetailView(V2APIView):
                         new_name=data["name"],
                     )
                 updates = {}
-                for field in ('due_date', 'estimate_minutes'):
+                for field in ('description', 'status', 'due_date', 'estimate_minutes'):
                     if field in data:
                         updates[field] = data[field]
                 if 'metric' in data:
                     updates.update(_metric_updates(data['metric']))
-                if "description" in data:
-                    updates["description"] = data["description"]
-                if "status" in data:
-                    updates["status"] = data["status"]
                 if "context_id" in data:
                     updates["context_id"] = context.pk if context else None
                 if "start_date" in data:
                     updates["start_date"] = _as_start_datetime(data["start_date"])
-                if updates:
+                if data:
+                    updates["version"] = F("version") + 1
                     Projects.objects.filter(pk=project.pk).update(**updates)
                 if "description" in updates:
                     # update() bypasses post_save; the description is
@@ -305,10 +339,6 @@ class ProjectDetailView(V2APIView):
                     request_sync_on_commit(request.user.pk)
                 if tags is not None:
                     project.tags.set(tags)
-                if data:
-                    Projects.objects.filter(pk=project.pk).update(
-                        version=F("version") + 1
-                    )
         except DestructiveOperationError as exc:
             return _conflict(exc)
         project = _get_project(request.user, project.pk)
@@ -395,7 +425,7 @@ class ProjectMergeView(V2APIView):
                 )
             choices["plan_source_id"] = data["plan_source_id"]
         try:
-            merged, _ = DestructiveMutationService.merge_projects(
+            merged = DestructiveMutationService.merge_projects(
                 user=request.user,
                 project1_name=sources[0].name,
                 project2_name=sources[1].name,
@@ -449,9 +479,7 @@ class ProjectSubprojectsView(V2APIView):
         if SubProjects.objects.filter(
             user=request.user, parent_project=project, name=data["name"]
         ).exists():
-            return _conflict(
-                DestructiveOperationError("Subproject name already exists")
-            )
+            return _conflict("Subproject name already exists")
         subproject = SubProjects.objects.create(
             user=request.user,
             parent_project=project,
@@ -530,7 +558,6 @@ class SubprojectDetailView(V2APIView):
                     updates["start_date"] = _as_start_datetime(data["start_date"])
                 if data:
                     updates["version"] = F("version") + 1
-                if updates:
                     SubProjects.objects.filter(pk=subproject.pk).update(**updates)
         except DestructiveOperationError as exc:
             return _conflict(exc)

@@ -27,7 +27,7 @@ class NotificationPayloadTests(SimpleTestCase):
                     "actions": [
                         {
                             "action": "start",
-                            "label": "Start timer",
+                            "title": "Start timer",
                             "url": "/start_timer/?project_id=4",
                         },
                         {
@@ -42,7 +42,6 @@ class NotificationPayloadTests(SimpleTestCase):
 
         self.assertEqual(len(payload["actions"]), 2)
         self.assertEqual(payload["actions"][0]["title"], "Start timer")
-        self.assertEqual(payload["actions"][0]["label"], "Start timer")
         self.assertEqual(payload["actions"][1]["title"], "Snooze")
         self.assertEqual(payload["tag"], "autumn-scheduled_reminder-schedule-4:2026-08-30T16:30:00+00:00")
 

@@ -1,64 +1,5 @@
 from django.urls import path
 
-from core.api_v2.views import (
-    ClientErrorsView,
-    ContextDetailView,
-    ContextsView,
-    DashboardAPIView,
-    MeView,
-    OnThisDayView,
-    PreferencesView,
-    ProjectDetailView,
-    ProjectMergePreviewView,
-    ProjectMergeView,
-    ProjectRelatedSummaryView,
-    ProjectsView,
-    ProjectSubprojectsView,
-    LunaRecommendationsRefreshView,
-    LunaRecommendationsView,
-    RecommendationUsageView,
-    SessionDetailView,
-    SessionRelatedSummaryView,
-    SessionBestMatchOrderView,
-    SessionSplitView,
-    SessionsView,
-    TimerDetailView,
-    TimerReminderDetailView,
-    TimerRemindersView,
-    TimerRecommendationsView,
-    TimerRestartView,
-    TimersView,
-    TimerStopView,
-    SubprojectDetailView,
-    SubprojectMergeView,
-    TagDetailView,
-    TagsView,
-    TimelineAPIView,
-    InsightAttachmentDetailView,
-    InsightAttachmentsView,
-    InsightChatDetailView,
-    InsightChatBranchView,
-    InsightChatsView,
-    InsightOptionsView,
-    InsightSelectionView,
-    InsightStreamView,
-    NotificationPreferencesView,
-    NotificationScheduleDetailView,
-    NotificationSchedulesView,
-    NotificationScheduleSnoozeView,
-    PushStatusView,
-    PushSubscriptionsView,
-    PushTestView,
-    WeeklyReviewView,
-    AccountView,
-    ApiKeyView,
-    AvatarView,
-    BackgroundDownloadView,
-    BackgroundView,
-    ChatGPTLoginView,
-    SocialAccountDetailView,
-    SocialAccountsView,
-)
 from core.api_v2.commitments import (
     CommitmentAdjustmentsView,
     CommitmentDetailView,
@@ -80,6 +21,72 @@ from core.api_v2.import_export import (
 )
 from core.api_v2.backup import BackupPreviewView, BackupRestoreView, BackupSummaryView, BackupView
 from core.api_v2.readings import ProjectReadingsView, ProjectReadingDetailView
+from core.api_v2.views.account import (
+    AccountView,
+    ApiKeyView,
+    AvatarView,
+    BackgroundDownloadView,
+    BackgroundView,
+    ChatGPTLoginView,
+    SocialAccountDetailView,
+    SocialAccountsView,
+)
+from core.api_v2.views.contexts_tags import ContextDetailView, ContextsView, TagDetailView, TagsView
+from core.api_v2.views.dashboard import (
+    ClientErrorsView,
+    DashboardAPIView,
+    OnThisDayView,
+    TimelineAPIView,
+)
+from core.api_v2.views.insights import (
+    InsightAttachmentDetailView,
+    InsightAttachmentsView,
+    InsightChatBranchView,
+    InsightChatDetailView,
+    InsightChatsView,
+    InsightOptionsView,
+    InsightSelectionView,
+    InsightStreamView,
+)
+from core.api_v2.views.me import MeView, PreferencesView
+from core.api_v2.views.notifications import (
+    NotificationPreferencesView,
+    NotificationScheduleDetailView,
+    NotificationSchedulesView,
+    NotificationScheduleSnoozeView,
+    WeeklyReviewView,
+)
+from core.api_v2.views.projects import (
+    ProjectDetailView,
+    ProjectMergePreviewView,
+    ProjectMergeView,
+    ProjectRelatedSummaryView,
+    ProjectsView,
+    ProjectSubprojectsView,
+    SubprojectDetailView,
+    SubprojectMergeView,
+)
+from core.api_v2.views.push import PushStatusView, PushSubscriptionsView, PushTestView
+from core.api_v2.views.recommendations import (
+    LunaRecommendationsRefreshView,
+    LunaRecommendationsView,
+    TimerRecommendationsView,
+)
+from core.api_v2.views.sessions import (
+    SessionBestMatchOrderView,
+    SessionDetailView,
+    SessionRelatedSummaryView,
+    SessionSplitView,
+    SessionsView,
+)
+from core.api_v2.views.timers import (
+    TimerDetailView,
+    TimerReminderDetailView,
+    TimerRemindersView,
+    TimerRestartView,
+    TimersView,
+    TimerStopView,
+)
 
 
 app_name = "api_v2"
@@ -191,11 +198,6 @@ urlpatterns = [
         "recommendations/luna/refresh/",
         LunaRecommendationsRefreshView.as_view(),
         name="luna-recommendations-refresh",
-    ),
-    path(
-        "recommendations/usage/",
-        RecommendationUsageView.as_view(),
-        name="recommendation-usage",
     ),
     path("export/", ExportView.as_view(), name="export"),
     path("backup/", BackupView.as_view(), name="backup"),

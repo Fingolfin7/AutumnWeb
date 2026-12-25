@@ -37,7 +37,7 @@ class ProjectMetricsTests(TestCase):
     def test_merge_preserves_readings(self):
         other = Projects.objects.create(user=self.user, name='Second')
         reading = ProjectReading.objects.create(project=self.project, value=7)
-        merged, _ = DestructiveMutationService.merge_projects(user=self.user, project1_name=self.project.name, project2_name=other.name, new_project_name='Merged')
+        merged = DestructiveMutationService.merge_projects(user=self.user, project1_name=self.project.name, project2_name=other.name, new_project_name='Merged')
         reading.refresh_from_db()
         self.assertEqual(reading.project_id, merged.pk)
         self.assertEqual(merged.metric_name, 'Pages')

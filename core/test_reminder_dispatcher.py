@@ -32,7 +32,7 @@ class ShouldStartDispatcherTests(SimpleTestCase):
         ):
             with self.subTest(argv=argv):
                 self.assertFalse(
-                    should_start_dispatcher(argv, {"RUN_MAIN": "true"}, enabled=True)
+                    should_start_dispatcher(argv, {"RUN_MAIN": "true"})
                 )
 
 
@@ -40,9 +40,7 @@ class ShouldStartDispatcherTests(SimpleTestCase):
         for argv0 in ("gunicorn", "/app/.venv/bin/gunicorn"):
             with self.subTest(argv0=argv0):
                 self.assertFalse(
-                    should_start_dispatcher(
-                        [argv0, "AutumnWeb.wsgi:application"], {}, enabled=True
-                    )
+                    should_start_dispatcher([argv0, "AutumnWeb.wsgi:application"], {})
                 )
 
 

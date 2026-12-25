@@ -172,14 +172,10 @@ class InsightChatDetailSerializer(serializers.Serializer):
     branched_from = serializers.UUIDField(allow_null=True)
     title = serializers.CharField()
     model = serializers.CharField()
-    filters = serializers.SerializerMethodField()
+    filters = InsightFiltersSerializer(read_only=True)
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
     messages = InsightMessageSerializer(many=True)
-
-    @extend_schema_field(InsightFiltersSerializer)
-    def get_filters(self, chat):
-        return chat.get("filters", {}) if isinstance(chat, dict) else chat.filters
 
 
 class InsightModelOptionSerializer(serializers.Serializer):
@@ -203,36 +199,6 @@ class InsightOptionsSerializer(serializers.Serializer):
     )
 
 
-class InsightStreamRequestSerializer(serializers.Serializer):
-    chat_id = serializers.UUIDField(required=False)
-    answer_message_id = serializers.IntegerField(min_value=1, required=False, help_text="Answer this chat's final saved question with its original attachments.")
-    message = serializers.CharField(allow_blank=False)
-    attachment_ids = serializers.ListField(
-        child=serializers.UUIDField(),
-        required=False,
-        max_length=MAX_FILES_PER_MESSAGE,
-        help_text="Files uploaded with POST /api/v2/insights/attachments/ to send with this message.",
-    )
-    provider = serializers.CharField(required=False)
-    model = serializers.CharField(required=False)
-    reasoning_effort = serializers.CharField(required=False, allow_blank=True)
-    search = serializers.CharField(required=False, allow_blank=True)
-    related = serializers.BooleanField(required=False)
-    similarity = similarity_field()
-    project_name = serializers.CharField(required=False, allow_blank=True)
-    start_date = serializers.DateField(required=False)
-    end_date = serializers.DateField(required=False)
-    note_snippet = serializers.CharField(required=False, allow_blank=True)
-    context = InsightContextField(required=False, allow_null=True)
-    tags = serializers.ListField(child=serializers.IntegerField(), required=False)
-    include_projects = serializers.ListField(
-        child=serializers.IntegerField(), required=False
-    )
-    exclude_projects = serializers.ListField(
-        child=serializers.IntegerField(), required=False
-    )
-
-
 class InsightSelectionQuerySerializer(serializers.Serializer):
     chat_id = serializers.UUIDField(required=False)
     search = serializers.CharField(required=False, allow_blank=True)
@@ -250,6 +216,20 @@ class InsightSelectionQuerySerializer(serializers.Serializer):
     exclude_projects = serializers.ListField(
         child=serializers.IntegerField(), required=False
     )
+
+
+class InsightStreamRequestSerializer(InsightSelectionQuerySerializer):
+    answer_message_id = serializers.IntegerField(min_value=1, required=False, help_text="Answer this chat's final saved question with its original attachments.")
+    message = serializers.CharField(allow_blank=False)
+    attachment_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        required=False,
+        max_length=MAX_FILES_PER_MESSAGE,
+        help_text="Files uploaded with POST /api/v2/insights/attachments/ to send with this message.",
+    )
+    provider = serializers.CharField(required=False)
+    model = serializers.CharField(required=False)
+    reasoning_effort = serializers.CharField(required=False, allow_blank=True)
 
 
 class InsightSelectionSerializer(serializers.Serializer):
@@ -300,8 +280,6 @@ class InsightChatDetailView(V2APIView):
     permission_classes = [IsAuthenticated]
 
     def _chat(self, request, chat_id):
-        from rest_framework.exceptions import NotFound
-
         chat = LLMChat.objects.filter(user=request.user, pk=chat_id).first()
         if chat is None:
             raise NotFound("Chat not found.")

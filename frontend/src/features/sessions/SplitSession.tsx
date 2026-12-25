@@ -39,7 +39,7 @@ export function SplitSession({ session, projects, onSplit }: { session: SessionR
   const [first, setFirst] = useState(session.project.id);
   const [second, setSecond] = useState(session.project.id);
   const instant = at ? new Date(at).toISOString() : "";
-  const sizes = instant ? halves(session, instant) : null;
+  const sizes = halves(session, instant);
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -48,7 +48,7 @@ export function SplitSession({ session, projects, onSplit }: { session: SessionR
       { session, at: instant, note_to: noteTo, firstProjectId: first, secondProjectId: second },
       {
         onSuccess: (result) => {
-          onSplit(result.first as SessionRow);
+          onSplit(result.first);
           toast.success(`Split into ${formatJournalDuration(sizes[0])} and ${formatJournalDuration(sizes[1])}.`, {
             action: { label: "Open the second half", run: () => navigate(urls.updateSession(result.second.id)) },
           });

@@ -1,95 +1,32 @@
-from datetime import datetime, time, timedelta, timezone as datetime_timezone
-from types import SimpleNamespace
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from datetime import datetime, time, timedelta
 
-from django.conf import settings
-from django.core.exceptions import ObjectDoesNotExist
-from django.db import transaction
-from django.db.models import Count, FloatField, Prefetch, Q, Sum, Value
-from django.db.models.functions import Coalesce
+from django.db.models import Prefetch
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
-from rest_framework import serializers, status
+from drf_spectacular.utils import OpenApiParameter
+from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from core.api_v2.exceptions import V2APIView, _envelope, related_outcome
-from core.api_v2.filters import SessionFilterSpec
-from core.api_v2.serializers import (
-    ContextListResponseSerializer,
-    ContextResourceSerializer,
-    ContextWriteRequestSerializer,
-    CommitmentHistoryWarningSerializer,
-    MeSerializer,
-    ProjectCreateRequestSerializer,
-    ProjectDetailResourceSerializer,
-    ProjectListQuerySerializer,
-    ProjectListItemSerializer,
-    ProjectListResponseSerializer,
-    ProjectRelatedSummaryQuerySerializer,
-    ProjectMergeRequestSerializer,
-    ProjectPatchRequestSerializer,
-    ProjectResourceSerializer,
-    PreferencesRequestSerializer,
-    PreferencesResponseSerializer,
-    ResourceIncludeQuerySerializer,
-    RelatedSummarySerializer,
-    SessionListQuerySerializer,
-    SessionListResponseSerializer,
-    SessionRelatedSummaryQuerySerializer,
-    SessionPatchRequestSerializer,
-    SessionResourceSerializer,
-    SessionTrackRequestSerializer,
-    SubprojectCreateRequestSerializer,
-    SubprojectListResponseSerializer,
-    SubprojectMergeRequestSerializer,
-    SubprojectPatchRequestSerializer,
-    SubprojectResourceSerializer,
-    TagListResponseSerializer,
-    TagResourceSerializer,
-    TagWriteRequestSerializer,
-    TimerListResponseSerializer,
-    TimerNoteRequestSerializer,
-    TimerRestartRequestSerializer,
-    TimerStartRequestSerializer,
-    TimerStopRequestSerializer,
-)
+from core.api_v2.exceptions import _envelope
+from core.api_v2.serializers import SessionResourceSerializer
 from core.commitments import mutation_affects_ledger
 from core.models import Commitment, Context, ProjectReading, Projects, Sessions, SessionSubproject, SubProjects, Tag
-from core.search import DIRECT, RELATED, SESSION_ORDER, search_projects, with_extra
-from core.services.embedding_sync import request_sync_on_commit
+from core.services import even_split_bps
 from core.services.semantic_search import (
     SIMILARITY_CEILING,
     SIMILARITY_FLOOR,
     SIMILARITY_MARKS,
     SIMILARITY_STEP,
-    loosen_similarity,
     min_similarity,
-    related_project_ids,
 )
-from core.services import (
-    DestructiveMutationService,
-    DestructiveOperationError,
-    SessionMutationService,
-    StaleVersionError,
-    UNSET,
-    even_split_bps,
-)
-from core.session_canonical import (
-    canonical_existing_session,
-    canonical_instant,
-    canonical_session_content,
-)
+from core.session_canonical import canonical_session_content
 from core.totals import (
     annotate_project_totals,
     annotate_subproject_totals,
     project_session_count,
-    rounded_session_minutes,
     subproject_session_count,
 )
-from core.utils import stop_expired_timers
 
 
 MAX_FUTURE = timedelta(minutes=5)
@@ -99,6 +36,12 @@ IF_MATCH_PARAMETER = OpenApiParameter(
     location=OpenApiParameter.HEADER,
     required=False,
     description="Optional current integer session version.",
+)
+CONTEXT_PARAMETER = OpenApiParameter(
+    "context",
+    OpenApiTypes.STR,
+    OpenApiParameter.QUERY,
+    description="Context ID or 'all'; defaults to all contexts.",
 )
 
 
@@ -180,31 +123,26 @@ def _serialize(
     ).data
 
 
-def _context_request(request):
-    """Return a request-like context selector from the explicit ?context= parameter."""
-    raw_value = request.query_params.get("context")
+def _requested_context(request):
+    """The context named by ?context=, or None for all of them."""
     # API clients (CLI, MCP, the web app) state their scope explicitly. The
     # browser session's header switch must not silently narrow what
     # `autumn status` or an MCP `status` call sees, so no parameter means all.
-    if raw_value is None:
-        return SimpleNamespace(user=request.user, session={"active_context_id": "all"})
-    value = str(raw_value).strip()
+    value = request.query_params.get("context", "").strip()
     if not value or value.lower() == "all":
-        return SimpleNamespace(user=request.user, session={"active_context_id": "all"})
+        return None
     try:
         context_id = int(value)
-    except (TypeError, ValueError) as exc:
+    except ValueError as exc:
         raise ValidationError(
             {"context": ["Enter a context ID or 'all'."]}
         ) from exc
-    if not Context.objects.filter(user=request.user, pk=context_id).exists():
+    context = Context.objects.filter(user=request.user, pk=context_id).first()
+    if context is None:
         raise ValidationError(
             {"context": ["Context does not belong to this user."]}
         )
-    return SimpleNamespace(
-        user=request.user,
-        session={"active_context_id": str(context_id)},
-    )
+    return context
 
 
 def _parse_if_match(request):
@@ -213,7 +151,7 @@ def _parse_if_match(request):
         return None
     try:
         return int(raw_value)
-    except (TypeError, ValueError) as exc:
+    except ValueError as exc:
         raise ValidationError({"If-Match": ["Enter an integer version."]}) from exc
 
 
@@ -243,7 +181,7 @@ def _commitment_history_unaffected(user, instants):
 
 
 def _validate_not_future(value, field_name):
-    if value > timezone.now().astimezone(datetime_timezone.utc) + MAX_FUTURE:
+    if value > timezone.now() + MAX_FUTURE:
         raise ValidationError({field_name: ["The timestamp is in the future."]})
 
 
@@ -275,14 +213,6 @@ def _resolve_subprojects(user, project, subproject_ids):
             }
         )
     return subprojects
-
-
-def _canonical_instant(value):
-    return canonical_instant(value)
-
-
-def _canonical_existing(session):
-    return canonical_existing_session(session)
 
 
 def _canonical_track_payload(project, allocations, data):
@@ -403,7 +333,7 @@ def _parse_owned_filter_ids(raw_value, *, field_name, model, user):
         values = frozenset(int(part.strip()) for part in parts)
         if any(value <= 0 for value in values):
             raise ValueError
-    except (AttributeError, TypeError, ValueError) as exc:
+    except ValueError as exc:
         raise ValidationError(
             {field_name: ["Enter comma-separated positive integer IDs."]}
         ) from exc
@@ -417,9 +347,9 @@ def _parse_owned_filter_ids(raw_value, *, field_name, model, user):
     return values
 
 
-def _conflict(exc):
+def _conflict(reason):
     return Response(
-        _envelope("conflict", str(exc)),
+        _envelope("conflict", str(reason)),
         status=status.HTTP_409_CONFLICT,
     )
 
@@ -442,11 +372,8 @@ def _delete_target_or_none(model, user, object_id, label):
 def _related_summary(user, outcome, requested_similarity):
     default = round(min_similarity(user), 2)
     similarity = default if requested_similarity is None else requested_similarity
-    available = outcome.included
-    scores = outcome.scores if available else []
-    best = outcome.best if available else None
     return {
-        "available": available,
+        "available": outcome.included,
         "similarity": similarity,
         "default": default,
         "floor": SIMILARITY_FLOOR,
@@ -456,12 +383,7 @@ def _related_summary(user, outcome, requested_similarity):
             {"label": label, "value": value}
             for label, value in SIMILARITY_MARKS
         ],
-        "counts": outcome.counts() if available else [],
-        "count": sum(1 for score in scores if score >= similarity),
-        "best": best,
-        "loosen_to": loosen_similarity(best, similarity) if available else None,
+        "counts": outcome.counts() if outcome.included else [],
+        "count": sum(1 for score in outcome.scores if score >= similarity),
+        "best": outcome.best,
     }
-
-
-
-__all__ = [name for name in globals() if not name.startswith("__")]

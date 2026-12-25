@@ -1,7 +1,6 @@
 """Atomic destructive mutations for projects and their related metadata."""
 
 from django.db import transaction
-from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
@@ -33,7 +32,6 @@ def _ensure_unprotected(*, kind, target):
 
 
 def _mark_commitments_dirty(user):
-    # This slice intentionally chooses the conservative user-wide invalidation.
     Commitment.objects.filter(user=user).update(needs_recompute=True)
 
 
@@ -49,7 +47,6 @@ class MergeChoiceRequired(DestructiveOperationError):
 
 
 PLAN_FIELDS = ("due_date", "estimate_minutes", "metric_start", "metric_target")
-METRIC_FIELDS = ("metric_name", "metric_unit", "metric_kind", "metric_start", "metric_target")
 
 
 def _metric_signature(project, reading_count):
@@ -79,6 +76,16 @@ def _unique_name(name, taken, suffix):
         candidate = f"{name} ({suffix}) {counter}"
         counter += 1
     return candidate
+
+
+def _merged_description(first, second):
+    parts = [f"Merged from '{first.name}' and '{second.name}'"]
+    parts += [
+        f"--- {source.name} Description ---\n{source.description}"
+        for source in (first, second)
+        if source.description
+    ]
+    return "\n\n".join(parts).strip()
 
 
 def project_merge_preview(project1, project2):
@@ -194,14 +201,13 @@ class DestructiveMutationService:
                     f"{names[1]}). Choose the merged project's context.",
                 )
             context = project1.context
-        if preview["plan_conflicts"]:
-            if plan_source_id not in (project1.pk, project2.pk):
-                raise MergeChoiceRequired(
-                    "plan_source_id",
-                    "The projects have different plans ("
-                    + ", ".join(f.replace("_", " ") for f in preview["plan_conflicts"])
-                    + "). Choose whose plan to keep.",
-                )
+        if preview["plan_conflicts"] and plan_source_id not in (project1.pk, project2.pk):
+            raise MergeChoiceRequired(
+                "plan_source_id",
+                "The projects have different plans ("
+                + ", ".join(f.replace("_", " ") for f in preview["plan_conflicts"])
+                + "). Choose whose plan to keep.",
+            )
         preferred, other = (
             (project2, project1) if plan_source_id == project2.pk else (project1, project2)
         )
@@ -226,20 +232,6 @@ class DestructiveMutationService:
                     if p.metric_name and getattr(p, field) is not None
                 ]
                 plan[field] = values[0] if values else None
-        tags = list(project1.tags.all()) + list(project2.tags.all())
-
-        merged_description = (
-            f"Merged from '{project1.name}' and '{project2.name}'\n\n"
-        )
-        if project1.description:
-            merged_description += (
-                f"--- {project1.name} Description ---\n{project1.description}\n\n"
-            )
-        if project2.description:
-            merged_description += (
-                f"--- {project2.name} Description ---\n{project2.description}\n\n"
-            )
-        merged_description = merged_description.strip()
 
         merged_project = Projects.objects.create(
             user=user,
@@ -247,7 +239,7 @@ class DestructiveMutationService:
             start_date=min(project1.start_date, project2.start_date),
             last_updated=max(project1.last_updated, project2.last_updated),
             status="active",
-            description=merged_description,
+            description=_merged_description(project1, project2),
             context=context,
             **plan,
         )
@@ -255,56 +247,29 @@ class DestructiveMutationService:
             # save() files a project without one under General; keep the choice.
             Projects.objects.filter(pk=merged_project.pk).update(context=None)
             merged_project.context = None
-        merged_project.tags.set({tag.pk: tag for tag in tags}.values())
+        merged_project.tags.set([*project1.tags.all(), *project2.tags.all()])
 
         project1.readings.update(project=merged_project)
         project2.readings.update(project=merged_project)
 
-        for session in project1.sessions.all():
-            session.project = merged_project
-            session.version = (session.version or 1) + 1
-            session.save(update_fields=["project", "version"])
-        for session in project2.sessions.all():
-            session.project = merged_project
-            session.version = (session.version or 1) + 1
-            session.save(update_fields=["project", "version"])
-
-        project1_subprojects = list(project1.subprojects.all())
-        project2_subprojects = list(project2.subprojects.all())
-        existing_subproject_names = set()
-
-        for subproject in project1_subprojects:
-            original_name = subproject.name
-            new_name = original_name
-            if new_name in existing_subproject_names:
-                new_name = f"{original_name} ({project1.name})"
-                counter = 1
-                while new_name in existing_subproject_names:
-                    new_name = f"{original_name} ({project1.name}) {counter}"
-                    counter += 1
-            subproject.name = new_name
-            subproject.parent_project = merged_project
-            subproject.save(update_fields=["name", "parent_project"])
-            existing_subproject_names.add(new_name)
-
-        for subproject in project2_subprojects:
-            original_name = subproject.name
-            new_name = original_name
-            if new_name in existing_subproject_names:
-                new_name = f"{original_name} ({project2.name})"
-                counter = 1
-                while new_name in existing_subproject_names:
-                    new_name = f"{original_name} ({project2.name}) {counter}"
-                    counter += 1
-            subproject.name = new_name
-            subproject.parent_project = merged_project
-            subproject.save(update_fields=["name", "parent_project"])
-            existing_subproject_names.add(new_name)
+        subproject_names = set()
+        for project in (project1, project2):
+            for session in project.sessions.all():
+                session.project = merged_project
+                session.version += 1
+                session.save(update_fields=["project", "version"])
+            for subproject in project.subprojects.all():
+                subproject.name = _unique_name(
+                    subproject.name, subproject_names, project.name
+                )
+                subproject.parent_project = merged_project
+                subproject.save(update_fields=["name", "parent_project"])
+                subproject_names.add(subproject.name)
 
         project1.delete()
         project2.delete()
         _mark_commitments_dirty(user)
-        return merged_project, project1_subprojects + project2_subprojects
+        return merged_project
 
     @staticmethod
     @transaction.atomic
@@ -339,10 +304,7 @@ class DestructiveMutationService:
         # Postgres rejects FOR UPDATE with DISTINCT, so collect the ids first
         # and lock by pk. Safe: everything runs in this one transaction.
         affected_ids = list(
-            Sessions.objects.filter(
-                Q(subproject_links__subproject=subproject1)
-                | Q(subproject_links__subproject=subproject2)
-            )
+            Sessions.objects.filter(subproject_links__subproject__in=source_ids)
             .values_list("pk", flat=True)
             .distinct()
         )
@@ -355,36 +317,18 @@ class DestructiveMutationService:
         offending_session_ids = []
         for session in affected_sessions:
             links = list(session.subproject_links.all())
-            allocation_total = sum(link.allocation_bp for link in links)
-            merged_bp = sum(
-                link.allocation_bp
-                for link in links
-                if link.subproject_id in source_ids
-            )
             invalid_links = any(
-                not 1 <= link.allocation_bp <= 10000
-                or link.subproject.user_id != session.user_id
+                link.subproject.user_id != session.user_id
                 or link.subproject.parent_project_id != session.project_id
                 for link in links
             )
-            if invalid_links or allocation_total > 10000 or merged_bp > 10000:
+            if invalid_links or sum(link.allocation_bp for link in links) > 10000:
                 offending_session_ids.append(session.pk)
         if offending_session_ids:
             ids = ", ".join(map(str, offending_session_ids))
             raise DestructiveOperationError(
                 f"Cannot merge subprojects; invalid partitioned allocations in sessions: {ids}"
             )
-
-        merged_description = f"Merged from '{name1}' and '{name2}'\n\n"
-        if subproject1.description:
-            merged_description += (
-                f"--- {name1} Description ---\n{subproject1.description}\n\n"
-            )
-        if subproject2.description:
-            merged_description += (
-                f"--- {name2} Description ---\n{subproject2.description}\n\n"
-            )
-        merged_description = merged_description.strip()
 
         merged_subproject = SubProjects.objects.create(
             user=user,
@@ -394,7 +338,7 @@ class DestructiveMutationService:
             last_updated=max(
                 subproject1.last_updated, subproject2.last_updated
             ),
-            description=merged_description,
+            description=_merged_description(subproject1, subproject2),
             completed_at=max(subproject1.completed_at, subproject2.completed_at) if subproject1.completed_at and subproject2.completed_at else None,
         )
 
@@ -422,7 +366,7 @@ class DestructiveMutationService:
                     for subproject, allocation_bp in allocations
                 ]
             )
-            session.version = (session.version or 1) + 1
+            session.version += 1
             session.save(update_fields=["version"])
 
         subproject1.delete()

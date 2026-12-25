@@ -636,7 +636,7 @@ class CommitmentAdjustmentsView(V2APIView):
         commitment.needs_recompute = True
         commitment.version += 1
         commitment.save(update_fields=["needs_recompute", "version"])
-        reconcile_commitment(commitment, force=True)
+        reconcile_commitment(commitment)
         commitment.refresh_from_db()
         return Response(
             {

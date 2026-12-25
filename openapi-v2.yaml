@@ -2354,34 +2354,6 @@ paths:
                 $ref: '#/components/schemas/TimerSuggestionGroups'
           description: ''
       x-autumn-mcp: include
-  /api/v2/recommendations/usage/:
-    post:
-      operationId: recommendations_usage_create
-      tags:
-      - recommendations
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RecommendationUsageRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/RecommendationUsageRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/RecommendationUsageRequest'
-      security:
-      - basicAuth: []
-      - cookieAuth: []
-      - tokenAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RecommendationUsageResponse'
-          description: ''
-      x-autumn-mcp: exclude
   /api/v2/reports/charts/:
     get:
       operationId: reports_charts_list
@@ -5825,26 +5797,6 @@ components:
         chat_id:
           type: string
           format: uuid
-        answer_message_id:
-          type: integer
-          minimum: 1
-          description: Answer this chat's final saved question with its original attachments.
-        message:
-          type: string
-        attachment_ids:
-          type: array
-          items:
-            type: string
-            format: uuid
-          description: Files uploaded with POST /api/v2/insights/attachments/ to send
-            with this message.
-          maxItems: 5
-        provider:
-          type: string
-        model:
-          type: string
-        reasoning_effort:
-          type: string
         search:
           type: string
         related:
@@ -5889,6 +5841,26 @@ components:
           type: array
           items:
             type: integer
+        answer_message_id:
+          type: integer
+          minimum: 1
+          description: Answer this chat's final saved question with its original attachments.
+        message:
+          type: string
+        attachment_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Files uploaded with POST /api/v2/insights/attachments/ to send
+            with this message.
+          maxItems: 5
+        provider:
+          type: string
+        model:
+          type: string
+        reasoning_effort:
+          type: string
       required:
       - message
     InsightUsage:
@@ -6480,11 +6452,7 @@ components:
           type: integer
         name:
           type: string
-        color:
-          type: string
-          nullable: true
       required:
-      - color
       - id
       - name
     PreferencesResponse:
@@ -7148,102 +7116,6 @@ components:
           maxLength: 2048
       required:
       - endpoint
-    RecommendationCacheHit:
-      type: object
-      properties:
-        provider:
-          type: string
-        count:
-          type: integer
-      required:
-      - count
-      - provider
-    RecommendationUsageRequest:
-      type: object
-      properties:
-        days:
-          type: integer
-          maximum: 90
-          minimum: 1
-          default: 7
-    RecommendationUsageResponse:
-      type: object
-      properties:
-        days:
-          type: integer
-        summary:
-          type: array
-          items:
-            $ref: '#/components/schemas/RecommendationUsageSummary'
-        cache_hits:
-          type: array
-          items:
-            $ref: '#/components/schemas/RecommendationCacheHit'
-      required:
-      - cache_hits
-      - days
-      - summary
-    RecommendationUsageSummary:
-      type: object
-      properties:
-        provider_label:
-          type: string
-        provider:
-          type: string
-        model:
-          type: string
-          nullable: true
-        effort:
-          type: string
-          nullable: true
-        auth_route:
-          type: string
-          nullable: true
-        calls:
-          type: integer
-        failures:
-          type: integer
-        known_usage:
-          type: integer
-        known_cost:
-          type: integer
-        input_total:
-          type: integer
-          nullable: true
-        cached_total:
-          type: integer
-          nullable: true
-        output_total:
-          type: integer
-          nullable: true
-        reasoning_total:
-          type: integer
-          nullable: true
-        cost_total:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,8}(?:\.\d{0,8})?$
-          nullable: true
-        average_ms:
-          type: number
-          format: double
-          nullable: true
-      required:
-      - auth_route
-      - average_ms
-      - cached_total
-      - calls
-      - cost_total
-      - effort
-      - failures
-      - input_total
-      - known_cost
-      - known_usage
-      - model
-      - output_total
-      - provider
-      - provider_label
-      - reasoning_total
     RelatedEnum:
       enum:
       - included
@@ -7286,10 +7158,6 @@ components:
           type: number
           format: double
           nullable: true
-        loosen_to:
-          type: number
-          format: double
-          nullable: true
       required:
       - available
       - best
@@ -7298,7 +7166,6 @@ components:
       - counts
       - default
       - floor
-      - loosen_to
       - marks
       - similarity
       - step

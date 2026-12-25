@@ -12,6 +12,8 @@ from rest_framework.exceptions import (
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.services.semantic_search import RelatedOutcome
+
 
 def _envelope(code, message, details=None):
     return {
@@ -58,8 +60,6 @@ SIMILARITY_HEADER = "X-Autumn-Related-Similarity"
 
 def related_outcome(request):
     """The request's RelatedOutcome, reported back in the X-Autumn-Related header."""
-    from core.services.semantic_search import RelatedOutcome
-
     outcome = getattr(request, "_related_outcome", None)
     if outcome is None:
         outcome = request._related_outcome = RelatedOutcome()
@@ -71,13 +71,6 @@ class V2APIView(APIView):
         return v2_exception_handler
 
     def finalize_response(self, request, response, *args, **kwargs):
-        # Content negotiation can itself raise (most visibly on SSE views). If
-        # the exception handler turns that into a DRF Response, older DRF
-        # versions expect these attributes to exist before finalizing it.
-        if isinstance(response, Response) and not hasattr(request, "accepted_renderer"):
-            renderer, media_type = self.perform_content_negotiation(request, force=True)
-            request.accepted_renderer = renderer
-            request.accepted_media_type = media_type
         response = super().finalize_response(request, response, *args, **kwargs)
         # With search + related=true: "included", or "unavailable" when the
         # result is keyword-only (no key, AI off, nothing embedded yet, or

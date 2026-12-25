@@ -11,7 +11,6 @@ from core.services.push import (
     disable_subscription,
     enqueue_push_test,
     save_subscription,
-    validate_endpoint,
     vapid_configuration,
 )
 
@@ -102,8 +101,9 @@ class PushSubscriptionsView(V2APIView):
         serializer = PushUnsubscribeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            endpoint = validate_endpoint(serializer.validated_data["endpoint"])
-            subscription = disable_subscription(user=request.user, endpoint=endpoint)
+            subscription = disable_subscription(
+                user=request.user, endpoint=serializer.validated_data["endpoint"]
+            )
         except PushValidationError as exc:
             raise ValidationError({"endpoint": [str(exc)]}) from exc
         return Response({"removed": subscription is not None})

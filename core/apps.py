@@ -24,7 +24,7 @@ class CoreConfig(AppConfig):
                     start_dispatcher_thread,
                 )
 
-                if should_start_dispatcher(sys.argv, os.environ, enabled=True):
+                if should_start_dispatcher(sys.argv, os.environ):
                     start_dispatcher_thread()
         except Exception:
             logger.exception("Could not start the timer reminder dispatcher thread.")

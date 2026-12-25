@@ -113,7 +113,7 @@ class CommitmentRevisionServiceTests(TestCase):
                 effective_at=datetime(2026, 1, 2, 12, 30, tzinfo=UTC),
             )
             CommitmentEditService.restart(
-                keep.pk, user=self.user, keep_balance=True, changes=None
+                keep.pk, user=self.user, keep_balance=True, changes={}
             )
 
         keep.refresh_from_db()
@@ -139,7 +139,7 @@ class CommitmentRevisionServiceTests(TestCase):
             recompute_commitment(reset)
         with freeze_time("2026-01-02 13:00:00+00:00"):
             CommitmentEditService.restart(
-                reset.pk, user=self.user, keep_balance=False, changes=None
+                reset.pk, user=self.user, keep_balance=False, changes={}
             )
         self.assertFalse(
             reset.adjustments.filter(
