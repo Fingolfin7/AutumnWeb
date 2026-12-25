@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from "react";
+import { pluralize } from "@/lib/format";
 import { fmtHours } from "./data";
 import { cellTitle, type LanesModel } from "./lanes";
 
@@ -33,7 +34,7 @@ export function Lanes({ model }: { model: LanesModel }) {
               className="lanes-row"
               role="listitem"
               tabIndex={0}
-              aria-label={`${lane.name}: ${fmtHours(lane.total)} over ${lane.cells.length} ${model.bucket}${lane.cells.length === 1 ? "" : "s"}`}
+              aria-label={`${lane.name}: ${fmtHours(lane.total)} over ${pluralize(lane.cells.length, model.bucket)}`}
               style={{ "--lane": lane.color } as CSSProperties}
             >
               <span className="lanes-label">

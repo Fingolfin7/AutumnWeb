@@ -114,7 +114,7 @@ export function buildChartQuery(
 
 type Named = { id: number; name: string };
 
-/* The applied narrowing filters echoed back (utils.summarise_search_filters):
+/* The applied narrowing filters echoed back:
    dates only when they are in the URL, ids resolved to names. `related` is the
    state of the chart on screen, shown only for a related search. */
 export function describeFilters(

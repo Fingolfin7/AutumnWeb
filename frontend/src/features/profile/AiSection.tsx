@@ -46,7 +46,7 @@ export function AiSection({
 }) {
   const toast = useToast();
   const qc = useQueryClient();
-  const login = useChatGPTLogin(true);
+  const login = useChatGPTLogin();
   const configured = prefs.configured_api_keys;
   const [keyDrafts, setKeyDrafts] = useState<Record<KeyProvider, string>>({ gemini: "", openai: "", claude: "" });
   const [keyErrors, setKeyErrors] = useState<Partial<Record<KeyProvider, string>>>({});
@@ -65,7 +65,6 @@ export function AiSection({
   useOnCodexConnected(login.data, onConnected);
 
   const setLogin = (data: unknown) => qc.setQueryData(meKeys.chatgpt(), data);
-  const refreshPrefs = () => void qc.invalidateQueries({ queryKey: keys.preferences() });
 
   const start = useMutation({
     mutationFn: startChatGPTLogin,
@@ -79,7 +78,7 @@ export function AiSection({
     mutationFn: disconnectChatGPT,
     onSuccess: () => {
       setLogin({ status: "disconnected" });
-      refreshPrefs();
+      void qc.invalidateQueries({ queryKey: keys.preferences() });
       toast.success("Disconnected Codex.");
     },
     onError: (error) => toast.error(errorMessage(error)),
@@ -117,7 +116,7 @@ export function AiSection({
         <div className="field"><label htmlFor={`${provider}_api_key`}>API key</label><input type="password" id={`${provider}_api_key`} autoComplete="new-password" value={keyDrafts[provider]} onChange={event => setKeyDrafts(current => ({ ...current, [provider]: event.target.value }))} placeholder={`Paste ${KEY_LABELS[provider]} key`} />
           {provider === "openai" ? <small className="muted">{connected ? "Used after Codex if its quota is unavailable." : "A profile key can be used for Insights and related search."} {configured.openai ? "Fallback stored" : "None"}</small> : null}
           {keyErrors[provider] ? <p role="alert" className="text-red">{keyErrors[provider]}</p> : null}
-          <div className="form-actions"><button type="button" className="btn btn--secondary" disabled={!keyDrafts[provider].trim() || keyChange.isPending} onClick={() => keyChange.mutate({ provider, clear: false })}>Save key</button>{configured[provider] ? <button type="button" className="btn btn--quiet" disabled={keyChange.isPending} onClick={() => keyChange.mutate({ provider, clear: true })}>Remove key</button> : null}</div>
+          <div className="form-actions"><button type="button" className="btn" disabled={!keyDrafts[provider].trim() || keyChange.isPending} onClick={() => keyChange.mutate({ provider, clear: false })}>Save key</button>{configured[provider] ? <button type="button" className="btn btn--quiet" disabled={keyChange.isPending} onClick={() => keyChange.mutate({ provider, clear: true })}>Remove key</button> : null}</div>
         </div></details>)}</div>
       <div className="profile-codex-row">
           <strong>Codex</strong>
@@ -165,7 +164,7 @@ export function AiSection({
             <p className="muted profile-codex-code">Autumn checks for the authorization every few seconds.</p>
             <button
               type="button"
-              className="btn btn--secondary u-mt-4"
+              className="btn u-mt-4"
               onClick={() => complete.mutate()}
               disabled={complete.isPending}
             >
@@ -175,7 +174,7 @@ export function AiSection({
         </div>
       ) : null}
 
-      {prefs.ai_features_enabled && configured.openai ? (
+      {configured.openai ? (
         <div className="profile-default-item profile-luna">
           <label htmlFor="search_ranker">AI ordering for Best match</label>
           <select id="search_ranker" value={searchRanker} onChange={(event) => onSearchRanker(event.target.value as Prefs["search_ranker"])}>

@@ -266,17 +266,17 @@ function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean 
             </div>
 
             {mode === "after" ? (
-              <div className="rm-panel rm-panel--after">
+              <div>
                 <AmountUnit label="Notify me once after" id="reminder" amount={afterAmount} unit={afterUnit} onAmount={setAfterAmount} onUnit={setAfterUnit} />
               </div>
             ) : null}
             {mode === "interval" ? (
-              <div className="rm-panel rm-panel--interval">
+              <div>
                 <AmountUnit label="Notify me every" id="interval" amount={intervalAmount} unit={intervalUnit} onAmount={setIntervalAmount} onUnit={setIntervalUnit} />
               </div>
             ) : null}
             {mode === "at" ? (
-              <div className="rm-panel rm-panel--at">
+              <div>
                 <div className="field">
                   <label htmlFor="reminder-at">Date and time</label>
                   <input type="datetime-local" id="reminder-at" step={60} value={at} onChange={(event) => setAt(event.target.value)} aria-describedby="reminder-timezone" />
@@ -338,7 +338,7 @@ function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean 
                 Use <span className="mono">{"{project}"}</span> and <span className="mono">{"{elapsed}"}</span> to include live timer details.
               </p>
             </div>
-            <label className="check-row rm-auto-stop">
+            <label className="check-row">
               <input type="checkbox" checked={notifyOnAutoStop} onChange={(event) => setNotifyOnAutoStop(event.target.checked)} />
               <span>Notify me when this timer auto-stops</span>
             </label>

@@ -5,7 +5,7 @@ import { AppLink, urls } from "@/app/links";
 import { useAllProjects, useContexts, useTags } from "@/api/meta";
 import type { Commitment } from "@/api/types";
 import { periodLabel } from "@/features/commitments/formModel";
-import { CommitmentTarget } from "@/features/commitments/RelatedCommitments";
+import { CommitmentTarget } from "@/features/commitments/CommitmentTarget";
 import { aggregationLabel } from "@/features/commitments/scope";
 import { pluralize } from "@/lib/format";
 import { useRecentPeriods, useSubprojectNames } from "./api";

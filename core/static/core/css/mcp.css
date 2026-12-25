@@ -9,39 +9,11 @@
    surface is OPAQUE (--slab-solid) instead of the translucent .slab: the
    backdrop photo frames the page but never sits behind consent text.
 
-   The account row is the hero. Each account wears a tile with its initial;
-   on the consent page the tile turns amber when that account is shared, so
-   the selection reads at a glance. The native checkbox stays visible, so the
+   The native checkbox stays visible beside an account's amber tile, so the
    state never depends on colour or on :has() support.
 
    Rows on the connections page are bands (hairline-separated, no fill); only
    the controls a person ticks get a well.
-
-   CLASS INDEX
-     Frame        .mcp .mcp--narrow .mcp--wide .mcp-head .mcp-title .mcp-lede
-                  .mcp-name .mcp-identity .mcp-identity-facts
-                  .mcp-identity-fact .mcp-identity-host .mcp-identity-note
-     Surfaces     .mcp-panel .mcp-section .mcp-fieldset .mcp-panel-head
-                  .mcp-panel-title .mcp-section-title .mcp-panel-note
-                  .mcp-section-note .mcp-panel-body .mcp-panel-foot
-                  .mcp-panel-foot-note .mcp-count
-     Accounts     .mcp-choices .mcp-choice .mcp-row .mcp-tile .mcp-tile--primary
-                  .mcp-account-text .mcp-account-name .mcp-account-role
-                  .mcp-flag .mcp-add .mcp-add--indent .mcp-add-icon
-                  .mcp-add-title .mcp-select .mcp-hint
-     Permissions  .mcp-perms .mcp-perm .mcp-perm--on .mcp-perm--off
-                  .mcp-perm--choice .mcp-perm-icon .mcp-perm-text
-                  .mcp-perm-name .mcp-perm-desc .mcp-perm-state
-                  .mcp-when-on .mcp-when-off
-     Connections  .mcp-desk .mcp-desk-main .mcp-desk-side .mcp-list
-                  .mcp-grant .mcp-grant-head .mcp-grant-name .mcp-badge
-                  .mcp-badge--write .mcp-grant-facts .mcp-fact .mcp-fact-sub
-                  .mcp-chips .mcp-chip .mcp-chip--default .mcp-chip-note
-                  .mcp-row-action .mcp-btn-danger .mcp-empty .mcp-empty-title
-                  .mcp-steps .mcp-endpoint .mcp-endpoint-value .mcp-copy
-     Messages     .mcp-alert .mcp-alert--warn .mcp-alert-icon .mcp-alert-title
-                  .mcp-alert-detail .mcp-form-alert .mcp-footnote .mcp-facts
-                  .mcp-facts-icon .mcp-actions
    ============================================================================ */
 
 /* ----------------------------------------------------------------- FRAME -- */
@@ -268,7 +240,6 @@
   vertical-align: .1em;
   white-space: nowrap;
 }
-.mcp-flag[hidden] { display: none; }
 
 /* "Sign in to another account": an open slot in the list, not a button. */
 .mcp-add {
@@ -564,7 +535,6 @@
   user-select: all;                    /* one click selects the whole URL */
 }
 .mcp-copy { flex: none; }
-.mcp-copy[hidden] { display: none; }
 
 /* --------------------------------------------------------------- MESSAGES -- */
 .mcp-alert {

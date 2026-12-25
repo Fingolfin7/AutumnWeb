@@ -124,7 +124,7 @@ export function ProjectCombobox({
       {open && matches.length > 0 ? (
         <ul className="ui-autocomplete ui-menu" id={listId} role="listbox" style={{ left: 0, right: 0 }}>
           {matches.map((project, index) => (
-            <li className="ui-menu-item" key={project.id} role="option" id={`${listId}-${project.id}`} aria-selected={index === active}>
+            <li key={project.id} role="option" id={`${listId}-${project.id}`} aria-selected={index === active}>
               <div
                 className={`ui-menu-item-wrapper${index === active ? " ui-state-active" : ""}`}
                 onMouseDown={(event) => {

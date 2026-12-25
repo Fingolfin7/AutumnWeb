@@ -46,6 +46,7 @@ import { applyAvatar, applyBackground, applyDimming, applyPrefs, refreshBootstra
 import { SocialConnectForms, SocialSection } from "./SocialSection";
 import { SimilaritySlider } from "@/features/search/SimilaritySlider";
 import { similarityScale } from "@/features/search/similarity";
+import { DeskHead } from "@/features/contexts-tags/ui";
 import "./profile.css";
 
 /* The Settings sections kept on the profile: account, avatar, backdrop,
@@ -64,11 +65,7 @@ export default function ProfilePage({ section }: { section: SaveScope }) {
 
   return (
     <>
-      <div className="desk-head">
-        <div>
-          <h1 className="page-title">{{ account: "Account", appearance: "Appearance", defaults: "Reporting defaults", search: "Search preferences", ai: "AI connections" }[section]}</h1>
-        </div>
-      </div>
+      <DeskHead title={{ account: "Account", appearance: "Appearance", defaults: "Reporting defaults", search: "Search preferences", ai: "AI connections" }[section]} />
       {failed ? (
         <ErrorState
           error={account.error ?? prefs.error}

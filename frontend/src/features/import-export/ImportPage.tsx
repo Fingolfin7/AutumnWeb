@@ -8,6 +8,7 @@ import { useContexts } from "@/api/meta";
 import { useInvalidate } from "@/api/sync";
 import { parseFormErrors } from "@/features/contexts-tags/formErrors";
 import { parsePayload, readSse } from "@/features/insights/sse";
+import { DeskHead } from "@/features/contexts-tags/ui";
 import { classifyMessage, isFinal, projectPercent, succeeded, type LogKind } from "./importStream";
 import "./import.css";
 
@@ -136,11 +137,7 @@ export default function ImportPage() {
 
   return (
     <div className="import-page">
-      <div className="desk-head">
-        <div>
-          <h1 className="page-title">Import</h1>
-        </div>
-      </div>
+      <DeskHead title="Import" />
 
       <form className="fields" onSubmit={onSubmit} noValidate>
         <div className="split">
@@ -249,7 +246,7 @@ export default function ImportPage() {
           </section>
 
           {started ? (
-            <section className="slab slab-pad stream-output" aria-live="polite">
+            <section className="slab slab-pad" aria-live="polite">
               <h2 className="disclose-title">
                 Importing{" "}
                 <span className="text-orange">{title}</span>

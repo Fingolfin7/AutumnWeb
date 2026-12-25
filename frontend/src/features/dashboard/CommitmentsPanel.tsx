@@ -3,8 +3,8 @@ import { Icon } from "@/components/Icon";
 import { Disclose } from "@/components/Disclose";
 import { AppLink, urls } from "@/app/links";
 import { useTags } from "@/api/meta";
+import { CommitmentTarget } from "@/features/commitments/CommitmentTarget";
 import { aggregationLabel } from "@/features/commitments/scope";
-import { tagStyle } from "@/features/contexts-tags/ui";
 import { pluralize } from "@/lib/format";
 import type { DashboardCommitment } from "./api";
 
@@ -30,46 +30,15 @@ export function CommitmentsPanel({ items }: { items: DashboardCommitment[] }) {
   );
 }
 
-function CommitmentTarget({ item }: { item: DashboardCommitment }) {
-  const tags = useTags();
-  const { aggregation_type: kind, target } = item.commitment;
-  if (kind === "project") {
-    return (
-      <AppLink className="commit-target text-red" href={urls.updateProject(target.id)}>
-        {target.name}
-      </AppLink>
-    );
-  }
-  if (kind === "subproject") {
-    return (
-      <AppLink className="commit-target text-blue" href={urls.updateSubproject(target.id)}>
-        {target.name}
-      </AppLink>
-    );
-  }
-  if (kind === "context") {
-    return (
-      <AppLink className="commit-target text-orange" href={urls.updateContext(target.id)}>
-        {target.name}
-      </AppLink>
-    );
-  }
-  const color = tags.data?.find((tag) => tag.id === target.id)?.color;
-  return (
-    <AppLink className="commit-target tag-chip" href={urls.updateTag(target.id)} style={tagStyle(color)}>
-      {target.name}
-    </AppLink>
-  );
-}
-
 function CommitmentBand({ item }: { item: DashboardCommitment }) {
+  const tags = useTags();
   const { progress, streak, commitment } = item;
   const unit = progress.commitment_type === "time" ? "m" : "";
   const pct = Math.round(progress.percentage);
   return (
     <article className="band commit">
       <header className="commit-head">
-        <CommitmentTarget item={item} />{" "}
+        <CommitmentTarget c={commitment} tagColor={tags.data?.find((tag) => tag.id === commitment.target.id)?.color} />{" "}
         <span className="commit-kind">({aggregationLabel(commitment.aggregation_type)})</span>{" "}
         <span className="commit-period">{progress.period}</span>
       </header>

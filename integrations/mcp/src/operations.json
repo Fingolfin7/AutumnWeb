@@ -2695,7 +2695,9 @@
     "parameters": [],
     "bodyKeys": [
       "source_ids",
-      "new_name"
+      "new_name",
+      "context_id",
+      "plan_source_id"
     ],
     "inputSchema": {
       "type": "object",
@@ -2712,6 +2714,23 @@
         "new_name": {
           "type": "string",
           "maxLength": 255
+        },
+        "context_id": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The merged project's context. Required when the sources' contexts differ."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plan_source_id": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The source whose due date, estimate and metric start/target win where both set different ones. Required when they do."
         },
         "account": {
           "type": "string",

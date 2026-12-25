@@ -1,5 +1,5 @@
 import type { Project, ProjectStatus } from "@/api/types";
-import { splitMinutes } from "@/lib/format";
+import { pluralize, splitMinutes } from "@/lib/format";
 
 /* The numbers in the edit pages' sidebar. */
 export interface ProjectSummary {
@@ -37,7 +37,7 @@ export function formatStatusCounts(counts: ProjectSummary["statusCounts"]): stri
 /** Every non-zero unit: "1 hour 2 minutes 33 seconds". */
 export function formatMinutesFull(minutes: number): string {
   const { days, hours, minutes: m, seconds } = splitMinutes(minutes);
-  const unit = (n: number, word: string) => (n > 0 ? [`${n} ${word}${n === 1 ? "" : "s"}`] : []);
+  const unit = (n: number, word: string) => (n > 0 ? [pluralize(n, word)] : []);
   const parts = [...unit(days, "day"), ...unit(hours, "hour"), ...unit(m, "minute"), ...unit(seconds, "second")];
   return parts.length ? parts.join(" ") : "0 seconds";
 }

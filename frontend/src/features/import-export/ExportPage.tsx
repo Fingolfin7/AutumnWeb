@@ -8,6 +8,7 @@ import { errorMessage } from "@/api/errors";
 import { fetchOk } from "@/api/client";
 import { useAllProjects, useContexts, useTags } from "@/api/meta";
 import { parseFormErrors } from "@/features/contexts-tags/formErrors";
+import { DeskHead } from "@/features/contexts-tags/ui";
 import { saveBlob } from "./download";
 import {
   buildExportQuery,
@@ -74,11 +75,7 @@ export default function ExportPage() {
 
   return (
     <div className="export-page">
-      <div className="desk-head">
-        <div>
-          <h1 className="page-title">Export</h1>
-        </div>
-      </div>
+      <DeskHead title="Export" />
 
       <section id="export_options">
         <form className="fields" onSubmit={onSubmit} noValidate>
