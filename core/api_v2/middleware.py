@@ -9,7 +9,9 @@ class V2ErrorEnvelopeMiddleware:
 
     def __call__(self, request):
         response = self.get_response(request)
-        if not request.path_info.startswith("/api/v2/"):
+        data = getattr(response, "data", None)
+        already_enveloped = isinstance(data, dict) and "error" in data
+        if already_enveloped or not request.path_info.startswith("/api/v2/"):
             return response
         if response.status_code == 404:
             return JsonResponse(

@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from core.models import Projects, Sessions, SubProjects
+from core.services.destructive import project_merge_preview
 from core.totals import derived_project_totals, derived_subproject_totals
 
 
@@ -76,6 +77,19 @@ class MergeProjectsApiTests(MergeApiTestCase):
         # Two one-hour sessions.
         self.assertAlmostEqual(derived_project_totals(self.user, [merged.pk])[merged.pk], 120.0, places=2)
         self.assertAlmostEqual(response.json()["total_minutes"], 120.0, places=2)
+
+    def test_clashing_subprojects_get_the_names_the_preview_showed(self):
+        SubProjects.objects.filter(parent_project=self.project2).delete()
+        for name in ("Design (Project B)", "Design"):
+            SubProjects.objects.create(user=self.user, name=name, parent_project=self.project2)
+        ids = dict(self.project2.subprojects.values_list("name", "pk"))
+        preview = project_merge_preview(self.project1, self.project2)
+
+        self.assertEqual(self._merge().status_code, 201)
+
+        for renamed in preview["renamed_subprojects"]:
+            subproject = SubProjects.objects.get(pk=ids[renamed["name"]])
+            self.assertEqual(subproject.name, renamed["new_name"])
 
     def test_a_merge_makes_an_earlier_session_read_stale(self):
         self.assertEqual(self._merge().status_code, 201)

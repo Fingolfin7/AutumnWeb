@@ -12,6 +12,7 @@ from django.utils import timezone
 from oauth2_provider.models import AccessToken, Application, Grant, RefreshToken
 
 from core.models import MCPAccountLink, MCPGrant, MCPGrantAccount, Projects
+from users.throttle import over_limit
 
 
 @override_settings(MCP_ORIGIN="http://testserver", MCP_RESOURCE="http://testserver/mcp")
@@ -232,6 +233,19 @@ class MCPOAuthTests(TestCase):
         self.assertEqual(client.post("/mcp", json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}),
                                     content_type="application/json", HTTP_AUTHORIZATION="Bearer " + token,
                                     HTTP_ACCEPT="application/json, text/event-stream").status_code, 200)
+
+    def test_registration_is_limited_per_address_and_in_total(self):
+        def register(address):
+            return self.client.post("/oauth/register/", "{}", content_type="application/json",
+                                    HTTP_X_FORWARDED_FOR=address).status_code
+
+        for _ in range(60):
+            over_limit("mcp-register", "203.0.113.1", 60)
+        self.assertEqual(register("203.0.113.1"), 429)
+        self.assertEqual(register("203.0.113.2"), 400)
+        for _ in range(300):
+            over_limit("mcp-register-all", "", 300)
+        self.assertEqual(register("203.0.113.3"), 429)
 
     def test_account_sign_in_throttling(self):
         for _ in range(10):

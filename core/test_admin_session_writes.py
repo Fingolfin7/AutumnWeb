@@ -2,7 +2,6 @@
 to version the session, mark commitments and validate allocations."""
 
 from django.contrib.auth.models import User
-from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -67,9 +66,9 @@ class AdminSessionChangeTests(TestCase):
             {**data, **overrides},
         )
 
-    def test_over_allocating_inline_is_refused_and_rolled_back(self):
-        with self.assertLogs("django.request", "ERROR"), self.assertRaises(ValidationError):
-            self._post(**{"subproject_links-0-allocation_bp": 9000})
+    def test_over_allocating_inline_is_a_form_error(self):
+        response = self._post(**{"subproject_links-0-allocation_bp": 9000})
+        self.assertContains(response, "Session allocations must not exceed 10000 basis points.")
         self.assertEqual(
             set(self.session.subproject_links.values_list("allocation_bp", flat=True)), {5000}
         )

@@ -229,6 +229,35 @@ class ChartApiRegressionTests(TestCase):
                 }
                 self.assertEqual(cells, expected)
 
+    def test_daily_charts_use_the_same_local_days_as_the_date_filter(self):
+        self.user.profile.timezone = "America/New_York"
+        self.user.profile.save(update_fields=["timezone"])
+        Sessions.objects.filter(user=self.user).delete()
+        # 23:30 on the 9th to 00:30 on the 10th, then 21:00 to 22:00 on the 10th.
+        self._session(self.user, self.alpha, datetime(2026, 1, 10, 4, 30, tzinfo=UTC), 60)
+        self._session(self.user, self.alpha, datetime(2026, 1, 11, 2, tzinfo=UTC), 60)
+
+        day = {"start_date": "2026-01-10", "end_date": "2026-01-10"}
+        for params in ({}, {"project_name": "Alpha"}):
+            for chart_type in ("line", "calendar"):
+                with self.subTest(chart_type=chart_type, params=params):
+                    rows = self._get_chart(chart_type, **day, **params).json()
+                    self.assertEqual(
+                        [(row["date"], row["hours"]) for row in rows], [("2026-01-10", 2.0)]
+                    )
+
+    def test_a_context_name_that_differs_only_in_case_finds_the_exact_one(self):
+        Context.objects.create(user=self.user, name="WORK")
+
+        rows = self._get_chart("pie", context="Work").json()
+
+        self.assertEqual([row["name"] for row in rows], ["Alpha"])
+
+    def test_radar_ignores_project_filters_that_are_not_ids(self):
+        for key in ("include_projects", "exclude_projects"):
+            response = self._get_chart("radar", **{key: "abc"})
+            self.assertEqual(len(response.json()), 3)
+
     def test_chart_filters_match_ui_parameter_semantics(self):
         cases = (
             ({"start_date": "2026-01-02"}, {"Alpha", "Beta"}),

@@ -119,13 +119,14 @@ def get_active_context(
     except (Context.DoesNotExist, ValueError, TypeError):
         pass
 
+    name = str(context_id).strip()
+    matches = Context.objects.filter(name__iexact=name, user=request.user)
     try:
-        context = Context.objects.get(
-            name__iexact=str(context_id).strip(), user=request.user
-        )
-        return context, "single"
-    except (Context.DoesNotExist, ValueError):  # PostgreSQL refuses a NUL in the name
-        return None, "all"
+        # Names can differ only in case, so an exact match goes first.
+        context = matches.filter(name=name).first() or matches.first()
+    except ValueError:  # PostgreSQL refuses a NUL in the name
+        context = None
+    return context, "single" if context else "all"
 
 
 def set_active_context(request: HttpRequest, context_id: str | None) -> None:

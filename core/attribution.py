@@ -7,7 +7,7 @@ their existing minutes/hours conversion.
 
 from __future__ import annotations
 
-from datetime import timedelta, timezone as datetime_timezone
+from datetime import timedelta
 from itertools import chain, groupby
 from operator import itemgetter
 
@@ -160,12 +160,10 @@ def subproject_session_points(sessions_qs):
 
 
 def subproject_daily_series(sessions_qs):
-    """Return weighted UTC-day/subproject aggregates, including residuals."""
+    """Return weighted aggregates per local day and subproject, including residuals."""
 
     sessions = _reanchor(sessions_qs)
-    date_expression = TruncDate(
-        "start_time", tzinfo=datetime_timezone.utc
-    )
+    date_expression = TruncDate("end_time")
     link_rows = list(
         _with_link_numerator(sessions)
         .annotate(
