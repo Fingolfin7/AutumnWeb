@@ -8,12 +8,13 @@ delivered by the existing push outbox after these transactions have closed.
 from __future__ import annotations
 
 from datetime import datetime, time, timedelta, timezone as dt_timezone
+import logging
 import math
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import InterfaceError, OperationalError, transaction
 from django.db.models import F, Q
 from django.urls import reverse
 from django.utils import timezone
@@ -26,10 +27,12 @@ from core.models import (
     ScheduledReminder,
 )
 from core.services.project_health import duration
-from core.services.push import validate_notification_payload
+from core.services.push import MAX_NOTIFICATION_URL_LENGTH, validate_notification_payload
 from core.services.reminders import _canonical_instant, _retry_locked
 from core.services.reporting import summarize_completed_sessions
 from core.utils import user_timezone
+
+logger = logging.getLogger(__name__)
 
 
 def _zone(value):
@@ -303,7 +306,10 @@ def _start_url(reminder):
         ("subproject_id", pk)
         for pk in sorted(reminder.subprojects.values_list("pk", flat=True))
     )
-    return f"{reverse('start_timer')}?{urlencode(pairs)}"
+    url = f"{reverse('start_timer')}?{urlencode(pairs)}"
+    if len(url) > MAX_NOTIFICATION_URL_LENGTH:
+        url = f"{reverse('start_timer')}?{urlencode(pairs[:1])}"
+    return url
 
 
 def _scheduled_payload(reminder, occurrence):
@@ -384,6 +390,23 @@ def snooze_scheduled_reminder(*, user, reminder_id, version, choice, now=None):
     return reminder
 
 
+def _claim_or_put_off(claim, model, pk, due_field, now):
+    """Run one row's claim; if it fails, retry that row in an hour.
+
+    Left due, it would fail again on every pass and hold up all accounts.
+    """
+    try:
+        return _retry_locked(claim)
+    except (InterfaceError, OperationalError):  # The database, not this row.
+        raise
+    except Exception:
+        logger.exception("Could not claim %s %s; retrying in an hour.", model.__name__, pk)
+        model.objects.filter(pk=pk, **{f"{due_field}__lte": now}).update(
+            **{due_field: now + timedelta(hours=1)}
+        )
+        return None
+
+
 def _claim_one_scheduled_reminder(reminder_id, now):
     with transaction.atomic():
         reminder = ScheduledReminder.objects.select_related(
@@ -449,7 +472,10 @@ def claim_due_scheduled_reminders(*, now=None, limit=100):
     for reminder_id in candidate_ids.iterator(chunk_size=200):
         if len(events) >= limit:
             break
-        event = _retry_locked(lambda: _claim_one_scheduled_reminder(reminder_id, now))
+        event = _claim_or_put_off(
+            lambda: _claim_one_scheduled_reminder(reminder_id, now),
+            ScheduledReminder, reminder_id, "next_fire_at", now,
+        )
         if event is not None:
             events.append(event)
     return events
@@ -630,11 +656,13 @@ def claim_due_commitment_checks(*, now=None, limit=100):
             break
         remaining = limit - len(events)
         events.extend(
-            _retry_locked(
+            _claim_or_put_off(
                 lambda: _claim_one_commitment_preference(
                     preference_id, now, remaining
-                )
+                ),
+                NotificationPreference, preference_id, "next_commitment_check_at", now,
             )
+            or []
         )
     return events
 
@@ -762,7 +790,13 @@ def claim_due_weekly_reviews(*, now=None, limit=100):
     for preference_id in candidate_ids.iterator(chunk_size=200):
         if len(events) >= limit:
             break
-        events.extend(_retry_locked(lambda: _claim_one_weekly_preference(preference_id, now)))
+        events.extend(
+            _claim_or_put_off(
+                lambda: _claim_one_weekly_preference(preference_id, now),
+                NotificationPreference, preference_id, "next_weekly_review_at", now,
+            )
+            or []
+        )
     return events
 
 

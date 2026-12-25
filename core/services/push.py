@@ -400,10 +400,9 @@ def _bounded_text(
 ) -> str:
     if not isinstance(value, str):
         raise PushValidationError(f"Notification {name} is invalid.")
-    value = value.strip()
+    # Reminder messages and project names may hold line breaks and tabs.
+    value = re.sub(r"[\x00-\x1f\x7f]+", " ", value).strip()
     if not value and not allow_empty:
-        raise PushValidationError(f"Notification {name} is invalid.")
-    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
         raise PushValidationError(f"Notification {name} is invalid.")
     return value[:length]
 

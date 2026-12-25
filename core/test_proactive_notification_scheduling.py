@@ -9,6 +9,8 @@ from core.models import (
     NotificationEvent,
     NotificationPreference,
     Projects,
+    ScheduledReminder,
+    SubProjects,
 )
 from core.services import CommitmentEditService, SessionMutationService
 from core.services.proactive_notifications import (
@@ -73,6 +75,32 @@ class ScheduledNotificationServiceTests(TestCase):
         reminder.refresh_from_db()
         self.assertFalse(reminder.active)
         self.assertIsNone(reminder.next_fire_at)
+
+    def test_line_breaks_and_long_prefills_still_make_a_notification(self):
+        reminder = self.create(message="Warm up\n\tthen run")
+        subprojects = SubProjects.objects.bulk_create(
+            SubProjects(user=self.user, parent_project=self.project, name=f"Block {n}") for n in range(80)
+        )
+        reminder.subprojects.set(subprojects)
+
+        (event,) = claim_due_scheduled_reminders(now=reminder.next_fire_at)
+
+        self.assertEqual(event.payload["body"], "Warm up then run")
+        self.assertEqual(event.payload["url"], f"/start_timer/?project_id={self.project.pk}")
+
+    def test_a_reminder_that_fails_is_put_off_without_stopping_the_others(self):
+        broken = self.create()
+        ScheduledReminder.objects.filter(pk=broken.pk).update(timezone="Nowhere/Gone")
+        fine = self.create(cadence="daily")
+        now = fine.next_fire_at
+
+        with self.assertLogs("core.services.proactive_notifications", "ERROR"):
+            events = claim_due_proactive_notifications(now=now)
+
+        self.assertEqual([event.scheduled_reminder_id for event in events], [fine.pk])
+        broken.refresh_from_db()
+        self.assertTrue(broken.active)
+        self.assertEqual(broken.next_fire_at, now + timedelta(hours=1))
 
     def test_paused_category_preserves_due_one_shot_until_reenabled(self):
         reminder = self.create()

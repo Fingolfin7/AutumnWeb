@@ -165,6 +165,15 @@ class PeriodBoundsTests(TestCase):
                     (timezone.make_aware(start), timezone.make_aware(end)),
                 )
 
+    def test_fortnights_follow_on_through_a_53_week_year(self):
+        starts = [datetime(2026, 12, 14), datetime(2026, 12, 28), datetime(2027, 1, 11), datetime(2027, 1, 25)]
+        for start, end in zip(starts, starts[1:]):
+            for day in range(14):
+                self.assertEqual(
+                    get_period_bounds("fortnightly", timezone.make_aware(start + timedelta(days=day))),
+                    (timezone.make_aware(start), timezone.make_aware(end)),
+                )
+
 
 @freeze_time("2026-09-09 12:00:00+00:00")
 class CommitmentProgressTests(TestCase):

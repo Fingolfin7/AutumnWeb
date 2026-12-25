@@ -7,7 +7,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from collections import defaultdict
 from django.db.models import Max, Min, QuerySet
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.conf import settings
 from django.http import HttpRequest
@@ -498,14 +498,9 @@ def get_period_bounds(
         end_date = start_date + timedelta(days=7)
 
     elif period == "fortnightly":
-        days_since_monday = ref_date.weekday()
-        week_start = ref_date - timedelta(days=days_since_monday)
-        iso_week = week_start.isocalendar()[1]
-        # Odd ISO weeks start a new fortnight
-        if iso_week % 2 == 0:
-            start_date = week_start - timedelta(days=7)
-        else:
-            start_date = week_start
+        # Counted from a fixed Monday: ISO week numbers restart every year, so
+        # their odd weeks are not always two weeks apart.
+        start_date = ref_date - timedelta(days=(ref_date - date(2021, 1, 4)).days % 14)
         end_date = start_date + timedelta(days=14)
 
     elif period == "monthly":

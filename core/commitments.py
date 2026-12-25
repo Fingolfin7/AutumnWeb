@@ -174,6 +174,11 @@ def _scope_sessions(user_id, aggregation_type, target_id, rule_ids, period_start
 
 
 def get_commitment_sessions_queryset(commitment, period_start, period_end):
+    revision = _active_revisions(commitment).last()
+    if revision is not None:
+        # A revision remembers deleted filter entries and the relations don't:
+        # an include list that lost its last one must not count everything.
+        return _revision_sessions_queryset(revision, period_start, period_end)
     return _scope_sessions(
         commitment.user_id,
         commitment.aggregation_type,
@@ -479,7 +484,9 @@ def _activate_due_revision(commitment, now):
         update_fields=["target", "banking_enabled", "max_balance", "min_balance"]
     )
     for field in FILTER_FIELDS:
-        getattr(commitment, field).set(_snapshot_ids(pending, field))
+        relation = getattr(commitment, field)
+        # Anything queued here may have been deleted while the edit waited.
+        relation.set(relation.model.objects.filter(pk__in=_snapshot_ids(pending, field)))
     return True
 
 

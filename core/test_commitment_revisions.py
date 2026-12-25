@@ -5,11 +5,19 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from freezegun import freeze_time
 
-from core.commitments import current_balance, recompute_commitment
+from core.commitments import (
+    calculate_commitment_streak,
+    current_balance,
+    get_commitment_evaluation,
+    recompute_commitment,
+)
 from core.models import (
     CommitmentAdjustment,
     CommitmentRevision,
+    Context,
     Projects,
+    SubProjects,
+    Tag,
 )
 from core.services import (
     CommitmentEditService,
@@ -89,6 +97,47 @@ class CommitmentRevisionServiceTests(TestCase):
         commitment.refresh_from_db()
         self.assertEqual(commitment.target, 30)
         self.assertFalse(commitment.revisions.filter(status="pending").exists())
+
+    @freeze_time("2026-01-01 12:00:00+00:00")
+    def test_queued_filters_outlive_what_they_name(self):
+        area = Context.objects.create(user=self.user, name="Area")
+        kept = Projects.objects.create(user=self.user, name="Kept", context=area)
+        excluded = Projects.objects.create(user=self.user, name="Excluded", context=area)
+        doomed = {
+            "projects": Projects.objects.create(user=self.user, name="Doomed", context=area),
+            "subprojects": SubProjects.objects.create(user=self.user, name="Doomed", parent_project=kept),
+            "contexts": Context.objects.create(user=self.user, name="Doomed"),
+            "tags": Tag.objects.create(user=self.user, name="Doomed"),
+        }
+        commitment = self.create_commitment(None, aggregation_type="context", context=area)
+        CommitmentEditService.edit(
+            commitment.pk,
+            user=self.user,
+            changes={
+                f"{mode}_{kind}": [item]
+                for kind, item in doomed.items()
+                for mode in ("include", "exclude")
+            }
+            | {"exclude_projects": [excluded, doomed["projects"]]},
+        )
+        for item in doomed.values():
+            item.delete()
+
+        with freeze_time("2026-01-02 12:00:00+00:00"):
+            self.session(
+                kept,
+                datetime(2026, 1, 2, 9, tzinfo=UTC),
+                datetime(2026, 1, 2, 11, tzinfo=UTC),
+            )
+            evaluation = get_commitment_evaluation(commitment)
+            commitment.refresh_from_db()
+            streak = calculate_commitment_streak(commitment)
+
+        self.assertEqual(list(commitment.exclude_projects.all()), [excluded])
+        self.assertFalse(commitment.include_projects.exists())
+        # The emptied include filters match nothing, not everything.
+        self.assertEqual(evaluation["actual"], 0)
+        self.assertEqual(streak["periods"][-1]["actual"], 0)
 
     @freeze_time("2026-01-01 12:00:00+00:00")
     def test_restart_keep_and_reset_preserve_history_and_discard_partial(self):
