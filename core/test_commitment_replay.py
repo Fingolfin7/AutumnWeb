@@ -153,6 +153,26 @@ class CommitmentReplayTests(TestCase):
         self.assertEqual((spring[2], spring[3]), (1_200_000, 1))
         self.assertEqual(first, second)
 
+    def test_replays_when_the_clocks_change_at_midnight(self):
+        # Midnight is skipped on the first date and happens twice on the second.
+        for start, zone in (
+            (datetime(2026, 4, 23, 12, tzinfo=UTC), "Africa/Cairo"),
+            (datetime(2026, 10, 31, 16, tzinfo=UTC), "America/Havana"),
+        ):
+            with self.subTest(zone=zone):
+                Commitment.objects.all().delete()
+                self.user.profile.timezone = zone
+                self.user.profile.save(update_fields=["timezone"])
+                with freeze_time(start), timezone.override(zone):
+                    commitment = self.commitment()
+                    reconcile_commitment(commitment)
+                with freeze_time(start + timedelta(days=4)), timezone.override(zone):
+                    recompute_commitment(commitment)
+                    rows = list(commitment.period_rows.values_list("pk", "period_start"))
+                    recompute_commitment(commitment)
+                    self.assertEqual(list(commitment.period_rows.values_list("pk", "period_start")), rows)
+                    self.assertEqual(len(rows), 4)
+
     @freeze_time("2026-04-01 12:00:00+00:00")
     def test_pre_anchor_mutation_is_accounting_noop(self):
         commitment = self.commitment(start_date=date(2026, 1, 1))

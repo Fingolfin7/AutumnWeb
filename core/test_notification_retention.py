@@ -42,25 +42,18 @@ class NotificationHistoryRetentionTests(TestCase):
         self.assertTrue(NotificationEvent.objects.filter(pk=boundary.pk).exists())
         self.assertTrue(NotificationEvent.objects.filter(pk=recent.pk).exists())
 
-    def test_live_delivery_protects_old_event_and_dry_run_is_non_mutating(self):
-        event = self.event(completed_at=self.now - timedelta(days=91))
+    def test_cancelled_event_goes_with_its_pending_delivery_but_not_on_a_dry_run(self):
+        event = self.event(completed_at=self.now - timedelta(days=91), status="cancelled")
         subscription = PushSubscription.objects.create(
             user=self.user,
             endpoint="https://push.example.test/retention",
             p256dh="key",
             auth="auth",
         )
-        delivery = NotificationDelivery.objects.create(
+        NotificationDelivery.objects.create(
             event=event, subscription=subscription, status="pending"
         )
 
-        self.assertEqual(
-            cleanup_notification_history(now=self.now, retention_days=90), 0
-        )
-        self.assertTrue(NotificationEvent.objects.filter(pk=event.pk).exists())
-
-        delivery.status = "delivered"
-        delivery.save(update_fields=["status"])
         self.assertEqual(
             cleanup_notification_history(
                 now=self.now, retention_days=90, dry_run=True

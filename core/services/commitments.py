@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -24,6 +24,7 @@ from core.models import (
 )
 from core.services.sessions import StaleVersionError
 from core.utils import user_timezone
+from users.models import validate_iana_timezone
 
 
 TARGET_FIELDS = ("project", "subproject", "context", "tag")
@@ -92,14 +93,11 @@ class CommitmentEditService:
         _check_fields(definition)
         now = timezone.now()
         timezone_name = definition.get("timezone", user_timezone(user).key)
-        try:
-            zone = ZoneInfo(timezone_name)
-        except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
-            raise ValidationError("timezone must be a valid IANA timezone.") from exc
+        validate_iana_timezone(timezone_name)
 
         commitment = Commitment(
             user=user,
-            start_date=now.astimezone(zone).date(),
+            start_date=now.astimezone(ZoneInfo(timezone_name)).date(),
             ledger_start_at=now,
             needs_recompute=True,
         )
@@ -285,10 +283,7 @@ class CommitmentEditService:
             "timezone",
             current_revision.timezone if current_revision else user_timezone(user).key,
         )
-        try:
-            ZoneInfo(timezone_name)
-        except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
-            raise ValidationError("timezone must be a valid IANA timezone.") from exc
+        validate_iana_timezone(timezone_name)
 
         snapshot = snapshot_commitment_definition(commitment)
         snapshot["timezone"] = timezone_name

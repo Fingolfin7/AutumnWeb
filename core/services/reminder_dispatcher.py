@@ -290,7 +290,7 @@ def _dispatch_step(*, now=None):
 def _error_retry_seconds(consecutive_errors):
     """Back off repeated failures while still recovering without intervention."""
 
-    return min(300.0, 15.0 * (2 ** max(0, consecutive_errors - 1)))
+    return min(300.0, 15.0 * 2 ** min(consecutive_errors - 1, 5))
 
 
 def _dispatch_loop():

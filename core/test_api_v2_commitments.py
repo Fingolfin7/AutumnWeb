@@ -79,6 +79,26 @@ class V2CommitmentsTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         return response
 
+    def test_inactive_commitment_without_a_ledger_is_listed(self):
+        Commitment.objects.create(
+            user=self.user, project=self.project, period="weekly", target=60, active=False
+        )
+        response = self.client.get(reverse("api_v2:commitments"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["commitments"][0]["balance"], 0)
+
+    def test_time_zone_folder_is_not_a_time_zone(self):
+        url = reverse("api_v2:commitments")
+        created = self.client.post(url, self.create_payload(timezone="Europe"), format="json")
+        self.assertEqual(created.status_code, 400)
+        commitment = self.create_commitment().data
+        restarted = self.client.post(
+            reverse("api_v2:commitment-restart", args=[commitment["id"]]),
+            {"keep_balance": False, "changes": {"timezone": "Europe"}},
+            format="json",
+        )
+        self.assertEqual(restarted.status_code, 400)
+
     @freeze_time("2026-01-01 12:00:00+00:00")
     def test_crud_list_duplicate_target_and_foreign_detail(self):
         created = self.create_commitment()

@@ -42,6 +42,14 @@ class ShouldStartDispatcherTests(SimpleTestCase):
                 )
 
 
+class ErrorBackoffTests(SimpleTestCase):
+    def test_backoff_stays_capped_through_a_long_outage(self):
+        self.assertEqual(
+            [reminder_dispatcher._error_retry_seconds(n) for n in (1, 2, 5, 6, 5000)],
+            [15, 30, 240, 300, 300],
+        )
+
+
 class HistoryCleanupSchedulingTests(SimpleTestCase):
     def setUp(self):
         reminder_dispatcher._last_history_cleanup_monotonic = None

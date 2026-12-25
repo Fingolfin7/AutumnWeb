@@ -38,7 +38,7 @@ DEFAULT_FILTER_UNIT_CHOICES = (
 def validate_iana_timezone(value):
     try:
         ZoneInfo(value)
-    except (ZoneInfoNotFoundError, KeyError):
+    except (ZoneInfoNotFoundError, ValueError, OSError):  # OSError: a folder, such as "Europe".
         raise ValidationError("Enter a valid IANA timezone.")
 
 
