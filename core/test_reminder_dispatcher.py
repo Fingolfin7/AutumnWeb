@@ -2,13 +2,13 @@ from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase
 
 from core.models import (
     NotificationEvent,
     NotificationPreference,
     Projects,
-    PushSubscription,
     ScheduledReminder,
     Sessions,
     TimerReminder,
@@ -21,7 +21,6 @@ from core.services.reminder_dispatcher import (
 
 
 class ShouldStartDispatcherTests(SimpleTestCase):
-
     def test_management_commands_do_not_start_the_thread(self):
         for argv in (
             ["manage.py", "test"],
@@ -34,7 +33,6 @@ class ShouldStartDispatcherTests(SimpleTestCase):
                 self.assertFalse(
                     should_start_dispatcher(argv, {"RUN_MAIN": "true"})
                 )
-
 
     def test_gunicorn_defers_startup_to_its_worker_hook(self):
         for argv0 in ("gunicorn", "/app/.venv/bin/gunicorn"):
@@ -65,19 +63,10 @@ class HistoryCleanupSchedulingTests(SimpleTestCase):
 
 class DispatchOnceTests(SimpleTestCase):
     def test_locked_pass_runs_and_releases_the_lock(self):
-        with mock.patch.object(
-            reminder_dispatcher, "run_dispatch_pass", return_value=(0, [], 0)
-        ) as one_pass, mock.patch(
-            "django.core.cache.cache.add", return_value=True
-        ), mock.patch(
-            "django.core.cache.cache.get", return_value=None
-        ), mock.patch(
-            "django.core.cache.cache.delete"
-        ), mock.patch.object(
-            reminder_dispatcher, "_maybe_cleanup_notification_history"
-        ):
+        with mock.patch.object(reminder_dispatcher, "run_dispatch_pass") as one_pass:
             self.assertTrue(reminder_dispatcher._dispatch_once())
         one_pass.assert_called_once()
+        self.assertIsNone(cache.get(reminder_dispatcher.LOCK_KEY))
 
     def test_pass_is_skipped_when_the_lock_is_held(self):
         with mock.patch.object(
@@ -88,17 +77,13 @@ class DispatchOnceTests(SimpleTestCase):
 
 
 class DeadlinePlanningTests(SimpleTestCase):
-
-
     def test_due_deadline_dispatches_and_requests_immediate_rescan(self):
         now = datetime(2026, 9, 2, 10, tzinfo=dt_timezone.utc)
         with mock.patch.object(
             reminder_dispatcher, "next_dispatch_at", return_value=now
         ), mock.patch.object(
             reminder_dispatcher, "_dispatch_once", return_value=True
-        ) as dispatch, mock.patch.object(
-            reminder_dispatcher, "_maybe_cleanup_notification_history"
-        ):
+        ) as dispatch:
             self.assertIsNone(reminder_dispatcher._dispatch_step(now=now))
 
         dispatch.assert_called_once_with()
@@ -136,14 +121,6 @@ class PersistedDeadlineTests(TestCase):
         values.update(overrides)
         return NotificationEvent.objects.create(**values)
 
-    def subscription(self):
-        return PushSubscription.objects.create(
-            user=self.user,
-            endpoint="https://fcm.googleapis.com/dispatcher-test",
-            p256dh="key",
-            auth="auth",
-        )
-
     def test_startup_scan_finds_earliest_timer_and_proactive_deadline(self):
         session = self.session(auto_stop_at=self.now + timedelta(minutes=8))
         TimerReminder.objects.create(
@@ -172,12 +149,10 @@ class PersistedDeadlineTests(TestCase):
             next_dispatch_at(now=self.now), self.now + timedelta(minutes=4)
         )
 
-
     def test_pending_event_without_deliveries_is_due_immediately(self):
         self.event()
 
         self.assertEqual(next_dispatch_at(now=self.now), self.now)
-
 
     def test_cancelled_work_is_not_a_deadline(self):
         session = self.session()
@@ -193,7 +168,6 @@ class PersistedDeadlineTests(TestCase):
         self.assertIsNone(next_dispatch_at(now=self.now))
 
     def test_committed_new_and_changed_work_wakes_dispatcher(self):
-        reminder_dispatcher._wake_event.clear()
         with self.captureOnCommitCallbacks(execute=True):
             session = self.session(auto_stop_at=self.now + timedelta(minutes=10))
         self.assertTrue(reminder_dispatcher._wake_event.is_set())

@@ -1,148 +1,86 @@
-"""Admin session write-path integrity (Finding 4).
+"""Admin session edits bypass SessionMutationService, so the admin itself has
+to version the session, mark commitments and validate allocations."""
 
-Direct admin session edits and inline allocation edits must stay versioned and
-commitment-safe even though they bypass SessionMutationService.
-"""
-
-
-from django.contrib.admin.sites import AdminSite
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.test import TestCase
-from django.test.client import RequestFactory
 from django.urls import reverse
 from django.utils import timezone
 
-from core.admin import SessionsAdmin
-from core.models import Commitment, Projects, Sessions, SubProjects
+from core.models import Commitment, Projects, SubProjects
 from core.services import SessionMutationService
 
 
-class _RequestFactoryMixin:
+class AdminSessionChangeTests(TestCase):
     def setUp(self):
-        super().setUp()
-        self.factory = RequestFactory()
-        self.user = User.objects.create_user(username="owner", password="pw")
-        self.project = Projects.objects.create(name="Proj", user=self.user)
-        self.subproject = SubProjects.objects.create(
-            name="Sub", user=self.user, parent_project=self.project
-        )
+        user = User.objects.create_user(username="owner")
+        project = Projects.objects.create(name="Proj", user=user)
+        subprojects = [
+            SubProjects.objects.create(name=name, user=user, parent_project=project)
+            for name in ("Sub", "Sub2")
+        ]
         self.commitment = Commitment.objects.create(
-            user=self.user,
-            project=self.project,
+            user=user,
+            project=project,
             commitment_type="time",
             period="weekly",
             target=300,
         )
-
-    def _make_session(self):
-        return SessionMutationService.create_session(
-            user=self.user,
-            project=self.project,
+        self.session = SessionMutationService.create_session(
+            user=user,
+            project=project,
             start_time=timezone.now(),
             end_time=timezone.now(),
-            allocations=[(self.subproject, 10000)],
+            subprojects=subprojects,
+        )
+        self.client.force_login(
+            User.objects.create_superuser(username="admin", password="pw", email="a@b.co")
         )
 
-
-class _FakeFormset:
-    def __init__(self, model, instance, new=(), changed=(), deleted=()):
-        self.model = model
-        self.instance = instance
-        self.new_objects = list(new)
-        self.changed_objects = list(changed)
-        self.deleted_objects = list(deleted)
-
-    def save(self, commit=True):
-        return []
-
-
-class _FakeForm:
-    def __init__(self, instance):
-        self.instance = instance
-
-
-class AdminSaveFormsetTests(_RequestFactoryMixin, TestCase):
-    def _request(self):
-        request = self.factory.post("/admin/core/sessions/")
-        request.user = self.user
-        return request
-
-
-    def test_inline_invalid_allocation_raises(self):
-        from core.models import SessionSubproject
-
-        session = self._make_session()
-        # Over-allocate a session; validation must reject it.
-        second_sub = SubProjects.objects.create(
-            name="Sub2", user=self.user, parent_project=self.project
-        )
-        SessionSubproject.objects.filter(session=session).update(allocation_bp=10000)
-        SessionSubproject.objects.create(
-            session=session, subproject=second_sub, allocation_bp=10000
-        )
-
-        admin = SessionsAdmin(Sessions, AdminSite())
-        formset = _FakeFormset(SessionSubproject, session, changed=[object()])
-        with self.assertRaises(ValidationError):
-            admin.save_formset(self._request(), _FakeForm(session), formset, change=True)
-
-
-class AdminChangePostTests(_RequestFactoryMixin, TestCase):
-    """At least one path exercised through a real admin POST."""
-
-    def setUp(self):
-        super().setUp()
-        self.superuser = User.objects.create_superuser(
-            username="admin", password="pw", email="a@b.co"
-        )
-        self.client.force_login(self.superuser)
-
-    def _post_data(self, session):
-        from core.models import SessionSubproject
-
-        link = SessionSubproject.objects.get(session=session)
-        local_start = timezone.localtime(session.start_time)
-        local_end = timezone.localtime(session.end_time)
-        return {
-            "user": session.user_id,
-            "project": session.project_id,
-            "start_time_0": local_start.strftime("%Y-%m-%d"),
-            "start_time_1": local_start.strftime("%H:%M:%S"),
-            "end_time_0": local_end.strftime("%Y-%m-%d"),
-            "end_time_1": local_end.strftime("%H:%M:%S"),
+    def _post(self, **overrides):
+        start = timezone.localtime(self.session.start_time)
+        end = timezone.localtime(self.session.end_time)
+        data = {
+            "user": self.session.user_id,
+            "project": self.session.project_id,
+            "start_time_0": start.strftime("%Y-%m-%d"),
+            "start_time_1": start.strftime("%H:%M:%S"),
+            "end_time_0": end.strftime("%Y-%m-%d"),
+            "end_time_1": end.strftime("%H:%M:%S"),
             "auto_stop_at_0": "",
             "auto_stop_at_1": "",
             "note": "posted-through-admin",
-            "version": session.version,
-            "subproject_links-TOTAL_FORMS": "1",
-            "subproject_links-INITIAL_FORMS": "1",
+            "version": self.session.version,
+            "subproject_links-TOTAL_FORMS": "2",
+            "subproject_links-INITIAL_FORMS": "2",
             "subproject_links-MIN_NUM_FORMS": "0",
             "subproject_links-MAX_NUM_FORMS": "1000",
-            "subproject_links-0-id": link.pk,
-            "subproject_links-0-session": session.pk,
-            "subproject_links-0-subproject": link.subproject_id,
-            "subproject_links-0-allocation_bp": link.allocation_bp,
             "_save": "Save",
         }
+        for index, link in enumerate(self.session.subproject_links.order_by("pk")):
+            data[f"subproject_links-{index}-id"] = link.pk
+            data[f"subproject_links-{index}-session"] = self.session.pk
+            data[f"subproject_links-{index}-subproject"] = link.subproject_id
+            data[f"subproject_links-{index}-allocation_bp"] = link.allocation_bp
+        return self.client.post(
+            reverse("admin:core_sessions_change", args=[self.session.pk]),
+            {**data, **overrides},
+        )
+
+    def test_over_allocating_inline_is_refused_and_rolled_back(self):
+        with self.assertLogs("django.request", "ERROR"), self.assertRaises(ValidationError):
+            self._post(**{"subproject_links-0-allocation_bp": 9000})
+        self.assertEqual(
+            set(self.session.subproject_links.values_list("allocation_bp", flat=True)), {5000}
+        )
 
     def test_admin_change_post_bumps_version_and_marks_commitment(self):
-        session = self._make_session()
-        version_before = session.version
+        version_before = self.session.version
         Commitment.objects.filter(pk=self.commitment.pk).update(needs_recompute=False)
 
-        url = reverse("admin:core_sessions_change", args=[session.pk])
-        response = self.client.post(url, self._post_data(session))
-
         # 302 => save succeeded (200 means the form re-rendered with errors).
-        self.assertEqual(
-            response.status_code,
-            302,
-            msg=getattr(
-                getattr(response, "context_data", {}), "get", lambda *_: None
-            )("errors"),
-        )
-        session.refresh_from_db()
+        self.assertEqual(self._post().status_code, 302)
+        self.session.refresh_from_db()
         self.commitment.refresh_from_db()
-        self.assertEqual(session.version, version_before + 1)
+        self.assertEqual(self.session.version, version_before + 1)
         self.assertTrue(self.commitment.needs_recompute)

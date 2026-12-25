@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 import httpx
-from openai import OpenAI
+from openai import InternalServerError, OpenAI
 
 from core.services.rerank import decision_scores, rerank
 
@@ -78,5 +78,5 @@ class RerankTests(SimpleTestCase):
         self.assertEqual(scores, {1: 3, 2: None})
         with self.assertRaises(ValueError):
             self.call([(1, "practice")], [], strict=True)
-        with self.assertRaises(Exception):
+        with self.assertRaises(InternalServerError):
             self.call([(1, "practice")], [], status=503, strict=True)

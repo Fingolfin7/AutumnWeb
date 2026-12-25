@@ -28,7 +28,7 @@ export async function fetchChart(query: ChartQuery): Promise<ChartResult> {
 /* Reports are cheap to recompute but not free: a payload per query stays
    fresh for a few minutes, so flipping between chart types you have already
    seen is instant. Refresh invalidates the lot. */
-export const CHART_STALE = 5 * 60_000;
+const CHART_STALE = 5 * 60_000;
 
 export function useChartData(query: ChartQuery, enabled: boolean) {
   return useQuery({

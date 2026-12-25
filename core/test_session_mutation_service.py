@@ -24,15 +24,13 @@ class SessionMutationServiceTests(TestCase):
             parent_project=self.project,
         )
 
-    def project_total(self, project=None):
-        project = project or self.project
-        return derived_project_totals(self.user, [project.pk])[project.pk]
+    def project_total(self):
+        return derived_project_totals(self.user, [self.project.pk])[self.project.pk]
 
-    def subproject_total(self, subproject=None):
-        subproject = subproject or self.subproject
+    def subproject_total(self):
         return derived_subproject_totals(
-            self.user, [subproject.pk]
-        )[subproject.pk]
+            self.user, [self.subproject.pk]
+        )[self.subproject.pk]
 
     def test_active_completed_active_transitions_adjust_once(self):
         start = timezone.now() - timedelta(minutes=40)
@@ -78,7 +76,6 @@ class SessionMutationServiceTests(TestCase):
 
         self.assertAlmostEqual(self.project_total(), 25, places=2)
         self.assertEqual(self.subproject_total(), 0)
-
 
     def test_rejects_subprojects_from_a_different_project(self):
         other_project = Projects.objects.create(

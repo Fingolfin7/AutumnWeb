@@ -26,7 +26,7 @@ class TimerReminderServiceTests(TestCase):
             user=self.user,
             project=self.project,
             subprojects=[],
-            start_time=kwargs.pop("start_time", self.start),
+            start_time=self.start,
             **kwargs,
         )
 
@@ -87,7 +87,6 @@ class TimerReminderServiceTests(TestCase):
         self.assertFalse(TimerReminder.objects.get(pk=reminder.pk).active)
         self.assertEqual(NotificationEvent.objects.filter(event_type="reminder").count(), 1)
 
-
     def test_stop_cancels_reminders_and_restart_does_not_revive_them(self):
         session = self.session()
         reminder = create_timer_reminder(
@@ -130,20 +129,12 @@ class TimerReminderServiceTests(TestCase):
         self.assertEqual(second, [])
         session.refresh_from_db()
         self.assertEqual(session.end_time, deadline)
-        self.assertEqual(
-            NotificationEvent.objects.filter(
-                event_type="auto_stop", session=session
-            ).count(),
-            1,
-        )
         event = NotificationEvent.objects.get(event_type="auto_stop", session=session)
         self.assertEqual(event.payload["title"], "Reminder project timer stopped")
         self.assertIn("after 10m", event.payload["body"])
 
 
 class ConcurrentTimerReminderTests(TransactionTestCase):
-    reset_sequences = True
-
     def setUp(self):
         self.user = User.objects.create_user("concurrent-reminder-user")
         self.project = Projects.objects.create(

@@ -26,6 +26,7 @@ venv/
 /Exports/
 /Logs/
 *.log
+*.pem
 
 # SQLite databases, their backups and WAL sidecar files
 *.sqlite3

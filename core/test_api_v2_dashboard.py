@@ -1,9 +1,4 @@
-"""What the Home page shows, read through GET /api/v2/dashboard/ and /reports/timeline/.
-
-These cases came from the server-rendered dashboard's tests (core.tests
-DashboardViewTests and core.test_dashboard_desk): the React Home page renders
-this payload and nothing else.
-"""
+"""What the Home page shows, read through GET /api/v2/dashboard/ and /reports/timeline/."""
 
 from datetime import datetime, timedelta, timezone as datetime_timezone
 from unittest.mock import patch
@@ -26,12 +21,12 @@ class DashboardApiTests(TestCase):
         self.autumn = Projects.objects.create(user=self.user, name="Autumn", context=self.context)
         self.client.force_login(self.user)
 
-    def _session(self, project, minutes_ago, length=30, subs=()):
+    def _session(self, project, minutes_ago, subs=()):
         end = timezone.now() - timedelta(minutes=minutes_ago)
         session = Sessions.objects.create(
             user=self.user,
             project=project,
-            start_time=end - timedelta(minutes=length),
+            start_time=end - timedelta(minutes=30),
             end_time=end,
         )
         for name in subs:
@@ -56,7 +51,6 @@ class DashboardApiTests(TestCase):
         response = self.client.get("/api/v2/dashboard/", params)
         self.assertEqual(response.status_code, 200, response.content)
         return response.json()
-
 
     def test_active_timers_are_counted_and_listed(self):
         timer = self._timer(self.atlas, subs=["auth"])
@@ -126,7 +120,6 @@ class DashboardApiTests(TestCase):
         self.assertEqual(payload["today_total"], 30.0)
         self.assertEqual(payload["week_total"], 30.0)
 
-
     @freeze_time("2026-09-20 12:00:00+02:00")
     def test_timeline_endpoint_shows_a_running_timer_as_live(self):
         self._timer(self.atlas, subs=["auth"])
@@ -138,7 +131,6 @@ class DashboardApiTests(TestCase):
         self.assertGreater(lane["live_minutes"], 0)
         self.assertIn("window_start", response.json())
         self.assertIn("window_end", response.json())
-
 
     def test_other_accounts_are_never_included(self):
         other = User.objects.create_user(username="other", email="other@example.com", password="pw")

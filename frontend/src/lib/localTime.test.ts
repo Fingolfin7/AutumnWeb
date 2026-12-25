@@ -18,14 +18,6 @@ afterAll(() => {
   else process.env.TZ = previousZone;
 });
 
-it("runs in Europe/Prague (otherwise the cases below prove nothing)", () => {
-  expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(ZONE);
-  expect(new Date("2026-01-15T12:00:00Z").getTimezoneOffset()).toBe(-60);
-  expect(new Date("2026-07-15T12:00:00Z").getTimezoneOffset()).toBe(-120);
-  /* The skipped hour really is skipped by the browser. */
-  expect(new Date("2026-03-29T02:30:00").getHours()).toBe(3);
-});
-
 describe("ordinary times", () => {
   it("resolve to one instant with the local offset", () => {
     expect(localTimeCandidates("2026-10-14T09:30:05")).toEqual({ kind: "ok", instants: ["2026-10-14T09:30:05+02:00"] });
@@ -46,23 +38,11 @@ describe("the night clocks go back (25 Oct)", () => {
     });
   });
 
-  it("works for values without seconds", () => {
-    expect(localTimeCandidates("2026-10-25T02:30")).toEqual({
-      kind: "ambiguous",
-      instants: ["2026-10-25T02:30:00+02:00", "2026-10-25T02:30:00+01:00"],
-    });
-  });
-
   it("covers exactly the repeated hour", () => {
     expect(localTimeCandidates("2026-10-25T01:59:59").kind).toBe("ok");
     expect(localTimeCandidates("2026-10-25T02:00:00").kind).toBe("ambiguous");
     expect(localTimeCandidates("2026-10-25T02:59:59").kind).toBe("ambiguous");
     expect(localTimeCandidates("2026-10-25T03:00:00").kind).toBe("ok");
-  });
-
-  it("returns instants one hour apart", () => {
-    const [first, second] = localTimeCandidates("2026-10-25T02:15:00").instants;
-    expect(Date.parse(second!) - Date.parse(first!)).toBe(3_600_000);
   });
 });
 

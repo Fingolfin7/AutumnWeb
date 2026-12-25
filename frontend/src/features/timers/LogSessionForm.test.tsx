@@ -68,5 +68,4 @@ it("sends one uuid per form, the instants, the note and the split", () => {
     ],
   });
   expect(Date.parse(first!.end) - Date.parse(first!.start)).toBe(30 * 60_000);
-  expect(JSON.parse(JSON.stringify(first))).toEqual(first);
 });

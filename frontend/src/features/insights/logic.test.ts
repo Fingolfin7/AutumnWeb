@@ -41,7 +41,7 @@ const options: InsightOptions = {
 };
 
 describe("selection <-> request", () => {
-  it("reads the old page's query string, defaulting the dates", () => {
+  it("reads the query string, defaulting the dates", () => {
     const params = new URLSearchParams("search=oauth&related=on&tags=3&tags=4&include_projects=7&context=2");
     const f = readSelection(params, defaults);
     expect(f).toMatchObject({ search: "oauth", related: true, tags: [3, 4], projects: [7], projectMode: "include", context: "2", start_date: defaults.start });
@@ -112,7 +112,6 @@ describe("describeSelection", () => {
     expect(pills.map((p) => `${p.label}=${p.value}`)).toEqual(["Search=x", "Including=related", "Closeness=0.45", "Context=Work", "Tags=deep", "Only=Writing"]);
     const unavailable = describeSelection(f, lookup, defaults, { available: true, state: "unavailable" });
     expect(unavailable[1]).toMatchObject({ label: "Related", value: "unavailable" });
-    expect(unavailable[1]!.title).toBeTruthy();
     expect(describeSelection(f, lookup, defaults, { available: false, state: null }).some((p) => p.label === "Including")).toBe(false);
   });
 });

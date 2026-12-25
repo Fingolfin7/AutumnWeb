@@ -30,25 +30,6 @@ class ProviderError(Exception):
         super().__init__(f"provider returned {status_code}")
 
 
-class PushTestMixin:
-    def payload(self, endpoint="https://push.example.test/send/abc"):
-        return {
-            "endpoint": endpoint,
-            "expirationTime": None,
-            "keys": {"p256dh": P256DH, "auth": AUTH},
-        }
-
-    def event(self, user, **values):
-        values.setdefault("event_type", "reminder")
-        values.setdefault("payload", {"title": "Test", "body": "Body"})
-        values.setdefault("scheduled_at", timezone.now())
-        return NotificationEvent.objects.create(
-            dedupe_key=f"test:{user.pk}:{NotificationEvent.objects.count()}",
-            user=user,
-            **values,
-        )
-
-
 @override_settings(
     PUSH_VAPID_PUBLIC_KEY=VAPID_PUBLIC,
     PUSH_VAPID_PRIVATE_KEY=VAPID_PRIVATE,
@@ -57,13 +38,29 @@ class PushTestMixin:
     PUSH_RETRY_BASE_SECONDS=5,
     PUSH_ALLOWED_ENDPOINT_SUFFIXES=("example.test",),
 )
-class PushDeliveryTests(PushTestMixin, TestCase):
+class PushDeliveryTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(
             "push-user", email="push-user@example.com", password="password"
         )
         self.other = User.objects.create_user(
             "other-push-user", email="other-push-user@example.com", password="password"
+        )
+
+    def payload(self, endpoint="https://push.example.test/send/abc"):
+        return {
+            "endpoint": endpoint,
+            "expirationTime": None,
+            "keys": {"p256dh": P256DH, "auth": AUTH},
+        }
+
+    def event(self):
+        return NotificationEvent.objects.create(
+            dedupe_key=f"test:{NotificationEvent.objects.count()}",
+            event_type="reminder",
+            user=self.user,
+            payload={"title": "Test", "body": "Body"},
+            scheduled_at=timezone.now(),
         )
 
     def test_subscription_validation_rejects_invalid_and_private_endpoints(self):
@@ -80,7 +77,7 @@ class PushDeliveryTests(PushTestMixin, TestCase):
 
     def test_endpoint_is_globally_unique_and_transfer_cancels_old_delivery(self):
         subscription = save_subscription(user=self.user, payload=self.payload())
-        event = self.event(self.user)
+        event = self.event()
         delivery = NotificationDelivery.objects.create(
             event=event, subscription=subscription, status="pending"
         )
@@ -94,10 +91,9 @@ class PushDeliveryTests(PushTestMixin, TestCase):
         self.assertEqual(PushSubscription.objects.filter(endpoint=subscription.endpoint).count(), 1)
 
     def test_push_test_is_a_queued_event_and_never_calls_provider(self):
-        client = Client()
-        client.force_login(self.user)
+        self.client.force_login(self.user)
         with mock.patch("core.services.push.webpush") as provider:
-            response = client.post(
+            response = self.client.post(
                 "/api/v2/push/test/", data="{}", content_type="application/json"
             )
 
@@ -106,7 +102,6 @@ class PushDeliveryTests(PushTestMixin, TestCase):
         provider.assert_not_called()
         event = NotificationEvent.objects.get(pk=response.json()["event_id"])
         self.assertEqual(event.payload["kind"], "test")
-
 
     def test_push_post_endpoints_require_csrf(self):
         client = Client(enforce_csrf_checks=True)
@@ -117,24 +112,23 @@ class PushDeliveryTests(PushTestMixin, TestCase):
         self.assertEqual(response.status_code, 403)
 
     def test_subscribe_status_and_unsubscribe_are_authenticated(self):
-        client = Client()
         self.assertIn(
-            client.get("/api/v2/push/status/").status_code,
+            self.client.get("/api/v2/push/status/").status_code,
             {401, 403},
         )
-        client.force_login(self.user)
-        response = client.post(
+        self.client.force_login(self.user)
+        response = self.client.post(
             "/api/v2/push/subscriptions/",
             data=self.payload(),
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 201)
-        status = client.get("/api/v2/push/status/")
+        status = self.client.get("/api/v2/push/status/")
         self.assertEqual(status.status_code, 200)
         self.assertEqual(status.json()["subscriptions"], 1)
         self.assertNotIn(VAPID_PRIVATE, status.content.decode())
 
-        response = client.delete(
+        response = self.client.delete(
             "/api/v2/push/subscriptions/",
             data={"endpoint": self.payload()["endpoint"]},
             content_type="application/json",
@@ -143,15 +137,14 @@ class PushDeliveryTests(PushTestMixin, TestCase):
         self.assertTrue(response.json()["removed"])
         self.assertFalse(PushSubscription.objects.get().active)
 
-
     def test_dispatch_fans_out_and_success_aggregates_with_expired_device(self):
         first = save_subscription(
             user=self.user, payload=self.payload("https://push.example.test/one")
         )
-        second = save_subscription(
+        save_subscription(
             user=self.user, payload=self.payload("https://push.example.test/two")
         )
-        event = self.event(self.user)
+        event = self.event()
 
         expired = ProviderError(410)
         with self.assertLogs("core.services.push", level="INFO") as captured:
@@ -160,11 +153,7 @@ class PushDeliveryTests(PushTestMixin, TestCase):
             ) as sender:
                 status = dispatch_event(event.pk, now=timezone.now())
 
-        self.assertEqual(
-            status,
-            "delivered",
-            list(NotificationDelivery.objects.filter(event=event).values_list("status", flat=True)),
-        )
+        self.assertEqual(status, "delivered")
         event.refresh_from_db()
         self.assertEqual(event.status, "delivered")
         self.assertEqual(
@@ -189,7 +178,7 @@ class PushDeliveryTests(PushTestMixin, TestCase):
 
     def test_permanent_four_hundred_failure_is_terminal_and_not_retried(self):
         subscription = save_subscription(user=self.user, payload=self.payload())
-        event = self.event(self.user)
+        event = self.event()
         error = ProviderError(400)
         with mock.patch("core.services.push.send_push", side_effect=error) as sender:
             status = dispatch_event(event.pk, now=timezone.now())
@@ -205,7 +194,7 @@ class PushDeliveryTests(PushTestMixin, TestCase):
 
     def test_transient_failure_is_bounded_then_dead_letters(self):
         subscription = save_subscription(user=self.user, payload=self.payload())
-        event = self.event(self.user)
+        event = self.event()
         error = Exception("provider unavailable")
         now = timezone.now()
         with mock.patch("core.services.push.send_push", side_effect=error):
@@ -223,9 +212,8 @@ class PushDeliveryTests(PushTestMixin, TestCase):
         self.assertEqual(delivery.attempts, 2)
         self.assertEqual(event.status, "failed")
 
-
     def test_missing_vapid_and_no_recipient_are_terminal(self):
-        event = self.event(self.user)
+        event = self.event()
         with override_settings(
             PUSH_VAPID_PUBLIC_KEY="", PUSH_VAPID_PRIVATE_KEY="", PUSH_VAPID_SUBJECT=""
         ):
@@ -233,7 +221,7 @@ class PushDeliveryTests(PushTestMixin, TestCase):
         event.refresh_from_db()
         self.assertEqual(event.status, "unavailable")
 
-        event = self.event(self.user)
+        event = self.event()
         with mock.patch("core.services.push.send_push") as sender:
             self.assertEqual(dispatch_event(event.pk), "unavailable")
         sender.assert_not_called()

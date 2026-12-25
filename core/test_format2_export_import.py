@@ -242,7 +242,6 @@ class Format2ExportImportTests(TestCase):
         self.assertEqual(session.note, "Changed note")
         self.assertEqual(session.version, old_version + 1)
 
-
     def test_invalid_allocations_reject_whole_batch_atomically(self):
         cases = (
             ("zero", 0, 7000),
@@ -286,7 +285,6 @@ class Format2ExportImportTests(TestCase):
             ),
             [5000, 5000],
         )
-
 
     def test_legacy_format1_payload_imports_through_v2_endpoint(self):
         payload = {
@@ -334,7 +332,6 @@ class Format2ExportImportTests(TestCase):
         self.assertEqual(first, second)
 
         self.client.force_login(self.source)
-        # Heritage format-1 now lives behind the v2 endpoint's format param.
         v1_response = self.client.get(reverse("api_v2:export"), {"export_format": "1"})
         self.assertEqual(v1_response.status_code, 200)
         v1 = v1_response.json()
@@ -347,7 +344,6 @@ class Format2ExportImportTests(TestCase):
         self.assertEqual(v2_response.json(), self.document)
         compressed = self.client.get(reverse("api_v2:export"), {"compress": "true"})
         self.assertEqual(json_decompress(compressed.json()), self.document)
-
 
     def test_management_export_defaults_to_format2_and_supports_format1(self):
         with tempfile.TemporaryDirectory() as temp_dir, patch(

@@ -1,10 +1,3 @@
-"""Focused contracts for proactive notification delivery plumbing.
-
-These tests exercise the provider-boundary payload contract and prove the
-dispatcher can consume the proactive claim module without changing its
-existing return shape.
-"""
-
 import json
 from unittest import mock
 
@@ -47,34 +40,20 @@ class NotificationPayloadTests(SimpleTestCase):
 
     def test_more_than_two_actions_and_unsafe_paths_are_rejected(self):
         base = {"title": "A", "body": "B", "url": "/notifications/"}
-        with self.assertRaises(PushValidationError):
-            _serialize_payload({**base, "actions": [{"title": "A", "url": "/timers/"}] * 3})
-        with self.assertRaises(PushValidationError):
-            _serialize_payload({**base, "url": "https://attacker.invalid/"})
-        with self.assertRaises(PushValidationError):
-            _serialize_payload(
-                {
-                    **base,
-                    "actions": [{"title": "Open", "url": "/admin/"}],
-                }
-            )
-        with self.assertRaises(PushValidationError):
-            _serialize_payload(
-                {
-                    **base,
-                    "actions": [{"title": "Open", "url": "/notifications/../admin/"}],
-                }
-            )
-        with self.assertRaises(PushValidationError):
-            _serialize_payload(
-                {
-                    **base,
-                    "actions": [
-                        {"action": "open", "title": "One", "url": "/timers/"},
-                        {"action": "open", "title": "Two", "url": "/timers/"},
-                    ],
-                }
-            )
+        for unsafe in (
+            {"actions": [{"action": f"a{n}", "title": "A", "url": "/timers/"} for n in range(3)]},
+            {"url": "https://attacker.invalid/"},
+            {"actions": [{"action": "open", "title": "Open", "url": "/admin/"}]},
+            {"actions": [{"action": "open", "title": "Open", "url": "/notifications/../admin/"}]},
+            {
+                "actions": [
+                    {"action": "open", "title": "One", "url": "/timers/"},
+                    {"action": "open", "title": "Two", "url": "/timers/"},
+                ]
+            },
+        ):
+            with self.subTest(unsafe), self.assertRaises(PushValidationError):
+                _serialize_payload({**base, **unsafe})
 
 
 class DispatcherProactiveContractTests(SimpleTestCase):

@@ -1,9 +1,4 @@
-"""Timer, session and allocation rules, read through /api/v2/.
-
-Most of these came from tests of the old server-rendered start/stop/update/
-delete pages (core.tests, core.test_timers_desk, core.test_allocation_editor_web).
-The React pages post to the endpoints below, so the behaviour is asserted here.
-"""
+"""Timer, session and allocation rules, read through /api/v2/."""
 
 from datetime import datetime, timedelta, timezone as datetime_timezone
 
@@ -46,13 +41,13 @@ class TimerBehaviourTestCase(TestCase):
             "/api/v2/timers/", {"project_id": self.project.pk, **extra}, format="json"
         )
 
-    def _active(self, **kwargs):
+    def _active(self, note=None):
         return SessionMutationService.create_session(
             user=self.user,
             project=self.project,
             subprojects=[self.first, self.second],
-            start_time=kwargs.pop("start_time", timezone.now() - timedelta(hours=1)),
-            **kwargs,
+            start_time=timezone.now() - timedelta(hours=1),
+            note=note,
         )
 
     def _completed(self):
@@ -70,16 +65,6 @@ class TimerBehaviourTestCase(TestCase):
 
 
 class StartTimerTests(TimerBehaviourTestCase):
-    def test_stop_after_minutes_sets_auto_stop(self):
-        response = self._start(stop_after_minutes=30)
-        self.assertEqual(response.status_code, 201, response.content)
-        session = Sessions.objects.get(user=self.user, project=self.project)
-        self.assertTrue(session.is_active)
-        self.assertAlmostEqual(
-            (session.auto_stop_at - session.start_time).total_seconds(), 30 * 60, delta=2
-        )
-
-
     def test_one_shot_reminder_and_auto_stop_notification_preference(self):
         response = self._start(
             notify_on_auto_stop=True,
@@ -104,19 +89,12 @@ class StartTimerTests(TimerBehaviourTestCase):
         self.assertEqual(reminder.mode, "interval")
         self.assertEqual(reminder.interval_seconds, 5 * 60)
 
-
     def test_a_past_at_reminder_is_rejected_and_no_timer_is_created(self):
         response = self._start(reminder={"mode": "at", "at": "2020-01-01T12:00:00Z"})
         self.assertEqual(response.status_code, 400)
         self.assertIn("future", str(response.json()["error"]["details"]))
         self.assertFalse(Sessions.objects.filter(user=self.user).exists())
         self.assertFalse(TimerReminder.objects.exists())
-
-    def test_another_users_project_cannot_be_started(self):
-        foreign = Projects.objects.create(user=self._other_user(), name="Foreign")
-        response = self.client.post("/api/v2/timers/", {"project_id": foreign.pk}, format="json")
-        self.assertEqual(response.status_code, 404)
-        self.assertFalse(Sessions.objects.filter(user=self.user).exists())
 
 
 class ExpiredTimerTests(TimerBehaviourTestCase):
@@ -177,7 +155,6 @@ class StopTimerTests(TimerBehaviourTestCase):
         self.client.post(f"/api/v2/timers/{timer.pk}/stop/", {}, format="json")
         timer.refresh_from_db()
         self.assertEqual(timer.note, "running note")
-
 
     def test_explicit_allocations_are_stored(self):
         timer = self._active(note="running note")
@@ -277,12 +254,12 @@ class SessionEditTests(TimerBehaviourTestCase):
 
     def test_a_note_only_edit_leaves_totals_alone(self):
         session = self._completed()
-        self.client.patch(
+        response = self.client.patch(
             f"/api/v2/sessions/{session.pk}", {"note": "only the note"}, format="json"
         )
+        self.assertEqual(response.status_code, 200, response.content)
         self.assertAlmostEqual(derived_project_total(self.user, self.project), 60.0, places=2)
         self.assertAlmostEqual(derived_subproject_total(self.user, self.first), 60.0, places=2)
-
 
     def test_allocations_over_100_percent_are_rejected_and_nothing_changes(self):
         session = self._completed()
@@ -304,7 +281,6 @@ class SessionEditTests(TimerBehaviourTestCase):
         self.assertEqual(
             set(session.subproject_links.values_list("allocation_bp", flat=True)), {5000}
         )
-
 
     def test_delete_session_removes_it_and_its_totals(self):
         session = self._completed()

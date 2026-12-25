@@ -5,26 +5,15 @@ failure" keyword-matches only one Identity note, while the "Repaired OAuth
 token refresh" session and OAuth-flavoured projects match it by meaning.
 """
 
-
 from django.core.cache import cache
+from django.test import RequestFactory
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Projects, RecommendationUsage
 from core.services import semantic_search
 from core.test_semantic_search import FakeOpenAI, SemanticSearchTestCase
-
-
-def insights_session_ids(testcase, **extra):
-    """The sessions an Insights chat is built from (POST /api/v2/insights/stream/)."""
-    from django.test import RequestFactory
-
-    from llm_insights.services.context import build_post_context
-
-    request = RequestFactory().post("/api/v2/insights/stream/")
-    request.user = testcase.user
-    request.session = testcase.client.session
-    return [s.pk for s in build_post_context(request, {"search": "sign-in failure", **extra})["sessions"]]
+from llm_insights.services.context import build_post_context
 
 
 class ProjectsRelatedTests(SemanticSearchTestCase):
@@ -38,34 +27,31 @@ class ProjectsRelatedTests(SemanticSearchTestCase):
         self._session(self.platform, "Rotated OAuth signing keys", days_ago=3)
         self._sync()
 
-    def _related(self, term, **params):
-        return self._related_projects(term, **params)
-
     def test_related_projects_come_from_descriptions_and_session_notes(self):
         # The keyword list is unchanged: only Identity has a note with the words.
         self.assertEqual(self._project_ids("sign-in failure", related=False), [self.identity.pk])
-        self.assertEqual(self._related("sign-in failure"), {self.accounts.pk, self.platform.pk})
+        self.assertEqual(self._related_projects("sign-in failure"), {self.accounts.pk, self.platform.pk})
 
     def test_related_projects_obey_the_list_filters(self):
-        self.assertEqual(self._related("sign-in failure", context_ids=str(self.home.pk)), set())
-        self.assertEqual(self._related("sign-in failure", context_ids=str(self.work.pk)),
+        self.assertEqual(self._related_projects("sign-in failure", context_ids=str(self.home.pk)), set())
+        self.assertEqual(self._related_projects("sign-in failure", context_ids=str(self.work.pk)),
                          {self.accounts.pk, self.platform.pk})
         self.assertEqual(
-            self._related("sign-in failure", exclude_project_ids=str(self.accounts.pk)), {self.platform.pk}
+            self._related_projects("sign-in failure", exclude_project_ids=str(self.accounts.pk)),
+            {self.platform.pk},
         )
 
     def test_other_accounts_projects_never_appear(self):
         other = self._user("semantic-projects-other", "other-key")
         foreign = Projects.objects.create(user=other, name="Foreign", description="OAuth login sign-in")
         self._sync()
-        self.assertNotIn(foreign.pk, self._related("sign-in failure"))
-
+        self.assertNotIn(foreign.pk, self._related_projects("sign-in failure"))
 
     def test_no_key_means_no_related_projects_and_no_call(self):
         self.user.profile.set_api_key("openai", None)
         self.user.profile.save()
         FakeOpenAI.instances = []
-        self.assertEqual(self._related("sign-in failure"), set())
+        self.assertEqual(self._related_projects("sign-in failure"), set())
         self.assertEqual(FakeOpenAI.instances, [])
 
 
@@ -93,12 +79,16 @@ class IncludeRelatedTests(SemanticSearchTestCase):
         )
         self.assertEqual(self._pie(related="true", context=str(self.home.pk)), {})
 
-
     def test_insights_session_set_includes_related_only_with_the_toggle(self):
-        self.assertEqual(insights_session_ids(self), [self.failure_note.pk])
-        self.assertEqual(
-            insights_session_ids(self, related="on"), [self.failure_note.pk, self.oauth.pk]
-        )
+        request = RequestFactory().post("/api/v2/insights/stream/")
+        request.user, request.session = self.user, self.client.session
+        for extra, expected in (
+            ({}, [self.failure_note]),
+            ({"related": "on"}, [self.failure_note, self.oauth]),
+        ):
+            with self.subTest(extra=extra):
+                context = build_post_context(request, {"search": "sign-in failure", **extra})
+                self.assertEqual(context["sessions"], expected)
 
 
 class FailureHandlingTests(SemanticSearchTestCase):
@@ -120,12 +110,12 @@ class FailureHandlingTests(SemanticSearchTestCase):
         # Another search, even with different words, skips the provider.
         self.assertEqual(self._related("oauth outage"), [])
         self.assertEqual(self._calls(), 1)
-        self.assertEqual(RecommendationUsage.objects.filter(user=self.user, success=False).count(), 1)
+        failed = RecommendationUsage.objects.get(user=self.user, success=False)
+        self.assertEqual(failed.error_category, "TimeoutError")
 
         FakeOpenAI.fail = False
         cache.delete(semantic_search._cooldown_key(self.user))
         self.assertEqual(self._related("sign-in failure"), [self.oauth.pk])
-
 
     def test_api_header_reports_whether_related_was_included(self):
         url = reverse("api_v2:sessions")

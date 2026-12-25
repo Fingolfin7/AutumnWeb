@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { trackErrors } from "./helpers";
+import { csrfHeaders, trackErrors } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -9,8 +9,7 @@ test("fill part of a timeline gap and pick up the new note on that project", asy
   // that day's real timeline from Django, including after the form saves.
   const day = `2004-11-${String((info.project.name === "phone" ? 14 : 1) + info.retry).padStart(2, "0")}`;
   const timelineUrl = `/api/v2/reports/timeline/?start=${day}&end=${day}`;
-  const csrf = (await page.context().cookies()).find(cookie => cookie.name === "csrftoken")!.value;
-  const headers = { "X-CSRFToken": csrf };
+  const headers = await csrfHeaders(page);
   const create = async (name: string) => {
     const res = await page.request.post("/api/v2/projects/", { headers, data: { name } });
     expect(res.ok(), await res.text()).toBeTruthy();

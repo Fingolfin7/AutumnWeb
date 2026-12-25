@@ -7,7 +7,6 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from core.models import (
-    Context,
     NotificationEvent,
     Projects,
     PushSubscription,
@@ -17,7 +16,7 @@ from core.models import (
 from llm_insights.models import LLMChat, LLMMessage
 
 
-class ApiV2WebChunk2Tests(TestCase):
+class ApiV2InsightsPushAccountTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(
             username="web2", email="web2@example.test", password="secret"
@@ -25,27 +24,15 @@ class ApiV2WebChunk2Tests(TestCase):
         self.other = User.objects.create_user(
             username="web2-other", email="other@example.test", password="secret"
         )
-        self.context = Context.objects.create(user=self.user, name="Work")
-        self.other_context = Context.objects.create(user=self.other, name="Other")
-        self.project = Projects.objects.create(
-            user=self.user, name="Autumn", context=self.context
-        )
-        self.other_project = Projects.objects.create(
-            user=self.other, name="Private", context=self.other_context
-        )
+        self.project = Projects.objects.create(user=self.user, name="Autumn")
         self.client = APIClient()
         self.client.force_authenticate(self.user)
 
-    def enable_insights(self, user=None):
-        user = user or self.user
-        profile = user.profile
+    def test_insights_list_detail_delete_and_ownership(self):
+        profile = self.user.profile
         profile.ai_features_enabled = True
         profile.set_api_key("openai", "test-key")
         profile.save()
-
-
-    def test_insights_list_detail_delete_and_ownership(self):
-        self.enable_insights()
         chat = LLMChat.objects.create(
             user=self.user, title="Useful chat", model="openai:gpt-6-luna"
         )
@@ -80,7 +67,6 @@ class ApiV2WebChunk2Tests(TestCase):
             self.client.delete(f"/api/v2/insights/chats/{chat.pk}").status_code,
             204,
         )
-
 
     @override_settings(PUSH_ALLOWED_ENDPOINT_SUFFIXES=("example.test",))
     def test_push_subscribe_unsubscribe_test_and_ownership(self):
@@ -134,7 +120,6 @@ class ApiV2WebChunk2Tests(TestCase):
             400,
         )
 
-
     def test_account_and_api_keys_are_owned_and_write_only(self):
         response = self.client.patch(
             "/api/v2/me/account/",
@@ -176,7 +161,6 @@ class ApiV2WebChunk2Tests(TestCase):
         )
         self.assertEqual(duplicate.status_code, 400)
         self.assertIn("username", duplicate.json()["error"]["details"])
-
 
     def test_timer_start_reminder_is_atomic_replay_safe_and_embedded(self):
         client_uuid = str(uuid4())

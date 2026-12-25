@@ -24,7 +24,6 @@ class ApodBackgroundTests(TestCase):
     def _feed(self, entry):
         response = Mock()
         response.json.return_value = [entry]
-        response.raise_for_status.return_value = None
         return patch.object(apod.requests, "get", return_value=response)
 
     def _render_shell(self):
@@ -56,7 +55,6 @@ class ApodBackgroundTests(TestCase):
         self.assertIn("bg-active", html)
         self.assertNotIn('class="workspace-bg-video"', html)
 
-
     def test_direct_video_uses_poster_and_playable_source(self):
         entry = {
             "date": "2026-09-13", "media_type": "video",
@@ -71,7 +69,6 @@ class ApodBackgroundTests(TestCase):
         self.assertIn('class="workspace-bg-video"', html)
         self.assertIn('poster="https://assets.science.nasa.gov/comet.png"', html)
         self.assertIn('src="https://assets.science.nasa.gov/comet.mp4"', html)
-
 
     def test_failed_refresh_keeps_last_good_background(self):
         apod._cached_nasa_data = {"image_url": "https://assets.science.nasa.gov/last.jpg"}

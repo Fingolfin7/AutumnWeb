@@ -1,11 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { trackErrors } from "./helpers";
+import { csrfHeaders, trackErrors } from "./helpers";
 
 test("Home opens on an earlier year's entry and can turn to another", async ({ page }, info) => {
   const problems = trackErrors(page);
   await page.goto("/");
-  const csrf = (await page.context().cookies()).find((cookie) => cookie.name === "csrftoken")!.value;
-  const headers = { "X-CSRFToken": csrf };
+  const headers = await csrfHeaders(page);
   // The account's own date, whatever zone this machine is in.
   const { date } = await (await page.request.get("/api/v2/on-this-day/")).json();
   // 2004 and 2008 have a 29 February too; the phone run gets its own years.

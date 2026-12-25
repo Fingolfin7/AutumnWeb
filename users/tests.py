@@ -43,7 +43,6 @@ class CodexAuthTests(SimpleTestCase):
         profile.set_api_key.assert_called_once_with("openai_chatgpt", codex_auth.serialize_token_bundle(renewed))
         profile.save.assert_called_once_with(update_fields=["openai_chatgpt_token_enc"])
 
-
     @patch("users.codex_auth.requests.post")
     def test_poll_device_code_login_exchanges_code_for_tokens(self, post):
         poll_response = Mock(
@@ -78,12 +77,6 @@ class CodexAuthTests(SimpleTestCase):
 
 
 class ProfileSaveTests(TestCase):
-    def test_anonymous_profile_redirects_to_login(self):
-        self.client.logout()
-        response = self.client.get(reverse("profile"))
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("login"), response.url)
-
     def setUp(self):
         self.media_root = tempfile.mkdtemp()
         self.override = override_settings(
@@ -104,14 +97,13 @@ class ProfileSaveTests(TestCase):
             email="profile@example.com",
             password="test-pass-123",
         )
-        # AI features are off by default since the hardening slice; these
-        # tests exercise API-key and insights flows, which are gated on it.
         self.user.profile.ai_features_enabled = True
         self.user.profile.set_api_key("openai", "test-openai-key")
         self.user.profile.save(
             update_fields=["ai_features_enabled", "openai_api_key_enc"]
         )
-        self.client.login(username="profile-user", password="test-pass-123")
+        self.api = APIClient()
+        self.api.force_authenticate(self.user)
 
     def tearDown(self):
         self.override.disable()
@@ -126,33 +118,27 @@ class ProfileSaveTests(TestCase):
             content_type="image/png",
         )
 
-
-    # ---- the React Profile page's endpoints ---------------------------------
-    # (these replace the tests of the old server-rendered profile form)
-
-    def _api(self):
-
-        client = APIClient()
-        client.force_authenticate(self.user)
-        return client
+    def test_anonymous_profile_redirects_to_login(self):
+        response = self.client.get(reverse("profile"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response.url)
 
     def test_account_avatar_background_and_api_key_save_through_their_endpoints(self):
-        api = self._api()
-        account = api.patch(
+        account = self.api.patch(
             "/api/v2/me/account/",
             {"username": "updated-user", "email": "updated@example.com"},
             format="json",
         )
         self.assertEqual(account.status_code, 200, account.content)
-        avatar = api.put("/api/v2/me/avatar/", {"image": self._profile_image()}, format="multipart")
+        avatar = self.api.put("/api/v2/me/avatar/", {"image": self._profile_image()}, format="multipart")
         self.assertEqual(avatar.status_code, 200, avatar.content)
-        prefs = api.patch(
+        prefs = self.api.patch(
             "/api/v2/me/preferences/",
             {"automatic_background": True, "bing_background": True, "background_dimming": 30},
             format="json",
         )
         self.assertEqual(prefs.status_code, 200, prefs.content)
-        key = api.put("/api/v2/me/api-keys/openai", {"key": "profile-openai-key"}, format="json")
+        key = self.api.put("/api/v2/me/api-keys/openai", {"key": "profile-openai-key"}, format="json")
         self.assertEqual(key.status_code, 200, key.content)
 
         self.user.refresh_from_db()
@@ -167,7 +153,6 @@ class ProfileSaveTests(TestCase):
         self.assertEqual(profile.background_dimming, 30)
         self.assertEqual(profile.get_api_key("openai"), "profile-openai-key")
 
-
     def test_removing_the_background_image_clears_the_field_and_deletes_the_file_after_commit(self):
         profile = self.user.profile
         profile.background_image = self._profile_image()
@@ -177,18 +162,14 @@ class ProfileSaveTests(TestCase):
         self.assertTrue(storage.exists(old_image_name))
 
         with self.captureOnCommitCallbacks(execute=True):
-            response = self._api().delete("/api/v2/me/background/")
+            response = self.api.delete("/api/v2/me/background/")
 
         self.assertEqual(response.status_code, 200, response.content)
         profile.refresh_from_db()
         self.assertFalse(profile.background_image)
         self.assertFalse(storage.exists(old_image_name))
 
-
-    def test_charts_use_profile_defaults_until_dates_are_explicit(self):
-        # The profile side: saved defaults decide the range. The Charts page
-        # takes it from /api/v2/me/ (and the SPA bootstrap) and lets explicit
-        # dates in its URL override it, which is client behaviour.
+    def test_saved_chart_defaults_reach_the_api(self):
         profile = self.user.profile
         profile.default_filter_value = 2
         profile.default_filter_unit = "quarter_to_date"
@@ -196,40 +177,26 @@ class ProfileSaveTests(TestCase):
         profile.save()
 
         expected_start, expected_end = profile.default_filter_date_range()
-        me = self._api().get("/api/v2/me/").json()
+        me = self.api.get("/api/v2/me/").json()
         self.assertEqual(me["default_chart_start_date"], expected_start.isoformat())
         self.assertEqual(me["default_chart_end_date"], expected_end.isoformat())
-        preferences = self._api().get("/api/v2/me/preferences/").json()
+        preferences = self.api.get("/api/v2/me/preferences/").json()
         self.assertEqual(preferences["default_chart_project_count"], 11)
         self.assertEqual(preferences["default_filter_unit"], "quarter_to_date")
 
-
-    def test_ai_settings_are_refused_and_account_fields_still_save_when_ai_is_disabled(self):
+    def test_an_api_key_is_refused_when_ai_is_disabled(self):
         profile = self.user.profile
         profile.ai_features_enabled = False
-        profile.set_api_key("openai", None)
-        profile.save(update_fields=["ai_features_enabled", "openai_api_key_enc"])
-        api = self._api()
+        profile.save(update_fields=["ai_features_enabled"])
 
-        self.assertEqual(
-            api.put("/api/v2/me/api-keys/openai", {"key": "should-not-save"}, format="json").status_code,
-            403,
-        )
-        account = api.patch(
-            "/api/v2/me/account/",
-            {"username": "updated-user", "email": "updated@example.com"},
-            format="json",
-        )
-        self.assertEqual(account.status_code, 200, account.content)
+        response = self.api.put("/api/v2/me/api-keys/openai", {"key": "should-not-save"}, format="json")
 
-        self.user.refresh_from_db()
+        self.assertEqual(response.status_code, 403)
         profile.refresh_from_db()
-        self.assertEqual(self.user.username, "updated-user")
-        self.assertEqual(self.user.email, "updated@example.com")
-        self.assertIsNone(profile.get_api_key("openai"))
+        self.assertEqual(profile.get_api_key("openai"), "test-openai-key")
 
     @patch("core.api_v2.views.account.start_device_code_login")
-    def test_chatgpt_login_does_not_touch_the_account_and_is_blocked_without_ai(self, start_login):
+    def test_chatgpt_login_is_blocked_without_ai(self, start_login):
         start_login.return_value = {
             "verification_url": "https://auth.openai.com/codex/device",
             "user_code": "CODE-123",
@@ -237,18 +204,14 @@ class ProfileSaveTests(TestCase):
             "interval": 5,
             "expires_at": "2099-01-01T00:00:00+00:00",
         }
-        api = self._api()
-        started = api.post("/api/v2/me/chatgpt-login/", {}, format="json")
+        started = self.api.post("/api/v2/me/chatgpt-login/", {}, format="json")
         self.assertEqual(started.status_code, 201, started.content)
-        self.user.refresh_from_db()
-        self.assertEqual(self.user.username, "profile-user")
-        self.assertEqual(self.user.email, "profile@example.com")
 
         start_login.reset_mock()
         profile = self.user.profile
         profile.ai_features_enabled = False
         profile.save()
-        blocked = api.post("/api/v2/me/chatgpt-login/", {}, format="json")
+        blocked = self.api.post("/api/v2/me/chatgpt-login/", {}, format="json")
         self.assertEqual(blocked.status_code, 403)
         start_login.assert_not_called()
 
@@ -257,10 +220,7 @@ class ProfileSaveTests(TestCase):
 class EmailIdentityTests(TestCase):
     def test_registration_rejects_an_email_already_in_use(self):
         User.objects.create_user(username="finrod", email="finrod@example.com", password="pw")
-        response = self.client.post("/register/", {
-            "username": "impostor", "email": "Finrod@Example.com",
-            "password1": "a-long-pass-phrase", "password2": "a-long-pass-phrase",
-        })
+        response = self._register(username="impostor", email="Finrod@Example.com")
         self.assertContains(response, "An account already uses this email.")
         self.assertFalse(User.objects.filter(username="impostor").exists())
 

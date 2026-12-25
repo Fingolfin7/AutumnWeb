@@ -1,4 +1,3 @@
-import copy
 import json
 
 from django.contrib.auth.models import User
@@ -6,6 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from core.models import Context, Projects, Sessions, SubProjects
+from core.test_import_command_consolidation import format_one_payload
 from core.totals import derived_project_totals
 from core.utils import json_compress
 
@@ -16,36 +16,6 @@ class ImportJsonApiTests(TestCase):
         self.client.force_login(self.user)
         self.url = reverse("api_v2:import")
 
-    def payload(self):
-        return {
-            "Client Work": {
-                "Start Date": "01-02-2024",
-                "Last Updated": "01-02-2024",
-                "Total Time": 60.0,
-                "Status": "active",
-                "Description": "Imported work",
-                "Context": "Exported Context",
-                "Tags": ["important"],
-                "Sub Projects": {
-                    "Planning": {
-                        "Start Date": "01-02-2024",
-                        "Last Updated": "01-02-2024",
-                        "Total Time": 60.0,
-                        "Description": "Planning work",
-                    }
-                },
-                "Session History": [
-                    {
-                        "Date": "01-02-2024",
-                        "Start Time": "09:00:00",
-                        "End Time": "10:00:00",
-                        "Sub-Projects": ["Planning"],
-                        "Note": "First import",
-                    }
-                ],
-            }
-        }
-
     def post(self, body):
         return self.client.post(
             self.url,
@@ -54,7 +24,7 @@ class ImportJsonApiTests(TestCase):
         )
 
     def test_fresh_import_creates_project_sessions_and_named_context(self):
-        response = self.post({"data": self.payload(), "context": "Focused Work"})
+        response = self.post({"data": format_one_payload(), "context": "Focused Work"})
 
         self.assertEqual(response.status_code, 200)
         summary = response.json()
@@ -72,19 +42,19 @@ class ImportJsonApiTests(TestCase):
 
         # Context matching is case-insensitive and must not create a duplicate.
         response = self.post(
-            {"data": self.payload(), "force": True, "context": "focused work"}
+            {"data": format_one_payload(), "force": True, "context": "focused work"}
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(Context.objects.filter(user=self.user, name__iexact="focused work").count(), 1)
 
     def test_reimport_skips_existing_project_and_merge_imports_new_session(self):
-        self.post({"data": self.payload()})
+        self.post({"data": format_one_payload()})
 
-        response = self.post({"data": self.payload()})
+        response = self.post({"data": format_one_payload()})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["skipped"], ["Client Work"])
 
-        payload = copy.deepcopy(self.payload())
+        payload = format_one_payload()
         project_data = payload["Client Work"]
         project_data["Sub Projects"]["Review"] = {
             "Start Date": "01-02-2024",
@@ -114,8 +84,8 @@ class ImportJsonApiTests(TestCase):
         )
 
     def test_tolerance_skips_near_duplicate_session(self):
-        self.post({"data": self.payload()})
-        payload = copy.deepcopy(self.payload())
+        self.post({"data": format_one_payload()})
+        payload = format_one_payload()
         session = payload["Client Work"]["Session History"][0]
         session["Start Time"] = "09:01:00"
         session["End Time"] = "10:01:00"
@@ -126,7 +96,7 @@ class ImportJsonApiTests(TestCase):
         self.assertEqual(Sessions.objects.filter(user=self.user).count(), 1)
 
     def test_compressed_payload_and_malformed_payloads(self):
-        compressed = json.dumps(json_compress(self.payload()))
+        compressed = json.dumps(json_compress(format_one_payload()))
         response = self.post({"data_compressed": compressed})
         self.assertEqual(response.status_code, 200)
         self.assertTrue(Projects.objects.filter(user=self.user, name="Client Work").exists())
@@ -135,6 +105,6 @@ class ImportJsonApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"]["code"], "validation_error")
 
-        response = self.post({"data": self.payload(), "data_compressed": compressed})
+        response = self.post({"data": format_one_payload(), "data_compressed": compressed})
         self.assertEqual(response.status_code, 400)
         self.assertIn("exactly one", str(response.json()["error"]["details"]))

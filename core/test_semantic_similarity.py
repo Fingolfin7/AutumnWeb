@@ -86,7 +86,6 @@ class CutoffTests(SemanticSearchTestCase):
     def test_a_lower_cutoff_lets_it_in_best_first(self):
         self.assertEqual(self._ids(cutoff=0.40), [self.oauth.pk, self.mixed.pk])
 
-
     def test_collected_scores_count_every_slider_step(self):
         outcome = RelatedOutcome(collect_scores=True)
         self.assertEqual(self._ids(outcome=outcome), [self.oauth.pk])

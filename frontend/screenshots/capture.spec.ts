@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PASSWORD, DEMO_USERNAME } from "../e2e/constants";
+import { csrfHeaders } from "../e2e/helpers";
 
 /* Writes the README screenshots to docs/screenshots/. Everything shown comes
    from seed_demo plus the fictional plans, sessions, readings and timer added
@@ -27,8 +28,7 @@ interface Project {
 }
 
 async function seedExtras(page: Page) {
-  const csrf = (await page.context().cookies()).find((c) => c.name === "csrftoken")?.value ?? "";
-  const h = { "X-CSRFToken": csrf };
+  const headers = await csrfHeaders(page);
   const listed = (await (await page.request.get("/api/v2/projects/?limit=500")).json()) as { projects: Project[] };
   const id = (name: string) => {
     const project = listed.projects.find((p) => p.name === name);
@@ -36,7 +36,7 @@ async function seedExtras(page: Page) {
     return project.id;
   };
   const send = async (method: "post" | "patch", url: string, data: object) => {
-    const res = await page.request[method](url, { headers: h, data });
+    const res = await page.request[method](url, { headers, data });
     expect(res.ok(), `${method} ${url}: ${await res.text()}`).toBeTruthy();
   };
   /** Readings before the review week, as [value, day from its first day]. */

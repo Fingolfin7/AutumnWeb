@@ -1,8 +1,4 @@
-"""Notification preferences, schedules and the weekly review through /api/v2/.
-
-Ported from the old Notifications and Weekly review page tests
-(core.test_proactive_notification_ui); the React pages call these endpoints.
-"""
+"""Notification preferences, schedules and the weekly review through /api/v2/."""
 
 from datetime import datetime, time, timedelta, timezone as dt_timezone
 
@@ -72,7 +68,7 @@ class NotificationsApiTestCase(TestCase):
 
 class PreferencesTests(NotificationsApiTestCase):
     def test_requires_login_and_creates_the_preference_row_on_first_read(self):
-        self.assertEqual(Client().get(PREFERENCES).status_code in (401, 403), True)
+        self.assertIn(Client().get(PREFERENCES).status_code, (401, 403))
         self.assertFalse(NotificationPreference.objects.filter(user=self.user).exists())
         response = self.client.get(PREFERENCES)
         self.assertEqual(response.status_code, 200)
@@ -83,14 +79,7 @@ class PreferencesTests(NotificationsApiTestCase):
     def test_a_commitment_check_earlier_than_18_00_is_refused(self):
         response = self.client.patch(
             PREFERENCES,
-            {
-                "scheduled_reminders_enabled": True,
-                "commitment_checks_enabled": True,
-                "weekly_review_enabled": True,
-                "commitment_check_time": "17:59",
-                "weekly_review_weekday": 0,
-                "weekly_review_time": "09:00",
-            },
+            {"commitment_checks_enabled": True, "commitment_check_time": "17:59"},
             format="json",
         )
         self.assertEqual(response.status_code, 400)
@@ -127,7 +116,6 @@ class PreferencesTests(NotificationsApiTestCase):
 
 
 class ScheduleTests(NotificationsApiTestCase):
-
     def test_a_project_schedule_keeps_all_its_subprojects(self):
         response = self.client.post(
             SCHEDULES,
@@ -178,7 +166,6 @@ class ScheduleTests(NotificationsApiTestCase):
         self.assertEqual(fresh.status_code, 200, fresh.content)
         reminder.refresh_from_db()
         self.assertEqual(reminder.message, "Changed")
-
 
     def test_a_context_owned_by_another_account_is_refused(self):
         theirs = Context.objects.create(user=self.other, name="Theirs")

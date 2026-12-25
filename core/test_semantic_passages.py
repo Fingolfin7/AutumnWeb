@@ -8,6 +8,7 @@ about a sign-in error and lands close to it.
 
 from unittest import mock
 
+from django.test import SimpleTestCase
 
 from core.models import Projects, SessionPassageEmbedding, Sessions
 from core.services import semantic_search
@@ -29,7 +30,7 @@ LONG_NOTE = (
 )
 
 
-class SplitPassagesTests(SemanticSearchTestCase):
+class SplitPassagesTests(SimpleTestCase):
     def test_a_note_that_fits_one_passage_has_none(self):
         self.assertEqual(split_passages(""), [])
         self.assertEqual(split_passages("Watered the plants."), [])
@@ -43,7 +44,6 @@ class SplitPassagesTests(SemanticSearchTestCase):
         self.assertTrue(passages[1].startswith("Then a long tea break on the porch."))
         self.assertIn("sign-in error", passages[1])
         self.assertNotIn("orchard", passages[1])
-
 
     def test_overlong_sentences_and_words_are_cut(self):
         words = split_passages(" ".join(["word"] * 200))
@@ -82,7 +82,6 @@ class PassageSyncTests(SemanticSearchTestCase):
         inputs = [text for batch in FakeOpenAI.all_inputs() for text in batch]
         self.assertIn("Garden\n" + split_passages(LONG_NOTE)[1], inputs)
 
-
     def test_an_edit_replaces_the_passages_and_shortening_removes_them(self):
         self._sync()
         Sessions.objects.filter(pk=self.long.pk).update(note=LONG_NOTE + " " + LONG_NOTE)
@@ -120,7 +119,6 @@ class PassageSearchTests(SemanticSearchTestCase):
         self.long = self._session(self.garden, LONG_NOTE, days_ago=5)
         self._sync()
 
-
     def test_a_buried_sentence_finds_its_session(self):
         self.assertIn(self.long.pk, self._related("sign-in failure"))
         SessionPassageEmbedding.objects.all().delete()
@@ -145,13 +143,11 @@ class PassageSearchTests(SemanticSearchTestCase):
         whole = session_scores(self.user, sessions, query, cutoff=-1.0, passages=False)
         self.assertLess(whole[self.long.pk], min_similarity())
 
-
     def test_stale_passages_are_not_used(self):
         Sessions.objects.filter(pk=self.long.pk).update(note=LONG_NOTE.replace("van", "truck"))
         self.assertNotIn(self.long.pk, self._related("sign-in failure"))
         self._sync()
         self.assertIn(self.long.pk, self._related("sign-in failure"))
-
 
     def test_a_project_is_related_through_a_passage(self):
         self.assertIn(self.garden.pk, self._related_projects("sign-in failure"))

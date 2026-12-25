@@ -55,7 +55,6 @@ class SocialAuthUITests(TestCase):
             field_names = set(form.xpath(".//input/@name"))
             self.assertEqual(field_names, {"csrfmiddlewaretoken"})
 
-
     def test_profile_displays_and_disconnects_connected_provider(self):
         account = SocialAccount.objects.create(
             user=self.user,
@@ -119,7 +118,6 @@ class SocialAuthPolicyTests(TestCase):
                 sociallogin,
             )
         )
-
 
     def test_existing_email_is_not_silently_merged(self):
         User.objects.create_user(

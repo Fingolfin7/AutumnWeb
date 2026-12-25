@@ -53,7 +53,6 @@ class PersistentAdviceTests(TestCase):
         self.get()
         self.generate.assert_not_called()
 
-
     def test_failure_is_recorded_without_content_and_has_cooldown(self):
         def generate():
             with provider_attempt("luna", "gpt-5.6-luna", "xhigh", "oauth"):
@@ -80,7 +79,6 @@ class PersistentAdviceTests(TestCase):
         RecommendationCache.objects.update(lease_until=timezone.now())
         self.assertEqual(self.get(key="state-changed"), {"recommendations": []})
 
-
     def test_review_and_export_are_private(self):
         RecommendationUsage.objects.create(user=self.other, provider="secret-provider")
         RecommendationUsage.objects.create(user=self.user, provider="luna", model="gpt-5.6-luna", effort="xhigh", auth_route="oauth")
@@ -92,7 +90,6 @@ class PersistentAdviceTests(TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertNotContains(response, "secret-provider")
             self.assertContains(response, "luna" if suffix == "?format=csv" else "Luna")
-
 
     def test_manual_refresh_requires_post_csrf_and_only_expires_own_cache(self):
         self.get()

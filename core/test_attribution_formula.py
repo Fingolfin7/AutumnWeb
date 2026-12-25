@@ -27,9 +27,6 @@ class AttributionFormulaTests(TestCase):
         self.sub_b = SubProjects.objects.create(
             user=self.user, parent_project=self.project, name="B"
         )
-        self.sub_c = SubProjects.objects.create(
-            user=self.user, parent_project=self.project, name="C"
-        )
 
     def _session(self, offset_seconds, duration_seconds):
         start = datetime(2026, 1, 1, 9, tzinfo=UTC) + timedelta(
@@ -48,7 +45,6 @@ class AttributionFormulaTests(TestCase):
             subproject=subproject,
             allocation_bp=allocation_bp,
         )
-
 
     def test_report_counts_split_sessions_once_and_keeps_unallocated_time(self):
         split = self._session(0, 40)

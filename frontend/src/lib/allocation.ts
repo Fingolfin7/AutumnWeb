@@ -48,7 +48,7 @@ export function distribute(total: number, weights: number[]): number[] {
 }
 
 /** 100% split as evenly as whole percents allow: 3 rows -> 34 / 33 / 33. */
-export function evenValues(count: number): number[] {
+function evenValues(count: number): number[] {
   return distribute(100, Array<number>(count).fill(1));
 }
 

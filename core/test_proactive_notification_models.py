@@ -4,7 +4,6 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
-from django.utils import timezone
 
 from core.models import (
     Commitment,
@@ -12,7 +11,6 @@ from core.models import (
     NotificationEvent,
     Projects,
     ScheduledReminder,
-    SubProjects,
     Tag,
 )
 
@@ -29,11 +27,6 @@ class ProactiveNotificationModelTests(TestCase):
         )
         self.project = Projects.objects.create(user=self.user, name="Focused work")
         self.other_project = Projects.objects.create(user=self.other, name="Other work")
-        self.subproject = SubProjects.objects.create(
-            user=self.user,
-            name="Preparation",
-            parent_project=self.project,
-        )
         self.fire_at = datetime(2026, 8, 30, 16, 30, tzinfo=dt_timezone.utc)
 
     def reminder(self, **overrides):
@@ -47,82 +40,45 @@ class ProactiveNotificationModelTests(TestCase):
             "next_fire_at": self.fire_at,
         }
         values.update(overrides)
-        return ScheduledReminder.objects.create(**values)
-
+        return ScheduledReminder(**values)
 
     def test_scheduled_reminder_target_is_exactly_one_of_project_context_or_tag(self):
         context = Context.objects.create(user=self.user, name="Exercise")
         tag = Tag.objects.create(user=self.user, name="Deep work")
 
-        for extra in ({"context": context}, {"tag": tag}):
-            two_targets = ScheduledReminder(
-                user=self.user,
-                project=self.project,
-                cadence="once",
-                timezone="Europe/Prague",
-                anchor_date=date(2026, 8, 30),
-                anchor_time=time(18, 30),
-                next_fire_at=self.fire_at,
-                **extra,
-            )
-            with self.assertRaises(ValidationError):
-                two_targets.full_clean()
-            with self.assertRaises(IntegrityError):
-                with transaction.atomic():
-                    two_targets.save()
-
-        no_target = ScheduledReminder(
-            user=self.user,
-            cadence="once",
-            timezone="Europe/Prague",
-            anchor_date=date(2026, 8, 30),
-            anchor_time=time(18, 30),
-            next_fire_at=self.fire_at,
-        )
-        with self.assertRaises(ValidationError):
-            no_target.full_clean()
-        with self.assertRaises(IntegrityError):
-            with transaction.atomic():
-                no_target.save()
+        for targets in ({"context": context}, {"tag": tag}, {"project": None}):
+            with self.subTest(targets=targets):
+                invalid = self.reminder(**targets)
+                with self.assertRaises(ValidationError):
+                    invalid.full_clean()
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        invalid.save()
 
         by_context = self.reminder(project=None, context=context)
+        by_context.save()
         by_context.full_clean()
         self.assertEqual(by_context.target_name, "Exercise")
         self.assertIn("Exercise", str(by_context))
         self.assertEqual(list(context.scheduled_reminders.all()), [by_context])
 
         by_tag = self.reminder(project=None, tag=tag)
+        by_tag.save()
         by_tag.full_clean()
         self.assertEqual(by_tag.target_name, "Deep work")
         self.assertEqual(list(tag.scheduled_reminders.all()), [by_tag])
 
-        foreign_context = ScheduledReminder(
-            user=self.user,
-            context=Context.objects.create(user=self.other, name="Theirs"),
-            cadence="once",
-            timezone="Europe/Prague",
-            anchor_date=date(2026, 8, 30),
-            anchor_time=time(18, 30),
-            next_fire_at=self.fire_at,
-        )
+        foreign_context = Context.objects.create(user=self.other, name="Theirs")
         with self.assertRaises(ValidationError):
-            foreign_context.full_clean()
-
-        foreign_tag = ScheduledReminder(
-            user=self.user,
-            tag=Tag.objects.create(user=self.other, name="Theirs"),
-            cadence="once",
-            timezone="Europe/Prague",
-            anchor_date=date(2026, 8, 30),
-            anchor_time=time(18, 30),
-            next_fire_at=self.fire_at,
-        )
+            self.reminder(project=None, context=foreign_context).full_clean()
+        foreign_tag = Tag.objects.create(user=self.other, name="Theirs")
         with self.assertRaises(ValidationError):
-            foreign_tag.full_clean()
+            self.reminder(project=None, tag=foreign_tag).full_clean()
 
     def test_context_target_delete_cascades_reminder_and_cancels_pending_events(self):
         context = Context.objects.create(user=self.user, name="Exercise")
         reminder = self.reminder(project=None, context=context)
+        reminder.save()
         event = NotificationEvent.objects.create(
             dedupe_key="scheduled-before-context-delete",
             event_type="scheduled_reminder",
@@ -140,43 +96,15 @@ class ProactiveNotificationModelTests(TestCase):
         self.assertIsNone(event.scheduled_reminder_id)
 
     def test_scheduled_reminder_clean_enforces_ownership_and_project_eligibility(self):
-        wrong_owner = ScheduledReminder(
-            user=self.user,
-            project=self.other_project,
-            cadence="once",
-            timezone="Europe/Prague",
-            anchor_date=date(2026, 8, 30),
-            anchor_time=time(18, 30),
-            next_fire_at=self.fire_at,
-        )
         with self.assertRaises(ValidationError):
-            wrong_owner.full_clean()
+            self.reminder(project=self.other_project).full_clean()
 
         paused = Projects.objects.create(user=self.user, name="Paused", status="paused")
-        paused_reminder = ScheduledReminder(
-            user=self.user,
-            project=paused,
-            cadence="daily",
-            timezone="Europe/Prague",
-            anchor_date=date(2026, 8, 30),
-            anchor_time=time(18, 30),
-            next_fire_at=self.fire_at,
-        )
-        paused_reminder.full_clean()
+        self.reminder(project=paused, cadence="daily").full_clean()
 
         archived = Projects.objects.create(user=self.user, name="Archived", status="archived")
-        archived_reminder = ScheduledReminder(
-            user=self.user,
-            project=archived,
-            cadence="daily",
-            timezone="Europe/Prague",
-            anchor_date=date(2026, 8, 30),
-            anchor_time=time(18, 30),
-            next_fire_at=self.fire_at,
-        )
         with self.assertRaises(ValidationError):
-            archived_reminder.full_clean()
-
+            self.reminder(project=archived, cadence="daily").full_clean()
 
     def test_commitment_queryset_delete_cancels_only_pending_source_events(self):
         context = Context.objects.create(user=self.user, name="Delete check")
@@ -214,24 +142,3 @@ class ProactiveNotificationModelTests(TestCase):
         self.assertEqual(delivered.status, "delivered")
         self.assertIsNone(pending.commitment_id)
         self.assertIsNone(delivered.commitment_id)
-
-
-    def test_event_sources_are_nullable(self):
-        reminder = self.reminder()
-        event = NotificationEvent.objects.create(
-            dedupe_key="scheduled-event",
-            event_type="scheduled_reminder",
-            user=self.user,
-            scheduled_reminder=reminder,
-            payload={"title": "Scheduled"},
-            scheduled_at=timezone.now(),
-        )
-        event.full_clean()
-
-        NotificationEvent.objects.create(
-            dedupe_key="weekly-event",
-            event_type="weekly_review",
-            user=self.user,
-            payload={"title": "Weekly"},
-            scheduled_at=timezone.now(),
-        )

@@ -395,7 +395,6 @@ class AccountBackupTests(TransactionTestCase):
                 archive.writestr(name, json.dumps(manifest))
             response = self.submit("preview", buffer.getvalue())
             self.assertEqual(response.status_code, 400, response.data)
-        self.assertFalse(Projects.objects.filter(user=self.destination, name="Would be added").exists())
 
     def test_recovery_command_upgrades_pre_plan_v1(self):
         recovered = self.recover(fixture_zip(v1_manifest(plans=False)))

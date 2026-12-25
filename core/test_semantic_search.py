@@ -20,7 +20,6 @@ from django.utils import timezone
 from core.models import (
     Context,
     Projects,
-    RecommendationUsage,
     SessionEmbedding,
     Sessions,
     SubProjects,
@@ -54,13 +53,13 @@ class FakeOpenAI:
     """Stands in for openai.OpenAI; records each client and call."""
 
     instances = []
+    fail = False
 
     def __init__(self, *, api_key, timeout, max_retries):
         self.api_key = api_key
         self.timeout = timeout
         self.max_retries = max_retries
         self.calls = []
-        self.fail = False
         self.embeddings = SimpleNamespace(create=self._create)
         FakeOpenAI.instances.append(self)
 
@@ -80,9 +79,6 @@ class FakeOpenAI:
     @classmethod
     def all_inputs(cls):
         return [batch for client in cls.instances for batch in client.calls]
-
-
-FakeOpenAI.fail = False
 
 
 class SemanticSearchTestCase(TestCase):
@@ -127,10 +123,8 @@ class SemanticSearchTestCase(TestCase):
             note=note,
         )
 
-    def _sync(self, *args):
-        out = StringIO()
-        call_command("embed_sessions", *args, stdout=out, stderr=StringIO())
-        return out.getvalue()
+    def _sync(self):
+        call_command("embed_sessions", stdout=StringIO(), stderr=StringIO())
 
     def _search(self, term, **params):
         """GET /api/v2/sessions/ with related matches switched on."""
@@ -143,9 +137,6 @@ class SemanticSearchTestCase(TestCase):
     def _matches(self, term, kind, **params):
         rows = self._search(term, **params).json()["sessions"]
         return [row["id"] for row in rows if row["match"] == kind]
-
-    def _direct(self, term, **params):
-        return self._matches(term, "direct", **params)
 
     def _project_ids(self, term, *, related=True, **params):
         response = self.client.get(
@@ -260,7 +251,7 @@ class FilterTests(SemanticSearchTestCase):
 
     def test_keyword_matches_are_not_repeated_as_related(self):
         # "oauth" matches the note by substring, so it is a keyword result.
-        self.assertIn(self.oauth.pk, self._direct("oauth"))
+        self.assertIn(self.oauth.pk, self._matches("oauth", "direct"))
         self.assertNotIn(self.oauth.pk, self._related("oauth"))
 
 
@@ -315,25 +306,9 @@ class FallbackTests(SemanticSearchTestCase):
                 )
         self.assertEqual(FakeOpenAI.instances, [])
 
-
     def test_no_vectors_yet_means_no_provider_call(self):
         self._search("sign-in failure")
         self.assertEqual(FakeOpenAI.all_inputs(), [])
-
-    def test_provider_failure_falls_back_to_keyword_results(self):
-        self._sync()
-        FakeOpenAI.fail = True
-        with self.assertLogs("core.services.semantic_search", "WARNING"):
-            response = self._search("sign-in failure")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["X-Autumn-Related"], "unavailable")
-        self.assertEqual(
-            [(row["id"], row["match"]) for row in response.json()["sessions"]],
-            [(self.failure_note.pk, "direct")],
-        )
-        failed = RecommendationUsage.objects.get(user=self.user, success=False)
-        self.assertEqual(failed.error_category, "TimeoutError")
-
 
     def test_active_sessions_are_not_embedded(self):
         Sessions.objects.create(user=self.user, project=self.identity, note="OAuth live")

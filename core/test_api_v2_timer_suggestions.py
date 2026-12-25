@@ -1,8 +1,4 @@
-"""Timer suggestions (recent, habit, commitment) through GET /api/v2/recommendations/timers/.
-
-Ported from the old Timers page tests in core.tests.TimerSuggestionsTests: the
-React Start and Timers pages build their preset lists from this payload.
-"""
+"""Timer suggestions (recent, habit, commitment) through GET /api/v2/recommendations/timers/."""
 
 from datetime import timedelta
 
@@ -10,7 +6,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 
-from core.models import Commitment, Context, Projects, Sessions, SubProjects
+from core.models import Commitment, Projects, Sessions, SubProjects
 
 URL = "/api/v2/recommendations/timers/"
 
@@ -20,29 +16,24 @@ class TimerSuggestionsApiTests(TestCase):
         self.user = User.objects.create_user(
             username="timeruser", email="timer@example.com", password="testpass123"
         )
-        self.context = Context.objects.create(user=self.user, name="General")
-        self.project = Projects.objects.create(
-            user=self.user, name="Timer Project", context=self.context
-        )
+        self.project = Projects.objects.create(user=self.user, name="Timer Project")
         self.subproject = SubProjects.objects.create(
             user=self.user, name="Build", parent_project=self.project
         )
         self.client.force_login(self.user)
 
-    def _completed(self, start_time=None, project=None, subprojects=None):
+    def _completed(self, start_time=None, subprojects=()):
         start_time = start_time or timezone.now() - timedelta(hours=2)
         session = Sessions.objects.create(
             user=self.user,
-            project=project or self.project,
+            project=self.project,
             start_time=start_time,
             end_time=start_time + timedelta(minutes=45),
         )
-        if subprojects:
-            session.subprojects.add(*subprojects)
-        return session
+        session.subprojects.add(*subprojects)
 
-    def _suggestions(self, **params):
-        response = self.client.get(URL, params)
+    def _suggestions(self):
+        response = self.client.get(URL)
         self.assertEqual(response.status_code, 200, response.content)
         return response.json()
 
@@ -74,7 +65,6 @@ class TimerSuggestionsApiTests(TestCase):
         self.assertEqual(len(commitments), 1)
         self.assertEqual(commitments[0]["project"]["id"], self.project.pk)
         self.assertIn("remaining", commitments[0]["detail"])
-
 
     def test_other_accounts_are_never_suggested(self):
         other_user = User.objects.create_user(username="other", email="o@example.com", password="pw")

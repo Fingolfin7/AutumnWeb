@@ -1,37 +1,28 @@
-from django.test import TestCase, override_settings
-from django.utils import timezone
-from core.models import Projects, SubProjects, Sessions, Commitment, Tag
-from core.services import SessionMutationService
-from django.contrib.auth.models import User
-from datetime import datetime, timedelta
-from django.core.management import call_command
 import io
-import json
 import os
+import re
 import shutil
 import tempfile
 import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from django.conf import settings
+from django.contrib.auth.models import User
+from django.core.management import call_command
+from django.test import TestCase, override_settings
+from django.utils import timezone
 from freezegun import freeze_time
-from core.models import Context
-from core.utils import (
-    get_period_bounds,
-    calculate_daily_activity_streak,
-)
+
 from core.commitments import (
     calculate_commitment_streak,
     get_commitment_progress,
     get_commitment_sessions_queryset,
 )
+from core.models import Commitment, Projects, Sessions, SubProjects
+from core.temp_uploads import discard_upload, sweep
 from core.templatetags.markdown_render import markdown
-from core.totals import derived_project_totals, derived_subproject_totals
-
-
-def derived_project_total(user, project):
-    return derived_project_totals(user, [project.pk])[project.pk]
-
-
-def derived_subproject_total(user, subproject):
-    return derived_subproject_totals(user, [subproject.pk])[subproject.pk]
+from core.utils import calculate_daily_activity_streak, get_period_bounds
 
 
 class MarkdownRenderTests(TestCase):
@@ -47,13 +38,11 @@ class MarkdownRenderTests(TestCase):
         self.assertIn("<td>Bench press</td>", rendered)
         self.assertNotIn("<p>| Lift |", rendered)
 
-
     def test_single_tilde_renders_as_strikethrough(self):
         rendered = markdown("testing ~single tilde~ support")
 
         self.assertIn("<del>single tilde</del>", rendered)
         self.assertNotIn("<sub>single tilde</sub>", rendered)
-
 
     def test_inline_subscript_style_tilde_is_left_literal(self):
         rendered = markdown("H~2~O")
@@ -75,11 +64,6 @@ class PwaTests(TestCase):
     def test_service_worker_precaches_only_files_that_exist(self):
         """cache.addAll is all-or-nothing: one 404 rejects the install and the
         service worker never activates, taking offline support with it."""
-        import re
-        from pathlib import Path
-
-        from django.conf import settings
-
         root = Path(settings.BASE_DIR)
         source = (
             root / "core" / "static" / "core" / "pwa" / "service-worker.js"
@@ -98,116 +82,11 @@ class PwaTests(TestCase):
                 )
 
 
-class UpdateSessionTests(TestCase):
-    def setUp(self):
-        # Create a user
-        self.user = User.objects.create_user(username="testuser", password="password")
-        self.client.login(username="testuser", password="password")
-
-        # Create a project
-        self.project = Projects.objects.create(user=self.user, name="Test Project")
-
-        # Create subprojects
-        self.subproject1 = SubProjects.objects.create(
-            user=self.user, name="Subproject 1", parent_project=self.project
-        )
-        self.subproject2 = SubProjects.objects.create(
-            user=self.user, name="Subproject 2", parent_project=self.project
-        )
-
-        # Create an initial session
-        self.session = SessionMutationService.create_session(
-            user=self.user,
-            project=self.project,
-            start_time=timezone.now() - timedelta(hours=2),
-            end_time=timezone.now() - timedelta(hours=1),
-            subprojects=[self.subproject1],
-        )
-
-    def test_repeated_save_of_completed_session_is_idempotent(self):
-        self.session.note = "Only the note changed"
-        self.session.save()
-
-        self.assertAlmostEqual(
-            derived_project_total(self.user, self.project), 60.0, places=2
-        )
-        self.assertAlmostEqual(
-            derived_subproject_total(self.user, self.subproject1), 60.0, places=2
-        )
-
-
-class ImportIntoContextCLITests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username="importuser", password="password")
-
-    def _write_temp_import_json(self, payload: dict) -> str:
-        with tempfile.NamedTemporaryFile(
-            "w", suffix=".json", encoding="utf-8", delete=False
-        ) as f:
-            json.dump(payload, f)
-        self.addCleanup(os.remove, f.name)
-        return f.name
-
-    def test_cli_import_into_new_context_overrides_file_context(self):
-        payload = {
-            "Project One": {
-                "Start Date": "01-01-2024",
-                "Last Updated": "01-02-2024",
-                "Total Time": 0.0,
-                "Description": "",
-                "Status": "active",
-                "Context": "FileContext",
-                "Tags": [],
-                "Sub Projects": {},
-                "Session History": [],
-            },
-            "Project Two": {
-                "Start Date": "02-01-2024",
-                "Last Updated": "02-02-2024",
-                "Total Time": 0.0,
-                "Description": "",
-                "Status": "active",
-                "Context": "FileContext",
-                "Tags": [],
-                "Sub Projects": {},
-                "Session History": [],
-            },
-        }
-        path = self._write_temp_import_json(payload)
-
-        out = io.StringIO()
-        call_command(
-            "import",
-            self.user.username,
-            path,
-            "--context",
-            "ImportedCtx",
-            "--create-context",
-            stdout=out,
-        )
-
-        imported_ctx = Context.objects.get(user=self.user, name="ImportedCtx")
-        self.assertEqual(
-            Projects.objects.filter(user=self.user, context=imported_ctx).count(), 2
-        )
-
-        # Ensure file context didn't get created/used
-        self.assertFalse(
-            Context.objects.filter(user=self.user, name="FileContext").exists()
-        )
-
-
 class PendingImportCleanupTests(TestCase):
-    """Uploads are staged on disk between the import POST and the stream GET.
-
-    Only the stream used to delete them, so any session that never streamed
-    left a file behind for good.
-    """
+    """Uploads are staged on disk between the import POST and the stream GET,
+    so one that is never streamed has to be swept."""
 
     def setUp(self):
-        self.user = User.objects.create_user(username="tempclean", password="password")
-        self.client.login(username="tempclean", password="password")
-
         media_root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, media_root, ignore_errors=True)
         media = override_settings(MEDIA_ROOT=media_root)
@@ -216,11 +95,6 @@ class PendingImportCleanupTests(TestCase):
 
         self.media_root = media_root
         self.temp_dir = os.path.join(media_root, "temp")
-
-    def _staged_files(self):
-        if not os.path.isdir(self.temp_dir):
-            return []
-        return sorted(os.listdir(self.temp_dir))
 
     def _write_staged(self, name: str, age_hours: float) -> str:
         os.makedirs(self.temp_dir, exist_ok=True)
@@ -232,8 +106,6 @@ class PendingImportCleanupTests(TestCase):
         return path
 
     def test_sweep_removes_only_uploads_past_the_age_threshold(self):
-        from core.temp_uploads import sweep
-
         stale = self._write_staged("import_stale.json", age_hours=48)
         fresh = self._write_staged("import_fresh.json", age_hours=1)
 
@@ -249,13 +121,9 @@ class PendingImportCleanupTests(TestCase):
         self.assertTrue(os.path.exists(fresh))
 
     def test_sweep_is_a_no_op_when_nothing_has_been_staged_yet(self):
-        from core.temp_uploads import sweep
-
         self.assertEqual(sweep(max_age_seconds=0), ([], 0))
 
     def test_discard_upload_refuses_paths_outside_the_staging_directory(self):
-        from core.temp_uploads import discard_upload
-
         outside = os.path.join(self.media_root, "keep_me.json")
         with open(outside, "w", encoding="utf-8") as f:
             f.write("{}")
@@ -279,91 +147,53 @@ class PendingImportCleanupTests(TestCase):
         self.assertTrue(os.path.exists(fresh))
 
 
-# =============================================================================
-# Commitment Feature Tests
-# =============================================================================
-
-
 class PeriodBoundsTests(TestCase):
-    """Test the get_period_bounds utility function."""
-
-    def test_daily_bounds(self):
-        """Test daily period bounds."""
-        ref_date = timezone.make_aware(datetime(2025, 6, 15, 14, 30))
-        start, end = get_period_bounds('daily', ref_date)
-
-        self.assertEqual(start.date(), datetime(2025, 6, 15).date())
-        self.assertEqual(end.date(), datetime(2025, 6, 16).date())
-
-    def test_weekly_bounds_monday_start(self):
-        """Test that weekly periods start on Monday."""
-        ref_date = timezone.make_aware(datetime(2025, 6, 18, 14, 30))
-        start, end = get_period_bounds('weekly', ref_date)
-
-        self.assertEqual(start.date(), datetime(2025, 6, 16).date())
-        self.assertEqual(end.date(), datetime(2025, 6, 23).date())
-
-
-    def test_monthly_bounds(self):
-        """Test monthly period bounds."""
-        ref_date = timezone.make_aware(datetime(2025, 6, 15, 14, 30))
-        start, end = get_period_bounds('monthly', ref_date)
-
-        self.assertEqual(start.date(), datetime(2025, 6, 1).date())
-        self.assertEqual(end.date(), datetime(2025, 7, 1).date())
-
-
-    def test_quarterly_bounds_q4(self):
-        """Test quarterly period bounds for Q4."""
-        ref_date = timezone.make_aware(datetime(2025, 11, 15, 14, 30))
-        start, end = get_period_bounds('quarterly', ref_date)
-
-        self.assertEqual(start.date(), datetime(2025, 10, 1).date())
-        self.assertEqual(end.date(), datetime(2026, 1, 1).date())
-
-    def test_yearly_bounds(self):
-        """Test yearly period bounds."""
-        ref_date = timezone.make_aware(datetime(2025, 6, 15, 14, 30))
-        start, end = get_period_bounds('yearly', ref_date)
-
-        self.assertEqual(start.date(), datetime(2025, 1, 1).date())
-        self.assertEqual(end.date(), datetime(2026, 1, 1).date())
-
-    def test_fortnightly_bounds(self):
-        """Test fortnightly period bounds."""
-        ref_date = timezone.make_aware(datetime(2025, 6, 18, 14, 30))
-        start, end = get_period_bounds('fortnightly', ref_date)
-
-        self.assertEqual((end - start).days, 14)
+    def test_bounds_of_every_period(self):
+        cases = (
+            ('daily', datetime(2025, 6, 15, 14, 30), datetime(2025, 6, 15), datetime(2025, 6, 16)),
+            # Weeks start on Monday.
+            ('weekly', datetime(2025, 6, 18, 14, 30), datetime(2025, 6, 16), datetime(2025, 6, 23)),
+            ('fortnightly', datetime(2025, 6, 18, 14, 30), datetime(2025, 6, 16), datetime(2025, 6, 30)),
+            ('monthly', datetime(2025, 6, 15, 14, 30), datetime(2025, 6, 1), datetime(2025, 7, 1)),
+            ('quarterly', datetime(2025, 11, 15, 14, 30), datetime(2025, 10, 1), datetime(2026, 1, 1)),
+            ('yearly', datetime(2025, 6, 15, 14, 30), datetime(2025, 1, 1), datetime(2026, 1, 1)),
+        )
+        for period, reference, start, end in cases:
+            with self.subTest(period=period):
+                self.assertEqual(
+                    get_period_bounds(period, timezone.make_aware(reference)),
+                    (timezone.make_aware(start), timezone.make_aware(end)),
+                )
 
 
 @freeze_time("2026-09-09 12:00:00+00:00")
 class CommitmentProgressTests(TestCase):
-    """Test the get_commitment_progress utility function."""
-
     def setUp(self):
-        self.user = User.objects.create_user(
-            username='progressuser',
-            email='progress@example.com',
-            password='testpass123'
-        )
-        self.context = Context.objects.create(user=self.user, name='General')
-        self.project = Projects.objects.create(
-            user=self.user,
-            name='Progress Test Project',
-            context=self.context
-        )
+        self.user = User.objects.create_user(username='progressuser')
+        self.project = Projects.objects.create(user=self.user, name='Progress Test Project')
 
-    def test_progress_with_no_sessions(self):
-        """Test progress calculation with no sessions."""
+    def _progress(self, commitment_type, target, *session_minutes):
+        period_start, _ = get_period_bounds('weekly')
         commitment = Commitment.objects.create(
             user=self.user,
             project=self.project,
-            commitment_type='time',
+            commitment_type=commitment_type,
             period='weekly',
-            target=300
+            target=target,
+            start_date=period_start.date(),
         )
-        progress = get_commitment_progress(commitment)
+        for hour, minutes in enumerate(session_minutes, start=1):
+            session_start = period_start + timedelta(hours=hour)
+            Sessions.objects.create(
+                user=self.user,
+                project=self.project,
+                start_time=session_start,
+                end_time=session_start + timedelta(minutes=minutes),
+            )
+        return get_commitment_progress(commitment)
+
+    def test_progress_with_no_sessions(self):
+        progress = self._progress('time', 300)
 
         self.assertEqual(progress['actual'], 0)
         self.assertEqual(progress['target'], 300)
@@ -371,493 +201,195 @@ class CommitmentProgressTests(TestCase):
         self.assertEqual(progress['status'], 'behind')
 
     def test_time_based_progress(self):
-        """Test time-based progress calculation."""
-        now = timezone.localtime(timezone.now())
-        period_start, _ = get_period_bounds('weekly', now)
-        commitment = Commitment.objects.create(
-            user=self.user,
-            project=self.project,
-            commitment_type='time',
-            period='weekly',
-            target=100,
-            start_date=period_start.date(),
-        )
-
-        session_start = period_start + timedelta(hours=1)
-
-        Sessions.objects.create(
-            user=self.user,
-            project=self.project,
-            start_time=session_start,
-            end_time=session_start + timedelta(minutes=60),
-        )
-
-        progress = get_commitment_progress(commitment)
+        progress = self._progress('time', 100, 60)
 
         self.assertEqual(progress['actual'], 60)
         self.assertEqual(progress['percentage'], 60.0)
         self.assertEqual(progress['status'], 'on-track')
 
     def test_session_based_progress(self):
-        """Test session-based progress calculation."""
-        now = timezone.localtime(timezone.now())
-        period_start, _ = get_period_bounds('weekly', now)
-        commitment = Commitment.objects.create(
-            user=self.user,
-            project=self.project,
-            commitment_type='sessions',
-            period='weekly',
-            target=5,
-            start_date=period_start.date(),
-        )
-
-        for i in range(3):
-            session_start = period_start + timedelta(hours=i + 1)
-            Sessions.objects.create(
-                user=self.user,
-                project=self.project,
-                start_time=session_start,
-                end_time=session_start + timedelta(minutes=30),
-            )
-
-        progress = get_commitment_progress(commitment)
+        progress = self._progress('sessions', 5, 30, 30, 30)
 
         self.assertEqual(progress['actual'], 3)
         self.assertEqual(progress['target'], 5)
         self.assertEqual(progress['percentage'], 60.0)
 
-    def test_complete_status(self):
-        """Test that 100%+ progress shows complete status."""
-        now = timezone.localtime(timezone.now())
-        period_start, _ = get_period_bounds('weekly', now)
-        commitment = Commitment.objects.create(
-            user=self.user,
-            project=self.project,
-            commitment_type='sessions',
-            period='weekly',
-            target=2,
-            start_date=period_start.date(),
-        )
-
-        for i in range(3):
-            session_start = period_start + timedelta(hours=i + 1)
-            Sessions.objects.create(
-                user=self.user,
-                project=self.project,
-                start_time=session_start,
-                end_time=session_start + timedelta(minutes=30),
-            )
-
-        progress = get_commitment_progress(commitment)
+    def test_more_than_the_target_is_complete_at_100_percent(self):
+        progress = self._progress('sessions', 2, 30, 30, 30)
 
         self.assertEqual(progress['status'], 'complete')
         self.assertEqual(progress['percentage'], 100)
 
 
-# =============================================================================
-# Dashboard Feature Tests
-# =============================================================================
-
-
 class DailyStreakTests(TestCase):
-    """Test the calculate_daily_activity_streak function."""
-
     def setUp(self):
-        self.user = User.objects.create_user(
-            username='streakuser',
-            email='streak@example.com',
-            password='testpass123'
-        )
-        self.context = Context.objects.create(user=self.user, name='General')
-        self.project = Projects.objects.create(
-            user=self.user,
-            name='Streak Test Project',
-            context=self.context
-        )
+        self.user = User.objects.create_user(username='streakuser')
+        self.project = Projects.objects.create(user=self.user, name='Streak Test Project')
+
+    def _streak(self, *days_ago):
+        """The streak after an hour logged on each of these days."""
+        now = timezone.localtime()
+        for days in days_ago:
+            end = now - timedelta(days=days)
+            Sessions.objects.create(
+                user=self.user,
+                project=self.project,
+                start_time=end - timedelta(hours=1),
+                end_time=end,
+            )
+        return calculate_daily_activity_streak(self.user)['current_streak']
 
     def test_streak_zero_with_no_sessions(self):
-        """Test that streak is 0 with no sessions."""
-        result = calculate_daily_activity_streak(self.user)
-        self.assertEqual(result['current_streak'], 0)
+        self.assertEqual(self._streak(), 0)
 
     def test_streak_counts_consecutive_days(self):
-        """Test that streak counts consecutive days correctly."""
-        now = timezone.localtime(timezone.now())
-        # Create sessions for today and yesterday
-        for i in range(3):
-            day_start = now - timedelta(days=i)
-            Sessions.objects.create(
-                user=self.user,
-                project=self.project,
-                start_time=day_start - timedelta(hours=1),
-                end_time=day_start,
-            )
-        result = calculate_daily_activity_streak(self.user)
-        self.assertEqual(result['current_streak'], 3)
+        self.assertEqual(self._streak(0, 1, 2), 3)
 
     def test_streak_breaks_on_gap_day(self):
-        """Test that streak breaks when there's a gap."""
-        now = timezone.localtime(timezone.now())
-        # Create session for today
-        Sessions.objects.create(
-            user=self.user,
-            project=self.project,
-            start_time=now - timedelta(hours=1),
-            end_time=now,
-        )
-        # Create session for 2 days ago (skipping yesterday)
-        day_before = now - timedelta(days=2)
-        Sessions.objects.create(
-            user=self.user,
-            project=self.project,
-            start_time=day_before - timedelta(hours=1),
-            end_time=day_before,
-        )
-        result = calculate_daily_activity_streak(self.user)
-        self.assertEqual(result['current_streak'], 1)
-
+        self.assertEqual(self._streak(0, 2), 1)
 
     def test_streak_starts_from_yesterday_if_no_activity_today(self):
-        """Test that streak calculation starts from yesterday if no activity today."""
-        now = timezone.localtime(timezone.now())
-        # Create sessions for yesterday and day before
-        for i in range(1, 3):
-            day = now - timedelta(days=i)
-            Sessions.objects.create(
-                user=self.user,
-                project=self.project,
-                start_time=day - timedelta(hours=1),
-                end_time=day,
-            )
-        result = calculate_daily_activity_streak(self.user)
-        self.assertEqual(result['current_streak'], 2)
+        self.assertEqual(self._streak(1, 2), 2)
 
 
 class CommitmentStreakTests(TestCase):
-    """Test the calculate_commitment_streak function."""
-
     def setUp(self):
-        self.user = User.objects.create_user(
-            username='commitstreakuser',
-            email='commitstreak@example.com',
-            password='testpass123'
-        )
-        self.context = Context.objects.create(user=self.user, name='General')
+        self.user = User.objects.create_user(username='commitstreakuser')
         self.project = Projects.objects.create(
-            user=self.user,
-            name='Commitment Streak Test Project',
-            context=self.context
+            user=self.user, name='Commitment Streak Test Project'
         )
 
-    def test_commitment_streak_zero_with_no_sessions(self):
-        """Test that commitment streak is 0 with no sessions."""
+    def _daily_commitment(self, *, started_days_ago, **fields):
+        return Commitment.objects.create(
+            user=self.user,
+            project=self.project,
+            period='daily',
+            start_date=timezone.localdate() - timedelta(days=started_days_ago),
+            **fields,
+        )
+
+    def _log(self, *, days_ago, minutes):
+        day_start, _ = get_period_bounds(
+            'daily', timezone.localtime() - timedelta(days=days_ago)
+        )
+        start = day_start + timedelta(hours=6)
+        Sessions.objects.create(
+            user=self.user,
+            project=self.project,
+            start_time=start,
+            end_time=start + timedelta(minutes=minutes),
+        )
+
+    def test_a_new_commitment_has_no_streak_and_one_current_period(self):
         commitment = Commitment.objects.create(
             user=self.user,
             project=self.project,
             commitment_type='time',
             period='weekly',
-            target=300
+            target=300,
         )
         result = calculate_commitment_streak(commitment)
         self.assertEqual(result['current_streak'], 0)
+        self.assertEqual([p['is_current'] for p in result['periods']], [True])
 
     def test_commitment_streak_counts_consecutive_met_periods(self):
-        """Test that commitment streak counts consecutive met periods."""
-        now = timezone.localtime(timezone.now())
-
-        # Create commitment with created_at in the past (before the periods we're testing)
-        commitment = Commitment.objects.create(
-            user=self.user,
-            project=self.project,
-            commitment_type='sessions',
-            period='daily',
-            target=1
+        commitment = self._daily_commitment(
+            started_days_ago=2, commitment_type='sessions', target=1
         )
-        # Manually set start_date to 5 days ago so periods aren't skipped
-        Commitment.objects.filter(pk=commitment.pk).update(
-            start_date=(now - timedelta(days=2)).date()
-        )
-        commitment.refresh_from_db()
+        self._log(days_ago=2, minutes=60)
+        self._log(days_ago=1, minutes=60)
 
-        # Create sessions for yesterday and day before (within their period bounds)
-        for i in range(1, 3):
-            # Get the period bounds for each day
-            day = now - timedelta(days=i)
-            period_start, period_end = get_period_bounds('daily', day)
-            # Create a session in the middle of that period
-            session_time = period_start + timedelta(hours=12)
-            Sessions.objects.create(
-                user=self.user,
-                project=self.project,
-                start_time=session_time - timedelta(hours=1),
-                end_time=session_time,
-            )
-
-        result = calculate_commitment_streak(commitment)
-        self.assertGreaterEqual(result['current_streak'], 1)
-
-
-    def test_commitment_streak_handles_partial_current_period(self):
-        """Test that current period is marked correctly."""
-        commitment = Commitment.objects.create(
-            user=self.user,
-            project=self.project,
-            commitment_type='time',
-            period='weekly',
-            target=60
-        )
-        result = calculate_commitment_streak(commitment)
-        # Find the current period
-        current_periods = [p for p in result['periods'] if p['is_current']]
-        self.assertEqual(len(current_periods), 1)
+        self.assertEqual(calculate_commitment_streak(commitment)['current_streak'], 2)
 
     def test_streak_preserved_by_bank(self):
-        """Test that banked time preserves streak when a period is missed."""
-        now = timezone.localtime(timezone.now())
-
-        commitment = Commitment.objects.create(
-            user=self.user,
-            project=self.project,
+        commitment = self._daily_commitment(
+            started_days_ago=3,
             commitment_type='time',
-            period='daily',
-            target=60,  # 60 minutes per day
-            banking_enabled=True,
-            max_balance=600,
-            min_balance=-600,
-        )
-        # Set start_date to day -3 so no empty periods before sessions
-        day3 = now - timedelta(days=3)
-        ps_day3, _ = get_period_bounds('daily', day3)
-        Commitment.objects.filter(pk=commitment.pk).update(
-            start_date=ps_day3.date()
-        )
-        commitment.refresh_from_db()
-
-        # Day -3: log 120 min (surplus of 60 → banked)
-        ps, pe = get_period_bounds('daily', day3)
-        session_time = ps + timedelta(hours=6)
-        Sessions.objects.create(
-            user=self.user, project=self.project,
-            start_time=session_time, end_time=session_time + timedelta(minutes=120),
-        )
-
-        # Day -2: log 30 min (deficit of 30 → covered by bank)
-        day2 = now - timedelta(days=2)
-        ps2, pe2 = get_period_bounds('daily', day2)
-        session_time2 = ps2 + timedelta(hours=6)
-        Sessions.objects.create(
-            user=self.user, project=self.project,
-            start_time=session_time2, end_time=session_time2 + timedelta(minutes=30),
-        )
-
-        # Day -1: log 60 min (met exactly)
-        day1 = now - timedelta(days=1)
-        ps1, pe1 = get_period_bounds('daily', day1)
-        session_time1 = ps1 + timedelta(hours=6)
-        Sessions.objects.create(
-            user=self.user, project=self.project,
-            start_time=session_time1, end_time=session_time1 + timedelta(minutes=60),
-        )
-
-        result = calculate_commitment_streak(commitment)
-        # Streak should be 3 (day -3 met, day -2 saved by bank, day -1 met)
-        self.assertEqual(result['current_streak'], 3)
-
-        # Day -2 should be marked as saved_by_bank
-        completed = [p for p in result['periods'] if not p['is_current']]
-        # Find the day -2 period (second from oldest of the 3 completed days)
-        day2_period = None
-        for p in completed:
-            if p['period_start'] <= day2 < p['period_end']:
-                day2_period = p
-                break
-        self.assertIsNotNone(day2_period)
-        self.assertTrue(day2_period['saved_by_bank'])
-        self.assertTrue(day2_period['met'])
-
-    def test_streak_breaks_when_bank_insufficient(self):
-        """Test that streak breaks when bank can't cover the deficit."""
-        now = timezone.localtime(timezone.now())
-
-        commitment = Commitment.objects.create(
-            user=self.user,
-            project=self.project,
-            commitment_type='time',
-            period='daily',
             target=60,
             banking_enabled=True,
             max_balance=600,
             min_balance=-600,
         )
-        day3 = now - timedelta(days=3)
-        ps_day3, _ = get_period_bounds('daily', day3)
-        Commitment.objects.filter(pk=commitment.pk).update(
-            start_date=ps_day3.date()
-        )
-        commitment.refresh_from_db()
-
-        # Day -3: log 70 min (surplus of 10)
-        ps, pe = get_period_bounds('daily', day3)
-        st = ps + timedelta(hours=6)
-        Sessions.objects.create(
-            user=self.user, project=self.project,
-            start_time=st, end_time=st + timedelta(minutes=70),
-        )
-
-        # Day -2: log 0 min (deficit of 60, bank only has 10 → not enough)
-        # No session created
-
-        # Day -1: log 60 min (met)
-        day1 = now - timedelta(days=1)
-        ps1, pe1 = get_period_bounds('daily', day1)
-        st1 = ps1 + timedelta(hours=6)
-        Sessions.objects.create(
-            user=self.user, project=self.project,
-            start_time=st1, end_time=st1 + timedelta(minutes=60),
-        )
+        self._log(days_ago=3, minutes=120)  # banks 60
+        self._log(days_ago=2, minutes=30)  # 30 short, covered by the bank
+        self._log(days_ago=1, minutes=60)
 
         result = calculate_commitment_streak(commitment)
-        # Streak should be 1 (only day -1), because day -2 broke it
-        self.assertEqual(result['current_streak'], 1)
+        self.assertEqual(result['current_streak'], 3)
+        self.assertEqual(
+            [(p['met'], p['saved_by_bank']) for p in result['periods'] if not p['is_current']],
+            [(True, False), (True, True), (True, False)],
+        )
+
+    def test_streak_breaks_when_bank_insufficient(self):
+        commitment = self._daily_commitment(
+            started_days_ago=3,
+            commitment_type='time',
+            target=60,
+            banking_enabled=True,
+            max_balance=600,
+            min_balance=-600,
+        )
+        self._log(days_ago=3, minutes=70)  # banks 10
+        # Nothing two days ago: 60 short, more than the bank holds.
+        self._log(days_ago=1, minutes=60)
+
+        self.assertEqual(calculate_commitment_streak(commitment)['current_streak'], 1)
 
 
 class CommitmentComposableRulesTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(
-            username='commitrulesuser',
-            email='commitrules@example.com',
-            password='testpass123'
-        )
-        self.context_work = Context.objects.create(user=self.user, name='Work')
-        self.context_personal = Context.objects.create(user=self.user, name='Personal')
-        self.tag_focus = Tag.objects.create(user=self.user, name='Focus')
-        self.tag_admin = Tag.objects.create(user=self.user, name='Admin')
-
-        self.project_alpha = Projects.objects.create(
+        self.user = User.objects.create_user(username='commitrulesuser')
+        alpha = Projects.objects.create(user=self.user, name='Alpha')
+        beta = Projects.objects.create(user=self.user, name='Beta')
+        self.sp1 = SubProjects.objects.create(user=self.user, name='SP1', parent_project=alpha)
+        self.sp2 = SubProjects.objects.create(user=self.user, name='SP2', parent_project=alpha)
+        self.bounds = get_period_bounds('daily')
+        self.sp1_session = self._session(alpha, hour=10)
+        self.sp1_session.subprojects.add(self.sp1)
+        self.sp2_session = self._session(alpha, hour=12)
+        self.sp2_session.subprojects.add(self.sp2)
+        self._session(beta, hour=13)
+        self.commitment = Commitment.objects.create(
             user=self.user,
-            name='Alpha',
-            context=self.context_work,
-        )
-        self.project_alpha.tags.add(self.tag_focus)
-
-        self.project_beta = Projects.objects.create(
-            user=self.user,
-            name='Beta',
-            context=self.context_work,
-        )
-        self.project_beta.tags.add(self.tag_admin)
-
-        self.project_gamma = Projects.objects.create(
-            user=self.user,
-            name='Gamma',
-            context=self.context_personal,
-        )
-        self.project_gamma.tags.add(self.tag_focus)
-
-        self.alpha_sp1 = SubProjects.objects.create(
-            user=self.user, name='SP1', parent_project=self.project_alpha
-        )
-        self.alpha_sp2 = SubProjects.objects.create(
-            user=self.user, name='SP2', parent_project=self.project_alpha
+            project=alpha,
+            commitment_type='sessions',
+            period='daily',
+            target=1,
         )
 
-        now = timezone.localtime(timezone.now())
-        self.period_start, self.period_end = get_period_bounds('daily', now)
-        midpoint = self.period_start + timedelta(hours=10)
-
-        self.alpha_sp1_session = Sessions.objects.create(
-            user=self.user,
-            project=self.project_alpha,
-            start_time=midpoint,
-            end_time=midpoint + timedelta(minutes=60),
-        )
-        self.alpha_sp1_session.subprojects.add(self.alpha_sp1)
-
-        self.alpha_sp2_session = Sessions.objects.create(
-            user=self.user,
-            project=self.project_alpha,
-            start_time=midpoint + timedelta(hours=2),
-            end_time=midpoint + timedelta(hours=2, minutes=60),
-        )
-        self.alpha_sp2_session.subprojects.add(self.alpha_sp2)
-
-        self.beta_session = Sessions.objects.create(
-            user=self.user,
-            project=self.project_beta,
-            start_time=midpoint + timedelta(hours=3),
-            end_time=midpoint + timedelta(hours=4),
+    def _session(self, project, *, hour):
+        start = self.bounds[0] + timedelta(hours=hour)
+        return Sessions.objects.create(
+            user=self.user, project=project, start_time=start, end_time=start + timedelta(hours=1)
         )
 
-        self.gamma_session = Sessions.objects.create(
-            user=self.user,
-            project=self.project_gamma,
-            start_time=midpoint + timedelta(hours=4),
-            end_time=midpoint + timedelta(hours=5),
-        )
+    def _counted_sessions(self):
+        return list(get_commitment_sessions_queryset(self.commitment, *self.bounds))
 
     def test_project_scope_can_exclude_specific_subproject(self):
-        commitment = Commitment.objects.create(
-            user=self.user,
-            aggregation_type='project',
-            project=self.project_alpha,
-            commitment_type='sessions',
-            period='daily',
-            target=1,
-        )
-        commitment.exclude_subprojects.add(self.alpha_sp2)
-
-        sessions = get_commitment_sessions_queryset(
-            commitment, self.period_start, self.period_end
-        )
-        self.assertEqual(list(sessions), [self.alpha_sp1_session])
+        self.commitment.exclude_subprojects.add(self.sp2)
+        self.assertEqual(self._counted_sessions(), [self.sp1_session])
 
     def test_project_scope_can_include_only_selected_subproject(self):
-        commitment = Commitment.objects.create(
-            user=self.user,
-            aggregation_type='project',
-            project=self.project_alpha,
-            commitment_type='sessions',
-            period='daily',
-            target=1,
-        )
-        commitment.include_subprojects.add(self.alpha_sp2)
-
-        sessions = get_commitment_sessions_queryset(
-            commitment, self.period_start, self.period_end
-        )
-        self.assertEqual(list(sessions), [self.alpha_sp2_session])
+        self.commitment.include_subprojects.add(self.sp2)
+        self.assertEqual(self._counted_sessions(), [self.sp2_session])
 
 
 class DstTransitionSessionTests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username="dstuser", password="password")
-        self.client.login(username="dstuser", password="password")
-        self.project = Projects.objects.create(user=self.user, name="DST Project")
-
-    def test_duration_uses_absolute_elapsed_time_across_spring_transition(self):
-        # Europe/Prague spring-forward on March 29, 2026:
-        # 01:30 CET -> 03:30 CEST is 60 minutes of real elapsed time.
-        start = timezone.make_aware(datetime(2026, 3, 29, 1, 30, 0))
-        end = timezone.make_aware(datetime(2026, 3, 29, 3, 30, 0))
-        session = Sessions.objects.create(
-            user=self.user,
-            project=self.project,
-            start_time=start,
-            end_time=end,
-        )
-
-        self.assertEqual(session.duration, 60.0)
-
-    def test_duration_uses_absolute_elapsed_time_across_fall_transition(self):
-        # Europe/Prague fall-back on October 25, 2026:
-        # 01:30 CEST -> 03:30 CET is 180 minutes of real elapsed time.
-        start = timezone.make_aware(datetime(2026, 10, 25, 1, 30, 0))
-        end = timezone.make_aware(datetime(2026, 10, 25, 3, 30, 0))
-        session = Sessions.objects.create(
-            user=self.user,
-            project=self.project,
-            start_time=start,
-            end_time=end,
-        )
-
-        self.assertEqual(session.duration, 180.0)
+    def test_duration_is_real_elapsed_time_across_dst_changes(self):
+        user = User.objects.create_user(username="dstuser")
+        project = Projects.objects.create(user=user, name="DST Project")
+        # 01:30 to 03:30 on the wall clock in Europe/Prague.
+        for change, day, minutes in (
+            ("spring forward", datetime(2026, 3, 29), 60.0),
+            ("fall back", datetime(2026, 10, 25), 180.0),
+        ):
+            with self.subTest(change=change):
+                session = Sessions.objects.create(
+                    user=user,
+                    project=project,
+                    start_time=timezone.make_aware(day.replace(hour=1, minute=30)),
+                    end_time=timezone.make_aware(day.replace(hour=3, minute=30)),
+                )
+                self.assertEqual(session.duration, minutes)

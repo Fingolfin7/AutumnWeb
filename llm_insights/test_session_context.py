@@ -37,9 +37,6 @@ class InsightsSessionContextTests(TransactionTestCase):
             end_time=start + timedelta(hours=1), note="Original note.\nSecond line.",
         )
 
-    def handler(self):
-        return OpenAIHandler(api_key="test-key")
-
     def test_large_session_payload_reuses_encoding_until_forced_or_edited(self):
         cache = caches["insights_session_data"]
         cache.clear()
@@ -215,7 +212,7 @@ class InsightsSessionContextTests(TransactionTestCase):
         self.assertEqual(outbound[3][0], outbound[2][0])
 
     def test_cleanup_recognizes_old_toon_and_json_and_preserves_the_rest(self):
-        handler = self.handler()
+        handler = OpenAIHandler(api_key="test-key")
         handler.initialize_chat(self.user.username, [self.session])
         expected = handler._build_system_text()
         original = expected.replace(SESSION_DATA_SLOT, handler.session_data)

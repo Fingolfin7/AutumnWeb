@@ -111,13 +111,8 @@ describe("filters <-> URL", () => {
 });
 
 describe("list shaping", () => {
-  const list = [
-    project({ id: 1, start_date: "2026-10-01" }),
-    project({ id: 2, start_date: "2026-10-10" }),
-    project({ id: 3, start_date: "2026-10-20" }),
-  ];
-
   it("keeps only the included projects", () => {
+    const list = [1, 2, 3].map((id) => project({ id }));
     expect(onlyIncluded(list, { ...emptyFilters, projects: [3], projectMode: "include" }).map((p) => p.id)).toEqual([3]);
     expect(onlyIncluded(list, { ...emptyFilters, projects: [3], projectMode: "exclude" })).toHaveLength(3);
   });
@@ -158,7 +153,7 @@ describe("list shaping", () => {
 });
 
 describe("commitment display", () => {
-  it("writes rule lines in the old order with a fallback for unknown names", () => {
+  it("writes a line per rule, with a fallback for unknown names", () => {
     const names: NameLookup = {
       tags: new Map([[1, "deep-work"]]),
       projects: new Map(),
@@ -172,7 +167,6 @@ describe("commitment display", () => {
     expect(lines).toEqual(["Include Tags: deep-work", "Exclude Projects: Project #8", "Exclude Contexts: Craft"]);
     expect(commitmentRuleLines(commitment({ id: 1 }), names)).toEqual([]);
   });
-
 });
 
 describe("editing", () => {
@@ -183,5 +177,4 @@ describe("editing", () => {
     expect(changedFields(original, { ...original, name: "B", tag_ids: [1] })).toEqual({ name: "B", tag_ids: [1] });
     expect(changedFields(original, { ...original, context_id: null })).toEqual({ context_id: null });
   });
-
 });

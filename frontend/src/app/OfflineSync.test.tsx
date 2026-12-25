@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { OfflineSync } from "./OfflineSync";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -9,7 +9,6 @@ vi.mock("@/api/sync", () => ({ useInvalidate: () => mocks.invalidate }));
 vi.mock("./toasts", () => ({ useToast: () => mocks.toast }));
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.localStorage.clear();

@@ -37,7 +37,7 @@ describe("applyStreamEvent", () => {
     expect(applyStreamEvent(fresh(), "error", {}).text).toBe("Streaming failed.");
   });
 
-  it("ignores unknown events, and failRun/stopRun behave", () => {
+  it("ignores unknown events, words a failure and stops only a live run", () => {
     const run = fresh();
     expect(applyStreamEvent(run, "ping", {})).toBe(run);
     expect(failRun(run, "offline").text).toBe("Error: offline");

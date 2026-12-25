@@ -4,13 +4,13 @@ import type { components } from "@/api/schema";
 /* Web Push for this browser. The server holds the subscriptions; the VAPID
    private key never leaves it. */
 
-export type PushStatus = components["schemas"]["PushStatus"];
+type PushStatus = components["schemas"]["PushStatus"];
 
 export function pushSupported(): boolean {
   return "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;
 }
 
-export function pushStatus(): Promise<PushStatus> {
+function pushStatus(): Promise<PushStatus> {
   return unwrap(api.GET("/api/v2/push/status/"));
 }
 

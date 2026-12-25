@@ -55,7 +55,6 @@ class SyncQueueTests(SimpleTestCase):
         self._advance(EDIT_DELAY_SECONDS)
         self.assertEqual(self.runs, [7])
 
-
     def test_an_edit_during_a_run_queues_another_run(self):
         def run(user_id):
             self.runs.append(user_id)
@@ -87,7 +86,6 @@ class SyncQueueTests(SimpleTestCase):
         self._advance(EDIT_DELAY_SECONDS)
         self.assertEqual(self.runs, [7, 7, 7])
 
-
     def test_a_transient_failure_recovers_without_another_request(self):
         self.succeed = False
         self.queue.request(7)
@@ -96,7 +94,6 @@ class SyncQueueTests(SimpleTestCase):
         self._advance(FAILURE_BACKOFF_SECONDS)
         self._advance(FAILURE_BACKOFF_SECONDS)
         self.assertEqual(self.runs, [7, 7])
-
 
     def test_a_search_rechecks_an_account_at_most_every_window(self):
         self.queue.request(7, recheck=True)  # never checked: runs
@@ -119,7 +116,6 @@ class SyncQueueTests(SimpleTestCase):
 
 
 class WebProcessTests(SimpleTestCase):
-
     def test_tests_never_queue_or_start_a_thread(self):
         with mock.patch.object(embedding_sync, "_get_queue") as get_queue:
             embedding_sync.request_sync(1)
@@ -137,7 +133,6 @@ class SyncAccountTests(SemanticSearchTestCase):
         self.assertTrue(sync_account(self.user.pk))
         self.assertEqual(FakeOpenAI.all_inputs(), [[mock.ANY]])
         self.assertIn("Pruned the orchard", FakeOpenAI.all_inputs()[0][0])
-
 
     def test_accounts_without_ai_or_key_are_left_alone(self):
         off = self._user("off-user", "off-key", ai=False)
@@ -170,7 +165,6 @@ class TriggerTests(SemanticSearchTestCase):
             self.plants.save()
 
         self.assertEqual(self._requested(request_sync, edit), [self.user.pk])
-
 
     def test_project_and_subproject_writes_request_a_sync(self, request_sync, _enabled):
         def rename():

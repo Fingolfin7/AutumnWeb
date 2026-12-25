@@ -31,14 +31,6 @@ const prefs = {
   ai_features_enabled: false,
   related_similarity: null,
   related_similarity_default: 0.45,
-  related_similarity_min: 0.25,
-  related_similarity_max: 0.6,
-  active_context_id: null,
-  insights_access_enabled: false,
-  avatar_url: "/media/default.jpg",
-  background: { mode: "none", image_url: null, video_url: null, title: null, description: null, copyright: null, source_url: null },
-  configured_api_keys: { gemini: false, openai: false, openai_chatgpt: false, claude: false },
-  contexts: [],
 } as Prefs;
 
 describe("accountChanges", () => {
@@ -88,13 +80,7 @@ describe("prefsChanges", () => {
   });
 
   it("names Luna's efforts the way Insights does", () => {
-    expect(LUNA_EFFORTS.map((option) => [option.value, option.label])).toEqual([
-      ["low", "Low"],
-      ["medium", "Medium"],
-      ["high", "High"],
-      ["xhigh", "Extra high"],
-      ["max", "Max"],
-    ]);
+    expect(LUNA_EFFORTS.map((option) => option.label)).toEqual(["Low", "Medium", "High", "Extra high", "Max"]);
   });
 
   it("stores the related cutoff, and null at the server default", () => {

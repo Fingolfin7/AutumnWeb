@@ -10,8 +10,6 @@ UTC = datetime_timezone.utc
 
 
 class ChartApiRegressionTests(TestCase):
-    """Protect chart contracts while keeping their query counts bounded."""
-
     @classmethod
     def setUpTestData(cls):
         user_model = get_user_model()
@@ -43,7 +41,7 @@ class ChartApiRegressionTests(TestCase):
             context=cls.personal,
             status="paused",
         )
-        cls.empty = Projects.objects.create(
+        Projects.objects.create(
             user=cls.user,
             name="Empty",
             context=cls.work,
@@ -73,14 +71,14 @@ class ChartApiRegressionTests(TestCase):
         # One session in two subprojects must count once in project/context/tag
         # totals, but once in each of its two subproject buckets.
         cls.alpha_long.subprojects.add(cls.design, cls.build)
-        cls.alpha_short = cls._session(
+        cls._session(
             cls.user,
             cls.alpha,
             datetime(2026, 1, 2, 9, tzinfo=UTC),
             30,
             note="Build review",
         )
-        cls.beta_session = cls._session(
+        cls._session(
             cls.user,
             cls.beta,
             datetime(2026, 1, 2, 12, tzinfo=UTC),
@@ -131,35 +129,34 @@ class ChartApiRegressionTests(TestCase):
         )
 
     def test_tally_endpoints_are_correct_without_m2m_fanout(self):
-        project_rows = self.client.get("/api/v2/reports/charts/", {"chart_type": "pie"}).json()
+        project_rows = self._get_chart("pie").json()
         self.assertEqual(
             {row["name"]: row["total_time"] for row in project_rows},
             {"Alpha": 90.0, "Beta": 120.0},
         )
 
         # Alpha matches both selected tags. Its sessions still count only once.
-        filtered_rows = self.client.get(
-            "/api/v2/reports/charts/", {"chart_type": "pie"},
-            {"tags": [self.focus.id, self.shared.id]},
+        filtered_rows = self._get_chart(
+            "pie", tags=[self.focus.id, self.shared.id]
         ).json()
         self.assertEqual(
             {row["name"]: row["total_time"] for row in filtered_rows},
             {"Alpha": 90.0, "Beta": 120.0},
         )
 
-        subproject_rows = self.client.get("/api/v2/reports/charts/", {"chart_type": "pie", "project_name": "Alpha"}).json()
+        subproject_rows = self._get_chart("pie", project_name="Alpha").json()
         self.assertEqual(
             {row["name"]: row["total_time"] for row in subproject_rows},
             {"Design": 60.0, "Build": 60.0, "no subproject": 30.0},
         )
 
-        context_rows = self.client.get("/api/v2/reports/charts/", {"chart_type": "context"}).json()
+        context_rows = self._get_chart("context").json()
         self.assertEqual(
             {row["name"]: row["total_time"] for row in context_rows},
             {"Work": 90.0, "Personal": 120.0},
         )
 
-        status_rows = self.client.get("/api/v2/reports/charts/", {"chart_type": "status"}).json()
+        status_rows = self._get_chart("status").json()
         self.assertEqual(
             {
                 row["status"]: (row["count"], row["total_time"])
@@ -172,7 +169,7 @@ class ChartApiRegressionTests(TestCase):
             },
         )
 
-        tag_rows = self.client.get("/api/v2/reports/charts/", {"chart_type": "bubble"}).json()
+        tag_rows = self._get_chart("bubble").json()
         self.assertEqual(
             {
                 row["name"]: (
@@ -187,7 +184,6 @@ class ChartApiRegressionTests(TestCase):
                 "Shared": (210.0, 2, "#445566"),
             },
         )
-
 
     def test_wordcloud_cleans_markdown(self):
         self._session(
@@ -213,43 +209,25 @@ class ChartApiRegressionTests(TestCase):
         self.assertNotIn("hidden", weights)
         self.assertNotIn("invalid", weights)
 
-    def test_heatmap_respects_profile_timezone_across_spring_forward(self):
-        Sessions.objects.filter(user=self.user).delete()
+    def test_heatmap_respects_profile_timezone_across_clock_changes(self):
         self.user.profile.timezone = "America/New_York"
         self.user.profile.save(update_fields=["timezone"])
-        self._session(
-            self.user,
-            self.alpha,
-            datetime(2026, 3, 8, 6, 30, tzinfo=UTC),
-            60,
+        cases = (
+            ("skipped spring hour", datetime(2026, 3, 8, 6, 30, tzinfo=UTC), 60, {(0, 1): 0.5, (0, 3): 0.5}),
+            ("repeated autumn hour", datetime(2026, 11, 1, 5, 30, tzinfo=UTC), 120, {(0, 1): 0.75, (0, 2): 0.5}),
         )
+        for name, start, minutes, expected in cases:
+            with self.subTest(name):
+                Sessions.objects.filter(user=self.user).delete()
+                self._session(self.user, self.alpha, start, minutes)
 
-        rows = self._get_chart("heatmap", aggregate="true").json()
+                rows = self._get_chart("heatmap", aggregate="true").json()
 
-        cells = {
-            (row["weekday"], row["hour"]): row["average_hours"]
-            for row in rows
-        }
-        self.assertEqual(cells, {(0, 1): 0.5, (0, 3): 0.5})
-
-    def test_heatmap_accounts_for_the_repeated_fall_back_hour(self):
-        Sessions.objects.filter(user=self.user).delete()
-        self.user.profile.timezone = "America/New_York"
-        self.user.profile.save(update_fields=["timezone"])
-        self._session(
-            self.user,
-            self.alpha,
-            datetime(2026, 11, 1, 5, 30, tzinfo=UTC),
-            120,
-        )
-
-        rows = self._get_chart("heatmap", aggregate="true").json()
-
-        cells = {
-            (row["weekday"], row["hour"]): row["average_hours"]
-            for row in rows
-        }
-        self.assertEqual(cells, {(0, 1): 0.75, (0, 2): 0.5})
+                cells = {
+                    (row["weekday"], row["hour"]): row["average_hours"]
+                    for row in rows
+                }
+                self.assertEqual(cells, expected)
 
     def test_chart_filters_match_ui_parameter_semantics(self):
         cases = (

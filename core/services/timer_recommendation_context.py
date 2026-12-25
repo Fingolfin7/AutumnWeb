@@ -104,7 +104,8 @@ def _ytd_totals(user, project_ids, now):
             month, {"session_count": 0, "duration_minutes": 0}
         )
         item["session_count"] += 1
-        item["duration_minutes"] += _duration_minutes(session)
+        # An int 0 for zero-length sessions: 0.0 would change the cache key.
+        item["duration_minutes"] += _duration_minutes(session) or 0
     return {
         project_id: [{"month": month, **values} for month, values in sorted(months.items())]
         for project_id, months in totals.items()
@@ -329,7 +330,7 @@ def build_recommendation_context(user, selected_context, candidates):
         .prefetch_related("subprojects")
         .order_by("-end_time", "-id")
     )
-    recent_duration_minutes = round(sum(_duration_minutes(session) for session in recent), 2)
+    recent_duration_minutes = round(sum(_duration_minutes(session) or 0 for session in recent), 2)
     candidate_project_ids = {candidate["project_id"] for candidate in candidates}
     recent_project_ids = {session.project_id for session in recent}
     missing = candidate_project_ids - recent_project_ids

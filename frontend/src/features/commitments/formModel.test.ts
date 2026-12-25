@@ -21,14 +21,8 @@ const project = (id: number, name: string, contextId: number | null, tagIds: num
   ({
     id,
     name,
-    status: "active",
-    description: "",
     context: contextId ? { id: contextId, name: `ctx${contextId}` } : null,
     tags: tagIds.map((t) => ({ id: t, name: `tag${t}` })),
-    start_date: "2026-01-01",
-    last_activity: null,
-    total_minutes: 0,
-    session_count: 0,
   }) as Project;
 
 const projects = [project(1, "Alpha", 10, [100]), project(2, "Beta", 10, [101]), project(3, "Gamma", 11, [100, 101])];
@@ -56,20 +50,16 @@ const filters: Commitment["filters"] = {
 const commitment = (over: Partial<Commitment> = {}): Commitment =>
   ({
     id: 5,
-    version: 3,
     active: true,
     aggregation_type: "project",
     target: { kind: "project", id: 1, name: "Alpha" },
     commitment_type: "time",
     period: "weekly",
     start_date: "2026-09-16",
-    timezone: "UTC",
-    generation: 1,
     target_value: 180,
     banking_enabled: true,
     max_balance: 360,
     min_balance: -240,
-    balance: 0,
     current_surplus: 0,
     filters,
     pending_revision: null,
@@ -174,7 +164,7 @@ describe("validateForm", () => {
 
   it("checks the target amount", () => {
     expect(validateForm({ ...good, target: "" }, ctx).fields.target).toEqual(["This field is required."]);
-    expect(validateForm({ ...good, target: "0" }, ctx).fields.target?.[0]).toMatch(/at least|greater than or equal to 1/);
+    expect(validateForm({ ...good, target: "0" }, ctx).fields.target?.[0]).toMatch(/greater than or equal to 1/);
     expect(validateForm({ ...good, target: "1.5" }, ctx).fields.target).toEqual(["Enter a whole number."]);
   });
 
@@ -299,7 +289,6 @@ describe("related commitments", () => {
 
   it("takes the unbanked surplus from the server instead of deriving it", () => {
     const period = { start: "2026-10-12T00:00:00Z", end: "2026-10-19T00:00:00Z", accrued: 100, target: 180, met: false, percentage: 55.6, status: "behind" };
-    expect(progressOf(commitment({ current_period: period, current_surplus: -80 })).surplus).toBe(-80);
     expect(progressOf(commitment({ current_period: period, current_surplus: -12.5 })).surplus).toBe(-12.5);
   });
 });

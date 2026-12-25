@@ -14,7 +14,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("bold wraps the selection and leaves the caret after it", async () => {
+it("bold wraps the selection", async () => {
   const user = userEvent.setup();
   render(<Harness initial="hello world" />);
   box().setSelectionRange(6, 11);
@@ -55,7 +55,6 @@ it("link does nothing when the prompt is cancelled", async () => {
   await user.click(screen.getByRole("button", { name: "Link" }));
   expect(box().value).toBe("x");
 });
-
 
 it("disables dictation where the browser has no speech recognition", () => {
   render(<Harness />);

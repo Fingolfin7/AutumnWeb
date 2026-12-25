@@ -135,28 +135,18 @@ class CommitmentReplayTests(TestCase):
         )
 
         with freeze_time("2026-04-01 12:00:00+00:00"):
-            recompute_commitment(commitment)
-            first = list(
-                commitment.period_rows.order_by("period_start").values_list(
-                    "period_start",
-                    "period_end",
-                    "accrued_numerator",
-                    "session_count",
-                    "carryover_in",
-                    "balance_out",
-                )
+            rows = commitment.period_rows.order_by("period_start").values_list(
+                "period_start",
+                "period_end",
+                "accrued_numerator",
+                "session_count",
+                "carryover_in",
+                "balance_out",
             )
             recompute_commitment(commitment)
-            second = list(
-                commitment.period_rows.order_by("period_start").values_list(
-                    "period_start",
-                    "period_end",
-                    "accrued_numerator",
-                    "session_count",
-                    "carryover_in",
-                    "balance_out",
-                )
-            )
+            first = list(rows.all())
+            recompute_commitment(commitment)
+            second = list(rows.all())
 
         spring = next(row for row in first if row[0].astimezone(PRAGUE).date() == date(2026, 3, 29))
         self.assertEqual(spring[1] - spring[0], timedelta(hours=23))
@@ -200,7 +190,6 @@ class CommitmentReplayTests(TestCase):
         self.assertEqual(current_balance(commitment), 77)
         self.assertFalse(commitment.needs_recompute)
         self.assertFalse(commitment.period_rows.exists())
-
 
     @freeze_time("2026-07-03 12:00:00+00:00")
     def test_session_commitment_uses_count_not_time_numerator(self):

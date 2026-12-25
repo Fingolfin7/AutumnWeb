@@ -1,18 +1,10 @@
-"""Tests for the Focus Desk dashboard port (UI_REDESIGN.md chunk 2b).
-
-Two things here are easy to get subtly wrong and impossible to spot in a
-screenshot: the hero timer's server-rendered first frame must match what
-dashboard_desk.js paints a second later, and the start card's quick-start
-chips must not offer to start a timer that is already running.
-"""
-
 from datetime import datetime, timedelta
 
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 
-from core.models import Context, Projects, Sessions, SubProjects
+from core.models import Projects, Sessions, SubProjects
 from core.services.dashboard import (
     build_quick_starts,
     get_recent_dashboard_sessions,
@@ -22,50 +14,13 @@ from core.services.dashboard import (
 class DashboardTestCase(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="finrod", password="pw")
-        self.context = Context.objects.create(user=self.user, name="Work")
-        self.atlas = Projects.objects.create(
-            user=self.user, name="Atlas API", context=self.context
-        )
-        self.autumn = Projects.objects.create(
-            user=self.user, name="Autumn", context=self.context
-        )
-        self.client.login(username="finrod", password="pw")
-
-    def _session(self, project, minutes_ago, length=30, subs=()):
-        end = timezone.now() - timedelta(minutes=minutes_ago)
-        session = Sessions.objects.create(
-            user=self.user,
-            project=project,
-            start_time=end - timedelta(minutes=length),
-            end_time=end,
-        )
-        for name in subs:
-            sub, _ = SubProjects.objects.get_or_create(
-                user=self.user, parent_project=project, name=name
-            )
-            session.subprojects.add(sub)
-        return session
-
-    def _timer(self, project, subs=()):
-        timer = Sessions.objects.create(
-            user=self.user,
-            project=project,
-            start_time=timezone.now() - timedelta(minutes=10),
-        )
-        for name in subs:
-            sub, _ = SubProjects.objects.get_or_create(
-                user=self.user, parent_project=project, name=name
-            )
-            timer.subprojects.add(sub)
-        return timer
+        self.atlas = Projects.objects.create(user=self.user, name="Atlas API")
+        self.autumn = Projects.objects.create(user=self.user, name="Autumn")
 
 
 class RecentDashboardSessionSelectionTests(DashboardTestCase):
-    def _session_at(self, project, day, hour, minute=0, second=0):
-        end = timezone.make_aware(
-            datetime(2026, 7, day, hour, minute, second),
-            timezone.get_current_timezone(),
-        )
+    def _session_at(self, project, day, minute=0):
+        end = timezone.make_aware(datetime(2026, 7, day, 15, minute))
         return Sessions.objects.create(
             user=self.user,
             project=project,
@@ -76,73 +31,24 @@ class RecentDashboardSessionSelectionTests(DashboardTestCase):
     def _selected(self):
         return list(get_recent_dashboard_sessions(self.user))
 
-    def test_three_to_five_sessions_on_newest_day_stay_on_that_day(self):
-        newest = [
-            self._session_at(self.atlas, 25, 15, index)
-            for index in range(4)
-        ]
-        older = self._session_at(self.autumn, 24, 15)
-
-        selected = self._selected()
-
-        self.assertEqual(
-            [session.id for session in selected],
-            [session.id for session in reversed(newest)],
-        )
-        self.assertNotIn(older.id, [session.id for session in selected])
-
-
-    def test_busy_newest_day_is_shown_in_full(self):
-        newest = [
-            self._session_at(self.atlas, 25, 15, index)
-            for index in range(6)
-        ]
-        older = self._session_at(self.autumn, 24, 15)
-
-        selected = self._selected()
-
-        self.assertEqual(
-            [session.id for session in selected],
-            [session.id for session in reversed(newest)],
-        )
-        self.assertNotIn(older.id, [session.id for session in selected])
+    def test_newest_day_with_three_or_more_sessions_is_shown_alone_and_in_full(self):
+        self._session_at(self.autumn, 24)
+        newest = []
+        for count in range(1, 7):
+            newest.insert(0, self._session_at(self.atlas, 25, count))
+            if count >= 3:
+                with self.subTest(count=count):
+                    self.assertEqual(self._selected(), newest)
 
     def test_sparse_newest_day_expands_across_nonconsecutive_dates_to_five(self):
-        newest = [
-            self._session_at(self.atlas, 25, 15, index)
-            for index in range(2)
-        ]
-        middle = [
-            self._session_at(self.autumn, 21, 15, index)
-            for index in range(2)
-        ]
-        oldest = [
-            self._session_at(self.atlas, 10, 15, index)
-            for index in range(2)
-        ]
+        newest = [self._session_at(self.atlas, 25, minute) for minute in (1, 0)]
+        middle = [self._session_at(self.autumn, 21, minute) for minute in (1, 0)]
+        oldest = [self._session_at(self.atlas, 10, minute) for minute in (1, 0)]
 
-        selected = self._selected()
-
-        self.assertEqual(
-            [session.id for session in selected],
-            [
-                *[session.id for session in reversed(newest)],
-                *[session.id for session in reversed(middle)],
-                oldest[-1].id,
-            ],
-        )
-        self.assertEqual(
-            {timezone.localtime(session.end_time).date() for session in selected},
-            {
-                datetime(2026, 7, 25).date(),
-                datetime(2026, 7, 21).date(),
-                datetime(2026, 7, 10).date(),
-            },
-        )
-
+        self.assertEqual(self._selected(), [*newest, *middle, oldest[0]])
 
     def test_active_and_other_users_sessions_are_excluded(self):
-        completed = self._session_at(self.atlas, 25, 15)
+        completed = self._session_at(self.atlas, 25)
         Sessions.objects.create(
             user=self.user,
             project=self.autumn,
@@ -159,23 +65,32 @@ class RecentDashboardSessionSelectionTests(DashboardTestCase):
             end_time=timezone.now() - timedelta(minutes=5),
         )
 
-        selected = self._selected()
-
-        self.assertEqual([session.id for session in selected], [completed.id])
+        self.assertEqual(self._selected(), [completed])
 
 
 class QuickStartTests(DashboardTestCase):
-    def test_repeated_work_on_one_combination_offers_one_chip(self):
-        recent = [self._session(self.atlas, 10, subs=["auth"]),
-                  self._session(self.atlas, 90, subs=["auth"])]
-        self.assertEqual(len(build_quick_starts(recent, [])), 1)
+    def _session(self, project, subproject, running=False):
+        start = timezone.now() - timedelta(hours=1)
+        session = Sessions.objects.create(
+            user=self.user,
+            project=project,
+            start_time=start,
+            end_time=None if running else start + timedelta(minutes=30),
+        )
+        sub, _ = SubProjects.objects.get_or_create(
+            user=self.user, parent_project=project, name=subproject
+        )
+        session.subprojects.add(sub)
+        return session
 
+    def test_repeated_work_on_one_combination_offers_one_chip(self):
+        recent = [self._session(self.atlas, "auth"), self._session(self.atlas, "auth")]
+        self.assertEqual(len(build_quick_starts(recent, [])), 1)
 
     def test_a_combination_already_running_is_not_offered(self):
         """Offering to start a timer that is on the clock is pure noise."""
-        recent = [self._session(self.atlas, 10, subs=["auth"]),
-                  self._session(self.autumn, 20, subs=["ui"])]
-        running = [self._timer(self.atlas, subs=["auth"])]
+        recent = [self._session(self.atlas, "auth"), self._session(self.autumn, "ui")]
+        running = [self._session(self.atlas, "auth", running=True)]
 
         quick_starts = build_quick_starts(recent, running)
 

@@ -41,6 +41,22 @@ def png(width, height):
     return buffer.getvalue()
 
 
+class RecordingHandler(BaseLLMHandler):
+    """Remembers what it was asked and streams a fixed answer."""
+
+    def __init__(self, answer):
+        super().__init__("fake-model")
+        self.answer = answer
+
+    def _messages(self, message, attachments=None):
+        self.asked = {"message": message, "attachments": attachments}
+        return []
+
+    async def _stream_answer(self, messages, system_text):
+        yield self.answer
+        yield {"content": self.answer}
+
+
 class ExtractionTests(SimpleTestCase):
     def test_docx_keeps_headings_lists_and_tables(self):
         raw = make_docx(
@@ -106,6 +122,29 @@ class AttachmentApiTests(TransactionTestCase):
             "/api/v2/insights/attachments/", {"file": SimpleUploadedFile(name, content)}
         )
 
+    def _ask(self, handler, **data):
+        # The view's own steps, driven here rather than through its worker
+        # thread: that thread's DB work lands on a shared executor thread whose
+        # connection outlives the test and blocks Postgres' test-DB teardown.
+        request = RequestFactory().post("/api/v2/insights/stream/")
+        request.user, request.session = self.user, self.client.session
+        context = _prepare_stream_context(request, data)
+        handler.set_conversation_history(context["history"])
+
+        async def run():
+            async for _ in perform_llm_analysis_stream(
+                llm_handler=handler,
+                sessions=context["sessions"],
+                user_prompt=context["user_prompt"],
+                username="attacher",
+                chat_id=context["chat_id"],
+                attachments=context["attachments"],
+                answer_message_id=context["answer_message_id"],
+            ):
+                pass
+
+        async_to_sync(run)()
+
     def test_images_are_downscaled_and_unsupported_files_explained(self):
         response = self._upload("screenshot.png", png(3000, 1200))
         self.assertEqual(response.status_code, 201)
@@ -134,45 +173,10 @@ class AttachmentApiTests(TransactionTestCase):
 
     def test_sent_files_reach_the_model_and_leave_storage_with_the_chat(self):
         attachment_id = self._upload("standup.vtt", b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nAda: Blocked on review.\n").json()["id"]
-        seen = {}
+        handler = RecordingHandler("Ada is blocked.")
+        self._ask(handler, message="Who is blocked?", attachment_ids=[UUID(attachment_id)])
 
-        class RecordingHandler(BaseLLMHandler):
-            def __init__(self):
-                self.conversation_history = []
-
-            def initialize_chat(self, username, sessions, *, force_refresh=False):
-                pass
-
-            async def stream_message(self, message, attachments=None):
-                seen["attachments"] = attachments
-                self.conversation_history.append({"role": "system", "content": "system"})
-                self.conversation_history.append(self._user_entry(message, attachments))
-                self.conversation_history.append({"role": "assistant", "content": "Ada is blocked."})
-                yield "Ada is blocked."
-
-        # The view's own steps, driven here rather than through its worker
-        # thread: that thread's DB work lands on a shared executor thread whose
-        # connection outlives the test and blocks Postgres' test-DB teardown.
-        request = RequestFactory().post("/api/v2/insights/stream/")
-        request.user, request.session = self.user, self.client.session
-        context = _prepare_stream_context(
-            request, {"message": "Who is blocked?", "attachment_ids": [UUID(attachment_id)]}
-        )
-
-        async def run():
-            async for _ in perform_llm_analysis_stream(
-                llm_handler=RecordingHandler(),
-                sessions=context["sessions"],
-                user_prompt=context["user_prompt"],
-                username="attacher",
-                chat_id=context["chat_id"],
-                attachments=context["attachments"],
-            ):
-                pass
-
-        async_to_sync(run)()
-
-        self.assertEqual(seen["attachments"][0]["text"], "Ada: Blocked on review.")
+        self.assertEqual(handler.asked["attachments"][0]["text"], "Ada: Blocked on review.")
         attachment = LLMAttachment.objects.get(pk=attachment_id)
         self.assertEqual(attachment.message.content, "Who is blocked?")
 
@@ -204,43 +208,14 @@ class AttachmentApiTests(TransactionTestCase):
         self.assertEqual([m.role for m in branch.messages.all()], ["system", "user"])
         saved_question = branch.messages.last()
 
-        seen = {}
-
-        class AnsweringHandler(BaseLLMHandler):
-            def __init__(self):
-                self.conversation_history = []
-
-            def initialize_chat(self, username, sessions, *, force_refresh=False):
-                pass
-
-            async def stream_message(self, message, attachments=None):
-                seen.update(message=message, files=[a["name"] for a in attachments])
-                self.conversation_history.append(self._user_entry(message, attachments))
-                self.conversation_history.append({"role": "assistant", "content": "Still Ada."})
-                yield "Still Ada."
-
-        def answer():
-            request = RequestFactory().post("/api/v2/insights/stream/")
-            request.user, request.session = self.user, self.client.session
-            context = _prepare_stream_context(request, {
-                "message": "Who is blocked?", "chat_id": branch.id, "answer_message_id": saved_question.pk,
-            })
-
-            async def run():
-                async for _ in perform_llm_analysis_stream(
-                    llm_handler=AnsweringHandler(), sessions=context["sessions"], user_prompt=context["user_prompt"],
-                    username="attacher", chat_id=context["chat_id"],
-                    attachments=context["attachments"], answer_message_id=context["answer_message_id"],
-                ):
-                    pass
-
-            async_to_sync(run)()
-
-        answer()
-        self.assertEqual(seen, {"message": "Who is blocked?", "files": ["standup.txt"]})
+        handler = RecordingHandler("Still Ada.")
+        question_data = {"message": "Who is blocked?", "chat_id": branch.id, "answer_message_id": saved_question.pk}
+        self._ask(handler, **question_data)
+        self.assertEqual(handler.asked["message"], "Who is blocked?")
+        self.assertEqual([a["name"] for a in handler.asked["attachments"]], ["standup.txt"])
         self.assertEqual([m.content for m in branch.messages.all()][1:], ["Who is blocked?", "Still Ada."])
         with self.assertRaises(QuestionAlreadyAnswered):
-            answer()
+            self._ask(handler, **question_data)
 
         # Both chats point at one stored file; it leaves with the last of them.
         stored = LLMAttachment.objects.get(pk=attachment_id).file.name

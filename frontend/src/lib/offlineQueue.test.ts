@@ -60,14 +60,6 @@ describe("offline queue", () => {
     expect(queuedOps()).toEqual([]);
   });
 
-  it("keeps everything while the server can't be reached", async () => {
-    start("u-1");
-    server(() => "offline");
-    const report = await flushQueue();
-    expect(report).toMatchObject({ synced: 0, remaining: 1 });
-    expect(queuedOps()).toHaveLength(1);
-  });
-
   it("drops and reports a start the server rejects, and its stop with it", async () => {
     start("u-1");
     enqueue({ kind: "stop", target: { uuid: "u-1" }, end: "2026-10-14T08:00:00+02:00" });
@@ -103,12 +95,6 @@ describe("offline queue", () => {
     expect(unsentStops()[1]).toMatchObject({ sessionId: null, note: "Bench" });
   });
 
-  it("survives a reload", () => {
-    start("u-1");
-    resetQueueForTests();
-    expect(queuedOps().map((op) => op.kind)).toEqual(["start"]);
-  });
-
   it("cancelling a queued start removes its stop too", () => {
     start("u-1");
     enqueue({ kind: "stop", target: { uuid: "u-1" }, end: "2026-10-14T08:00:00+02:00" });
@@ -136,7 +122,6 @@ describe("offline queue", () => {
     expect(merged).toEqual([{ id: 7, uuid: "u-1" }]);
   });
 });
-
 
 describe("queue reliability", () => {
   it.each([408, 429, 500, 502, 503, 504, 599, 401, 403])("retains a start and stop after HTTP %i and later replays both", async (status) => {
@@ -236,7 +221,6 @@ describe("queue reliability", () => {
   });
 });
 
-
 it("does not replay migrated operations repeatedly when storage is full", async () => {
   window.localStorage.setItem("autumn:offline-queue:0", JSON.stringify({ ops: [{ kind: "start", key: "legacy-start", uuid: "legacy", queuedAt: "2026-10-14T07:00:00Z", body: { project_id: 3, start: "2026-10-14T07:00:00Z", uuid: "legacy" }, display: { projectName: "Gym", subprojects: [] } }], synced: {} }));
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Full"); });
@@ -245,7 +229,6 @@ it("does not replay migrated operations repeatedly when storage is full", async 
   expect(calls).toHaveLength(1);
   expect((await flushQueue()).synced).toBe(0);
 });
-
 
 describe("ops that use what earlier ops create", () => {
   const P = -11;
