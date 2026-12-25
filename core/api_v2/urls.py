@@ -82,7 +82,6 @@ from core.api_v2.views.sessions import (
 from core.api_v2.views.timers import (
     TimerDetailView,
     TimerReminderDetailView,
-    TimerRemindersView,
     TimerRestartView,
     TimersView,
     TimerStopView,
@@ -250,11 +249,6 @@ urlpatterns = [
     path("reports/charts/", ReportChartsView.as_view(), name="report-charts"),
     path("timers/", TimersView.as_view(), name="timers"),
     path("timers/<int:session_id>", TimerDetailView.as_view(), name="timer-detail"),
-    path(
-        "timers/<int:session_id>/reminders/",
-        TimerRemindersView.as_view(),
-        name="timer-reminders",
-    ),
     path(
         "timers/<int:session_id>/reminders/<int:reminder_id>",
         TimerReminderDetailView.as_view(),

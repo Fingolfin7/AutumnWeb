@@ -30,9 +30,8 @@ from core.services.semantic_search import (
     DIMENSIONS,
     MODEL,
     decode_vector,
+    embedding_text,
     encode_vector,
-    project_text,
-    session_text,
 )
 
 CONCEPTS = {
@@ -220,10 +219,10 @@ class IsolationTests(SemanticSearchTestCase):
             texts = [text for batch in client.calls for text in batch]
             owner = self.user if client.api_key == "user-key" else other
             expected = {
-                session_text(s.project.name, [sp.name for sp in s.subprojects.all()], s.note)
+                embedding_text(s.project.name, [sp.name for sp in s.subprojects.all()], s.note)
                 for s in Sessions.objects.filter(user=owner)
             } | {
-                project_text(p.name, [sp.name for sp in p.subprojects.all()], p.description)
+                embedding_text(p.name, [sp.name for sp in p.subprojects.all()], p.description)
                 for p in Projects.objects.filter(user=owner)
             }
             self.assertEqual(set(texts), expected)

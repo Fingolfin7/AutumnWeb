@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { bootstrap, type Bootstrap } from "@/bootstrap";
-import type { RelatedState } from "./filters";
+import type { RelatedState } from "@/features/search/similarity";
 import type { ChartQuery } from "./payloads";
 
 interface ChartResult {

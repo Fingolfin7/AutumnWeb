@@ -10,7 +10,7 @@ import { backgroundCredit, backgroundLinkLabel, DIM_MAX, type BackgroundChoice, 
 import { FieldErrors, SlabHead } from "./Parts";
 
 /* Workspace backdrop: automatic Bing / NASA picture, or an uploaded image,
-   plus dimming. Mirrors the "Background" slab of users/profile.html. */
+   plus dimming. */
 export function BackgroundSection({
   prefs,
   draft,
@@ -69,7 +69,7 @@ export function BackgroundSection({
         <figcaption><span>A little time, well spent.</span><strong>40m</strong><small>Your workspace, in your light.</small></figcaption>
       </figure>
       {draft.automatic ? (
-        <div id="automatic_background_options" className="profile-background-options">
+        <div className="profile-background-options">
           {choices.map((choice) => (
             <label key={choice.value} className="profile-choice-pill">
               <input
@@ -89,7 +89,7 @@ export function BackgroundSection({
       <div className="profile-background-tuning">
         <div className="u-between u-gap-3">
           <label htmlFor="background_dimming">Dimming</label>
-          <output id="background-dimming-value" className="mono text-cyan" htmlFor="background_dimming">
+          <output className="mono text-cyan" htmlFor="background_dimming">
             {draft.dimming}%
           </output>
         </div>
@@ -111,7 +111,7 @@ export function BackgroundSection({
       </div>
 
       {draft.automatic && prefs.automatic_background ? (
-        <div className="background-context profile-background-context">
+        <div className="profile-background-context">
           {mode === "bing" || mode === "apod" ? (
             <>
               <h3 className="disclose-title">
@@ -129,18 +129,16 @@ export function BackgroundSection({
                 </a>
               ) : null}
               {prefs.background.image_url ? (
-                <>
-                  <div>
-                    <button
-                      type="button"
-                      className="btn btn--ghost u-mt-4"
-                      onClick={download}
-                      aria-label="Download current background"
-                    >
-                      <Icon icon={faDownload} /> {prefs.background.video_url ? "Download preview" : "Download background"}
-                    </button>
-                  </div>
-                </>
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn--ghost u-mt-4"
+                    onClick={download}
+                    aria-label="Download current background"
+                  >
+                    <Icon icon={faDownload} /> {prefs.background.video_url ? "Download preview" : "Download background"}
+                  </button>
+                </div>
               ) : !credit && !prefs.background.source_url ? (
                 <p className="focus-lede">No image is available right now, so the page shows no backdrop.</p>
               ) : null}
@@ -154,7 +152,7 @@ export function BackgroundSection({
       ) : null}
 
       {!draft.automatic ? (
-        <div className="uploaded_backgrounds profile-background-upload">
+        <div className="profile-background-upload">
           <div className="field">
             <label htmlFor="background_image">Upload background</label>
             <FileDrop

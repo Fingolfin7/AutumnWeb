@@ -1,6 +1,6 @@
 import { DEFAULT_KIND, parseKind, serverKind } from "./build";
 import type { ChartKind, ChartQuery } from "./payloads";
-import { accountSimilarity, fixed2, parseSimilarity, similarityScale } from "@/features/search/similarity";
+import { accountSimilarity, fixed2, parseSimilarity, relatedPill, similarityScale, type Pill, type RelatedState } from "@/features/search/similarity";
 
 /* URL <-> filter state for the Charts page. The URL is the source of truth so
    a chart can be bookmarked and survives a reload; the parameter names are the
@@ -110,25 +110,6 @@ export function buildChartQuery(
     else query.exclude_projects = filters.projects;
   }
   return query;
-}
-
-/* X-Autumn-Related on a charts response: "included", or "unavailable" when the
-   server had to count keyword matches only (no OpenAI key, nothing embedded
-   yet, or the provider failing). Missing when related was not requested. */
-export type RelatedState = "included" | "unavailable" | null;
-
-const RELATED_UNAVAILABLE_TITLE = "Meaning-based matches couldn't be added right now, so only keyword matches are counted.";
-
-export function relatedPill(state: RelatedState): Pill {
-  return state === "unavailable"
-    ? { label: "Related", value: "unavailable", title: RELATED_UNAVAILABLE_TITLE }
-    : { label: "Including", value: "related" };
-}
-
-export interface Pill {
-  label: string;
-  value: string;
-  title?: string;
 }
 
 type Named = { id: number; name: string };

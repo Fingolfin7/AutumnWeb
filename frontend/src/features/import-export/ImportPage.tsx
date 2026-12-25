@@ -6,17 +6,17 @@ import { requestJson } from "@/api/client";
 import { errorMessage } from "@/api/errors";
 import { useContexts } from "@/api/meta";
 import { useInvalidate } from "@/api/sync";
-import { classifyMessage, isFinal, parseSseBuffer, projectProgress, succeeded, type LogKind } from "./importStream";
+import { parseFormErrors } from "@/features/contexts-tags/formErrors";
+import { parsePayload, readSse } from "@/features/insights/sse";
+import { classifyMessage, isFinal, projectPercent, succeeded, type LogKind } from "./importStream";
 import "./import.css";
 
 interface LogLine {
-  id: number;
   text: string;
   kind: LogKind;
 }
 
-/* Import (core/templates/core/import.html + stream_server_responses.js):
-   upload the file with its options, then follow the import live. */
+/* Import: upload the file with its options, then follow the import live. */
 export default function ImportPage() {
   const toast = useToast();
   const invalidate = useInvalidate();
@@ -37,26 +37,21 @@ export default function ImportPage() {
   const [title, setTitle] = useState("");
   const [lines, setLines] = useState<LogLine[]>([]);
   const [percent, setPercent] = useState<number | null>(null);
-  const [done, setDone] = useState(false);
 
   const source = useRef<AbortController | null>(null);
-  const logEnd = useRef<HTMLDivElement>(null);
-  const nextId = useRef(1);
+  const log = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => source.current?.abort(), []);
   useEffect(() => {
-    const log = logEnd.current?.parentElement;
-    if (log) log.scrollTop = log.scrollHeight;
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [lines]);
 
-  const append = (text: string, kind?: LogKind) =>
-    setLines((current) => [...current, { id: nextId.current++, text, kind: kind ?? classifyMessage(text) }]);
+  const append = (text: string, kind = classifyMessage(text)) => setLines((current) => [...current, { text, kind }]);
 
   const finish = (ok: boolean) => {
     source.current?.abort();
     source.current = null;
     setBusy(false);
-    setDone(true);
     if (ok) {
       setPercent(100);
       invalidate("projects", "sessions", "meta");
@@ -66,15 +61,11 @@ export default function ImportPage() {
   const follow = async (uploadId: string) => {
     const controller = new AbortController();
     source.current = controller;
-    let over = false;
     const handle = (message: string) => {
       append(message);
-      const progress = projectProgress(message);
-      if (progress) setPercent(progress.percent);
-      if (isFinal(message)) {
-        over = true;
-        finish(succeeded(message) || message.includes("completed with skipped"));
-      }
+      const reached = projectPercent(message);
+      if (reached !== null) setPercent(reached);
+      if (isFinal(message)) finish(succeeded(message) || message.includes("completed with skipped"));
     };
     try {
       const response = await fetch(`/api/v2/import/uploads/${uploadId}/stream/`, {
@@ -83,23 +74,13 @@ export default function ImportPage() {
         signal: controller.signal,
       });
       if (!response.ok || !response.body) throw new Error(`Import could not start (HTTP ${response.status}).`);
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      while (!over) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const parsed = parseSseBuffer(buffer);
-        buffer = parsed.rest;
-        parsed.messages.forEach((message) => {
-          if (!over) handle(message);
-        });
-      }
-      if (!over) throw new Error("Connection lost. Please try again.");
+      await readSse(response.body, ({ data }) => {
+        if (!controller.signal.aborted) handle(String(parsePayload(data).message));
+      });
+      throw new Error("Connection lost. Please try again.");
     } catch (error) {
-      if (controller.signal.aborted || over) return;
-      over = true;
+      /* finish() aborts the stream, so this one ended as it should. */
+      if (controller.signal.aborted) return;
       append(`Error: ${error instanceof Error ? error.message : "Connection lost. Please try again."}`, "error");
       finish(false);
     }
@@ -130,7 +111,6 @@ export default function ImportPage() {
     source.current?.abort();
     setBusy(true);
     setStarted(true);
-    setDone(false);
     setLines([]);
     setPercent(null);
     setTitle(file.name);
@@ -138,18 +118,10 @@ export default function ImportPage() {
       const { upload_id } = await requestJson<{ upload_id: string }>("POST", "/api/v2/import/uploads/", body);
       void follow(upload_id);
     } catch (error) {
-      const details = (error as { details?: unknown }).details;
-      const fieldErrors: Record<string, string[]> = {};
-      if (details && typeof details === "object") {
-        for (const [field, value] of Object.entries(details as Record<string, unknown>)) {
-          fieldErrors[field] = Array.isArray(value) ? value.map(String) : [String(value)];
-        }
-      }
-      setErrors(fieldErrors);
+      setErrors(parseFormErrors(error).fields);
       append(`Error: ${errorMessage(error)}`, "error");
       toast.error(errorMessage(error));
       setBusy(false);
-      setDone(true);
     }
   };
 
@@ -160,7 +132,7 @@ export default function ImportPage() {
       </p>
     ));
 
-  const failed = done && lines.some((line) => line.kind === "error");
+  const failed = !busy && lines.some((line) => line.kind === "error");
 
   return (
     <div className="import-page">
@@ -172,7 +144,7 @@ export default function ImportPage() {
 
       <form className="fields" onSubmit={onSubmit} noValidate>
         <div className="split">
-          <section id="import_options" className="slab slab-pad">
+          <section className="slab slab-pad">
             <div className="field">
               <label htmlFor="import-file">JSON file</label>
               <input
@@ -277,16 +249,13 @@ export default function ImportPage() {
           </section>
 
           {started ? (
-            <section className="slab slab-pad stream-output" id="output-section" aria-live="polite">
+            <section className="slab slab-pad stream-output" aria-live="polite">
               <h2 className="disclose-title">
                 Importing{" "}
-                <span id="output-title" className="text-orange">
-                  {title}
-                </span>
+                <span className="text-orange">{title}</span>
               </h2>
 
               <div
-                id="progress-bar"
                 className={`meter stream-progress${busy && percent === null ? " is-indeterminate" : ""}`}
                 role="progressbar"
                 aria-valuemin={0}
@@ -301,13 +270,12 @@ export default function ImportPage() {
                   {percent === null ? "" : `${percent.toFixed(2)}%`}
                 </div>
               </div>
-              <div id="output-text" className="stream-log">
-                {lines.map((line) => (
-                  <div key={line.id} className={`log-entry${line.kind === "info" ? "" : ` ${line.kind}`}`}>
+              <div className="stream-log" ref={log}>
+                {lines.map((line, index) => (
+                  <div key={index} className={`log-entry${line.kind === "info" ? "" : ` ${line.kind}`}`}>
                     {line.text}
                   </div>
                 ))}
-                <div ref={logEnd} />
               </div>
             </section>
           ) : null}

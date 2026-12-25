@@ -1,8 +1,7 @@
 import type { Project, Subproject, Tag } from "@/api/types";
 
-/* The commitment form's scope rules. The old page got these as injected JSON
-   (core.commitments.build_commitment_scope_meta); here the same lookup is
-   derived from /projects/, each project's subprojects and /tags/. */
+/* The commitment form's scope rules, looked up from /projects/, each project's
+   subprojects and /tags/. */
 
 export type Aggregation = "context" | "tag" | "project" | "subproject";
 export type Dimension = "tag" | "project" | "subproject";
@@ -17,7 +16,7 @@ export const AGGREGATIONS: { value: Aggregation; label: string }[] = [
 export const aggregationLabel = (value: string) => AGGREGATIONS.find((a) => a.value === value)?.label ?? value;
 
 /* Rules compose only from descendants of the scope: Context > Tag > Project >
-   Subproject (CommitmentForm.clean). */
+   Subproject. */
 export const RULE_DIMENSIONS: Record<Aggregation, Dimension[]> = {
   context: ["tag", "project", "subproject"],
   tag: ["project", "subproject"],
@@ -89,7 +88,7 @@ export function buildScopeMeta(projects: Project[], subprojects: Subproject[], t
 }
 
 /* Is this rule option inside the chosen scope target? With no target chosen
-   yet everything is offered (isRuleOptionInScope in the old page script). */
+   yet everything is offered. */
 export function isRuleOptionInScope(
   meta: ScopeMeta,
   dimension: Dimension,
@@ -112,13 +111,13 @@ export function isRuleOptionInScope(
   return true;
 }
 
-export interface TargetOption {
+interface TargetOption {
   id: number;
   label: string;
 }
 
 /* The scope-target search box: an exact name wins, then a unique prefix, then
-   a unique substring (commitScopeSearchToSelect in the old page script). */
+   a unique substring. */
 export function resolveTarget(text: string, options: TargetOption[]): TargetOption | null {
   const query = text.trim().toLowerCase();
   if (!query) return null;

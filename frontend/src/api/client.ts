@@ -44,6 +44,27 @@ export async function unwrap<T>(
   return data as T;
 }
 
+/* A plain fetch with the session. No answer, or one that isn't OK, is thrown as
+   an ApiError; an expired session also goes to the login page. */
+export async function fetchOk(
+  url: string,
+  { headers, ...init }: RequestInit & { headers?: Record<string, string> } = {},
+): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      credentials: "same-origin",
+      headers: { "X-Requested-With": "XMLHttpRequest", ...headers },
+    });
+  } catch (cause) {
+    throw new ApiError(0, "network", "Can't reach Autumn. Check your connection.", cause);
+  }
+  if (response.status === 401) redirectToLogin();
+  if (!response.ok) throw toApiError(response.status, await response.json().catch(() => undefined));
+  return response;
+}
+
 /* Outside the typed client, which has no FormData bodies (file uploads). */
 export async function requestJson<T>(
   method: string,
@@ -51,22 +72,15 @@ export async function requestJson<T>(
   body?: unknown,
   { signal }: { signal?: AbortSignal } = {},
 ): Promise<T> {
-  const headers = new Headers({ "X-Requested-With": "XMLHttpRequest", Accept: "application/json" });
-  if (body !== undefined && !(body instanceof FormData)) headers.set("Content-Type", "application/json");
-  if (UNSAFE.has(method)) headers.set("X-CSRFToken", csrfToken());
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method,
-      headers,
-      signal,
-      credentials: "same-origin",
-      body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
-    });
-  } catch (cause) {
-    throw new ApiError(0, "network", "Can't reach Autumn. Check your connection.", cause);
-  }
-  if (response.status === 401) redirectToLogin();
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined && !(body instanceof FormData)) headers["Content-Type"] = "application/json";
+  if (UNSAFE.has(method)) headers["X-CSRFToken"] = csrfToken();
+  const response = await fetchOk(url, {
+    method,
+    headers,
+    signal,
+    body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
+  });
   const text = await response.text();
   let parsed: unknown;
   try {
@@ -74,6 +88,5 @@ export async function requestJson<T>(
   } catch {
     /* empty, or not JSON */
   }
-  if (!response.ok) throw toApiError(response.status, parsed);
   return parsed as T;
 }

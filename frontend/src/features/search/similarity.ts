@@ -65,6 +65,24 @@ export function parseSimilarity(raw: string | null | undefined, scale: Similarit
   return snap(value, scale);
 }
 
+/* X-Autumn-Related: "included", or "unavailable" when the server had to count
+   keyword matches only (no OpenAI key, nothing embedded yet, or the provider
+   failing). Missing when related was not requested. */
+export type RelatedState = "included" | "unavailable" | null;
+
+/* A summary pill for one applied filter. */
+export interface Pill {
+  label: string;
+  value: string;
+  title?: string;
+}
+
+export function relatedPill(state: RelatedState): Pill {
+  return state === "unavailable"
+    ? { label: "Related", value: "unavailable", title: "Meaning-based matches couldn't be added right now, so only keyword matches are counted." }
+    : { label: "Including", value: "related" };
+}
+
 /* A cutoff that keeps the closest match when ``value`` keeps none: its
    score rounded down to the step. */
 export function loosenTo(best: number | null | undefined, value: number, scale: SimilarityScale): number | null {

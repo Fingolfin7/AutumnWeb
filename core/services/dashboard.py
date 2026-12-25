@@ -3,14 +3,10 @@ from datetime import datetime, time, timedelta
 from django.db.models import Min, Prefetch, Q
 from django.utils import timezone
 
-from core.commitments import (
-    calculate_commitment_streak,
-    get_commitment_progress,
-    reconcile_commitment,
-)
+from core.commitments import calculate_commitment_streak, get_commitment_progress
 from core.models import Commitment, Projects, Sessions, SubProjects
 from core.services.project_health import project_health
-from core.timeline import DEFAULT_RANGE, build_timeline
+from core.timeline import build_timeline
 from core.totals import session_minute_totals_since
 from core.utils import (
     calculate_daily_activity_streak,
@@ -53,8 +49,6 @@ def select_recent_dashboard_sessions(sessions):
     newest_day_count = 0
 
     for session in sessions:
-        if not session.end_time:
-            continue
         session_date = timezone.localtime(session.end_time).date()
         if newest_date is None:
             newest_date = session_date
@@ -113,33 +107,15 @@ def on_this_day(sessions, today):
     return sorted(by_date.items(), reverse=True)
 
 
-def build_dashboard_timeline(
-    user,
-    range_key=DEFAULT_RANGE,
-    *,
-    start_date=None,
-    end_date=None,
-    context=None,
-):
-    return build_timeline(
-        user,
-        range_key,
-        end_day=end_date,
-        start_day=start_date,
-        context=context,
-    )
-
-
-def build_dashboard(user, *, context=None, now=None) -> dict:
-    stop_expired_timers(user, now=now)
-    now = now or timezone.now()
+def build_dashboard(user, *, context=None) -> dict:
+    stop_expired_timers(user)
+    now = timezone.now()
 
     commitments_data = []
     commitments = Commitment.objects.filter(user=user, active=True).select_related(
         "project", "subproject", "context", "tag"
     )
     for commitment in commitments:
-        reconcile_commitment(commitment)
         progress = get_commitment_progress(commitment)
         streak = calculate_commitment_streak(commitment)
         commitments_data.append(
@@ -188,6 +164,6 @@ def build_dashboard(user, *, context=None, now=None) -> dict:
         **summary_totals,
         "active_timers_count": active_timers_count,
         "active_timers": active_timers,
-        "timeline": build_dashboard_timeline(user),
+        "timeline": build_timeline(user),
         "quick_starts": build_quick_starts(quick_start_source, active_timers),
     }

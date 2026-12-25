@@ -22,9 +22,9 @@ from core.services.proactive_notifications import (
     reschedule_notification_preferences,
     snooze_scheduled_reminder,
     update_scheduled_reminder,
-    user_timezone,
     weekly_review_summary,
 )
+from core.utils import user_timezone
 
 
 def _django_error(exc):
@@ -331,8 +331,6 @@ class NotificationScheduleSnoozeView(V2APIView):
                 version=serializer.validated_data["version"],
                 choice=serializer.validated_data["choice"],
             )
-        except ScheduledReminder.DoesNotExist as exc:
-            raise NotFound("Scheduled reminder not found.") from exc
         except (DjangoValidationError, TypeError, ValueError) as exc:
             raise ValidationError(_django_error(exc)) from exc
         reminder = _schedule_queryset(request.user).get(pk=reminder.pk)

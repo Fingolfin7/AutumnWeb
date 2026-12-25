@@ -30,7 +30,6 @@ export function Sidebar({
   loadingMore: boolean;
   onLoadMore: () => void;
 }) {
-  /* Newest chats first; the server sends older ones a page at a time. */
   const now = new Date();
 
   return (
@@ -69,7 +68,7 @@ export function Sidebar({
           <p className="empty chat-list-empty">No chats yet. Filter some sessions and ask a question.</p>
         )}
         {hasMore ? (
-          <button type="button" className="btn btn--quiet btn--block load-older-chats" disabled={loadingMore} onClick={onLoadMore}>
+          <button type="button" className="btn btn--quiet btn--block" disabled={loadingMore} onClick={onLoadMore}>
             <Icon icon={faChevronDown} /> Load older chats
           </button>
         ) : null}

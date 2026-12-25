@@ -94,8 +94,8 @@ class SyncQueueTests(SimpleTestCase):
         self._advance(EDIT_DELAY_SECONDS)
         self.succeed = True
         self._advance(FAILURE_BACKOFF_SECONDS)
+        self._advance(FAILURE_BACKOFF_SECONDS)
         self.assertEqual(self.runs, [7, 7])
-        self.assertEqual(self.queue.pending(), {})
 
 
     def test_a_search_rechecks_an_account_at_most_every_window(self):

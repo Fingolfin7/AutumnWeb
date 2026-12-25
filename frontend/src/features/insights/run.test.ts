@@ -1,6 +1,6 @@
 import { applyStreamEvent, failRun, showsRun, startRunState, stopRun } from "./run";
 
-const fresh = () => startRunState({ id: 1, chatId: null, prompt: "What did I do?", model: "gpt-a", baseCount: 0 });
+const fresh = () => startRunState({ id: 1, chatId: null, prompt: "What did I do?", attachments: [], model: "gpt-a", baseCount: 0, answeringSaved: false });
 
 describe("applyStreamEvent", () => {
   it("follows the event sequence of a normal answer", () => {

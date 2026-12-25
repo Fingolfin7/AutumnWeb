@@ -1,4 +1,5 @@
-import { buildChartQuery, describeFilters, EMPTY_FILTERS, readFilters, relatedPill, writeFilters } from "./filters";
+import { relatedPill } from "@/features/search/similarity";
+import { buildChartQuery, describeFilters, EMPTY_FILTERS, readFilters, writeFilters } from "./filters";
 
 const params = (query: string) => new URLSearchParams(query);
 

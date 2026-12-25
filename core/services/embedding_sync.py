@@ -33,21 +33,18 @@ FAILURE_BACKOFF_SECONDS = 5 * 60
 FAILURE_RETRIES = 3
 
 
-def is_web_process(argv, environ):
+def is_web_process():
     """Whether this process serves requests (and so may own the sync thread).
 
-    Pure function. The thread starts lazily on the first request for a sync,
-    so under Gunicorn it starts inside a worker, after the fork.
+    The thread starts lazily on the first request for a sync, so under
+    Gunicorn it starts inside a worker, after the fork.
     """
-    argv = list(argv or [])
-    if not argv:
-        return False
-    program = os.path.basename(str(argv[0])).lower()
+    program = os.path.basename(sys.argv[0]).lower()
     if program.startswith("manage.py") or program == "django-admin":
-        if len(argv) < 2 or argv[1] != "runserver":
+        if sys.argv[1:2] != ["runserver"]:
             return False
         # Under autoreload only the child (RUN_MAIN=true) serves requests.
-        return "--noreload" in argv or (environ or {}).get("RUN_MAIN") == "true"
+        return "--noreload" in sys.argv or os.environ.get("RUN_MAIN") == "true"
     return any(server in program for server in ("gunicorn", "uvicorn", "daphne"))
 
 
@@ -69,7 +66,7 @@ class SyncQueue:
         self._blocked = {}  # user id -> end of its failure backoff
         self._failures = {}  # user id -> consecutive failed syncs
 
-    def request(self, user_id, *, delay=EDIT_DELAY_SECONDS, recheck=False):
+    def request(self, user_id, *, recheck=False):
         """Ask for a sync of ``user_id``; a pending request absorbs this one.
 
         ``recheck`` marks a speculative request (from a search): it is dropped
@@ -83,12 +80,8 @@ class SyncQueue:
                 last = self._checked.get(user_id)
                 if last is not None and now - last < SEARCH_RECHECK_SECONDS:
                     return
-            self._due[user_id] = max(now + delay, self._blocked.get(user_id, now))
+            self._due[user_id] = max(now + EDIT_DELAY_SECONDS, self._blocked.get(user_id, now))
             self._lock.notify()
-
-    def pending(self):
-        with self._lock:
-            return dict(self._due)
 
     def run_due(self):
         """Run every sync that is due now, earliest first."""
@@ -147,14 +140,11 @@ def sync_account(user_id):
     from core.services.semantic_search import (
         SYNC_TIMEOUT_SECONDS,
         embedder_for,
-        semantic_search_available,
         sync_embeddings,
     )
 
     try:
         user = User.objects.select_related("profile").filter(pk=user_id).first()
-        if user is None or not semantic_search_available(user):
-            return True
         embedder = embedder_for(user, timeout=SYNC_TIMEOUT_SECONDS, max_retries=2)
         if embedder is None:
             return True
@@ -200,12 +190,12 @@ def _get_queue():
 
 
 def background_sync_enabled():
-    return settings.SEMANTIC_SYNC_ON_WRITE and is_web_process(sys.argv, os.environ)
+    return settings.SEMANTIC_SYNC_ON_WRITE and is_web_process()
 
 
 def request_sync(user_id, *, recheck=False):
     """Queue a background sync for ``user_id``; never raises."""
-    if not user_id or not background_sync_enabled():
+    if not background_sync_enabled():
         return
     try:
         _get_queue().request(user_id, recheck=recheck)
@@ -215,5 +205,5 @@ def request_sync(user_id, *, recheck=False):
 
 def request_sync_on_commit(user_id):
     """Queue a sync once the current transaction commits, so it sees the edit."""
-    if user_id and background_sync_enabled():
+    if background_sync_enabled():
         transaction.on_commit(lambda: request_sync(user_id))

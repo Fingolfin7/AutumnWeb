@@ -1,3 +1,4 @@
+import math
 from datetime import timezone as datetime_timezone
 
 from django.utils import timezone
@@ -5,8 +6,14 @@ from django.utils.dateparse import parse_datetime
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from core.models import period_choices, status_choices
+from core.services.semantic_search import SIMILARITY_CEILING, SIMILARITY_FLOOR
 from core.templatetags.markdown_render import markdown as render_markdown
+from users.models import DEFAULT_FILTER_UNIT_CHOICES, validate_iana_timezone
 
+
+PROJECT_STATUSES = tuple(value for value, _ in status_choices)
+FILTER_UNITS = tuple(value for value, _ in DEFAULT_FILTER_UNIT_CHOICES)
 
 SEARCH_HELP = (
     "Search project names, assigned subproject names and session notes. Every word "
@@ -21,23 +28,14 @@ SIMILARITY_HELP = (
 )
 
 
-def similarity_field(**kwargs):
-    """The related-match cutoff parameter (core.services.semantic_search bounds)."""
-    kwargs.setdefault("help_text", SIMILARITY_HELP)
+def similarity_field(help_text=SIMILARITY_HELP, **kwargs):
     return serializers.FloatField(
         required=False,
-        min_value=0.25,
-        max_value=0.60,
+        min_value=SIMILARITY_FLOOR,
+        max_value=SIMILARITY_CEILING,
+        help_text=help_text,
         **kwargs,
     )
-
-
-def _local_date(value):
-    if value is None:
-        return None
-    if timezone.is_aware(value):
-        value = timezone.localtime(value)
-    return value.date()
 
 
 class UTCDateTimeField(serializers.DateTimeField):
@@ -66,10 +64,6 @@ class UTCDateTimeField(serializers.DateTimeField):
         return instant.astimezone(datetime_timezone.utc).replace(microsecond=0)
 
     def to_representation(self, value):
-        if value is None:
-            return None
-        if timezone.is_naive(value):
-            value = value.replace(tzinfo=datetime_timezone.utc)
         return value.astimezone(datetime_timezone.utc).isoformat()
 
 
@@ -92,7 +86,6 @@ class OffsetDateTimeField(serializers.DateTimeField):
 
 class FiniteFloatField(serializers.FloatField):
     def to_internal_value(self, data):
-        import math
         value = super().to_internal_value(data)
         if not math.isfinite(value):
             self.fail('invalid')
@@ -146,11 +139,6 @@ class TimerReminderSerializer(serializers.Serializer):
     created_at = UTCDateTimeField()
 
 
-class TimerReminderListSerializer(serializers.Serializer):
-    count = serializers.IntegerField()
-    reminders = TimerReminderSerializer(many=True)
-
-
 class SessionResourceSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     uuid = serializers.UUIDField(allow_null=True)
@@ -175,7 +163,7 @@ class SessionResourceSerializer(serializers.Serializer):
     def get_reading(self, session):
         readings = getattr(session, "prefetched_readings", None)
         if readings is None:
-            readings = session.readings.order_by("recorded_at", "id")[:1] if session.pk else []
+            readings = session.readings.order_by("recorded_at", "id")[:1]
         reading = next(iter(readings), None)
         if reading is None:
             return None
@@ -467,13 +455,6 @@ class SessionBestMatchOrderResponseSerializer(serializers.Serializer):
 class SessionRelatedSummaryQuerySerializer(SessionListQuerySerializer):
     """Session list filters without result paging or representation controls."""
 
-    related = serializers.BooleanField(
-        required=False,
-        help_text=(
-            "Accepted for session-list query parity; this summary always describes "
-            "related-only matches."
-        ),
-    )
     similarity = similarity_field(
         help_text=(
             "Cutoff whose related-only count is returned in count. Defaults to the "
@@ -483,20 +464,13 @@ class SessionRelatedSummaryQuerySerializer(SessionListQuerySerializer):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        for field_name in ("limit", "offset", "include", "ordering"):
+        for field_name in ("limit", "offset", "include", "ordering", "related"):
             self.fields.pop(field_name)
 
 
 COMMITMENT_AGGREGATION_CHOICES = ("project", "subproject", "context", "tag")
 COMMITMENT_TYPE_CHOICES = ("time", "sessions")
-COMMITMENT_PERIOD_CHOICES = (
-    "daily",
-    "weekly",
-    "fortnightly",
-    "monthly",
-    "quarterly",
-    "yearly",
-)
+COMMITMENT_PERIOD_CHOICES = tuple(value for value, _ in period_choices)
 
 
 class CommitmentChangesRequestSerializer(serializers.Serializer):
@@ -553,14 +527,7 @@ class CommitmentChangesRequestSerializer(serializers.Serializer):
     )
 
     def validate(self, attrs):
-        target_fields = (
-            "project_id",
-            "subproject_id",
-            "context_id",
-            "tag_id",
-        )
-        supplied = [field for field in target_fields if field in attrs]
-        if len(supplied) > 1:
+        if sum(f"{kind}_id" in attrs for kind in COMMITMENT_AGGREGATION_CHOICES) > 1:
             raise serializers.ValidationError(
                 "Specify at most one commitment target ID."
             )
@@ -576,14 +543,7 @@ class CommitmentCreateRequestSerializer(CommitmentChangesRequestSerializer):
     def validate(self, attrs):
         attrs = super().validate(attrs)
         expected = f"{attrs['aggregation_type']}_id"
-        target_fields = (
-            "project_id",
-            "subproject_id",
-            "context_id",
-            "tag_id",
-        )
-        supplied = [field for field in target_fields if field in attrs]
-        if supplied != [expected]:
+        if expected not in attrs:
             raise serializers.ValidationError(
                 f"Exactly one target ID is required and it must be '{expected}'."
             )
@@ -723,22 +683,18 @@ class NamedResourceSerializer(serializers.Serializer):
 
 
 class CleanedNameField(serializers.CharField):
+    default_error_messages = {
+        "invalid": "'name' must be a string.",
+        "max_length": "'name' must be 100 characters or fewer.",
+    }
+
     def __init__(self, **kwargs):
-        kwargs.setdefault("max_length", 100)
-        kwargs.setdefault("allow_blank", False)
-        super().__init__(**kwargs)
+        super().__init__(max_length=100, **kwargs)
 
     def to_internal_value(self, value):
         if not isinstance(value, str):
-            raise serializers.ValidationError("'name' must be a string.")
-        value = value.strip()
-        if not value:
-            raise serializers.ValidationError("Missing 'name'.")
-        if len(value) > 100:
-            raise serializers.ValidationError(
-                "'name' must be 100 characters or fewer."
-            )
-        return value
+            self.fail("invalid")
+        return super().to_internal_value(value)
 
 
 class ContextWriteRequestSerializer(serializers.Serializer):
@@ -817,9 +773,7 @@ class TagListResponseSerializer(serializers.Serializer):
 
 class SubprojectResourceSerializer(serializers.Serializer):
     id = serializers.IntegerField()
-    # Always present in API responses. Keep it optional in the generated type
-    # so existing callers that construct Subproject fixtures remain compatible.
-    version = serializers.IntegerField(required=False)
+    version = serializers.IntegerField()
     name = serializers.CharField()
     completed_at = serializers.DateTimeField(allow_null=True)
     description = serializers.SerializerMethodField()
@@ -835,11 +789,11 @@ class SubprojectResourceSerializer(serializers.Serializer):
 
     @extend_schema_field(serializers.DateField())
     def get_start_date(self, subproject):
-        return _local_date(subproject.start_date)
+        return timezone.localdate(subproject.start_date)
 
     @extend_schema_field(serializers.DateField(allow_null=True))
     def get_last_activity(self, subproject):
-        return _local_date(subproject.derived_last_updated)
+        return timezone.localdate(subproject.derived_last_updated)
 
     @extend_schema_field(serializers.FloatField())
     def get_total_minutes(self, subproject):
@@ -868,17 +822,13 @@ class ProjectMetricSummarySerializer(serializers.Serializer):
 
 class ProjectResourceSerializer(serializers.Serializer):
     id = serializers.IntegerField()
-    # Always present in API responses. Keep it optional in the generated type
-    # so adding optimistic concurrency remains backward compatible for callers.
-    version = serializers.IntegerField(required=False)
+    version = serializers.IntegerField()
     name = serializers.CharField()
     due_date = serializers.DateField(allow_null=True)
     estimate_minutes = serializers.IntegerField(allow_null=True)
     metric = serializers.SerializerMethodField()
     metric_summary = serializers.SerializerMethodField()
-    status = serializers.ChoiceField(
-        choices=("active", "paused", "complete", "archived")
-    )
+    status = serializers.ChoiceField(choices=PROJECT_STATUSES)
     description = serializers.SerializerMethodField()
     context = NamedResourceSerializer(allow_null=True)
     tags = serializers.SerializerMethodField()
@@ -899,9 +849,7 @@ class ProjectResourceSerializer(serializers.Serializer):
     def get_metric_summary(self, project):
         if not project.metric_name:
             return None
-        readings = getattr(project, 'prefetched_readings', None)
-        if readings is None:
-            readings = list(project.readings.all())
+        readings = project.prefetched_readings
         latest = readings[0] if readings else None
         return {'current': (sum(r.value for r in readings) if project.metric_kind == 'total' else latest.value) if latest else None,
                 'reading_count': len(readings), 'last_recorded_at': latest.recorded_at.isoformat() if latest else None}
@@ -912,18 +860,15 @@ class ProjectResourceSerializer(serializers.Serializer):
 
     @extend_schema_field(NamedResourceSerializer(many=True))
     def get_tags(self, project):
-        tags = getattr(project, "prefetched_tags", None)
-        if tags is None:
-            tags = project.tags.order_by("name", "id")
-        return NamedResourceSerializer(tags, many=True).data
+        return NamedResourceSerializer(project.prefetched_tags, many=True).data
 
     @extend_schema_field(serializers.DateField())
     def get_start_date(self, project):
-        return _local_date(project.start_date)
+        return timezone.localdate(project.start_date)
 
     @extend_schema_field(serializers.DateField(allow_null=True))
     def get_last_activity(self, project):
-        return _local_date(project.derived_last_updated)
+        return timezone.localdate(project.derived_last_updated)
 
     @extend_schema_field(serializers.FloatField())
     def get_total_minutes(self, project):
@@ -945,10 +890,7 @@ class ProjectDetailResourceSerializer(ProjectResourceSerializer):
 
     @extend_schema_field(SubprojectResourceSerializer(many=True))
     def get_subprojects(self, project):
-        subprojects = getattr(project, "prefetched_subprojects", None)
-        if subprojects is None:
-            subprojects = project.subprojects.order_by("name", "id")
-        return SubprojectResourceSerializer(subprojects, many=True).data
+        return SubprojectResourceSerializer(project.prefetched_subprojects, many=True).data
 
 
 class ProjectCreateRequestSerializer(serializers.Serializer):
@@ -958,9 +900,7 @@ class ProjectCreateRequestSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=255, allow_blank=False)
     description = serializers.CharField(required=False, allow_blank=True)
     status = serializers.ChoiceField(
-        required=False,
-        default="active",
-        choices=("active", "paused", "complete", "archived"),
+        required=False, default="active", choices=PROJECT_STATUSES
     )
     context_id = serializers.IntegerField(
         required=False, allow_null=True, min_value=1
@@ -976,9 +916,7 @@ class ProjectPatchRequestSerializer(serializers.Serializer):
     metric = ProjectMetricSerializer(required=False, allow_null=True)
     name = serializers.CharField(required=False, max_length=255, allow_blank=False)
     description = serializers.CharField(required=False, allow_blank=True)
-    status = serializers.ChoiceField(
-        required=False, choices=("active", "paused", "complete", "archived")
-    )
+    status = serializers.ChoiceField(required=False, choices=PROJECT_STATUSES)
     context_id = serializers.IntegerField(
         required=False, allow_null=True, min_value=1
     )
@@ -1065,9 +1003,7 @@ class ProjectMergePreviewSerializer(serializers.Serializer):
 
 
 class ProjectListQuerySerializer(serializers.Serializer):
-    status = serializers.ChoiceField(
-        required=False, choices=("active", "paused", "complete", "archived")
-    )
+    status = serializers.ChoiceField(required=False, choices=PROJECT_STATUSES)
     search = serializers.CharField(required=False)
     related = serializers.BooleanField(
         required=False,
@@ -1122,13 +1058,6 @@ class ProjectListQuerySerializer(serializers.Serializer):
 class ProjectRelatedSummaryQuerySerializer(ProjectListQuerySerializer):
     """Project list filters without result paging or ordering controls."""
 
-    related = serializers.BooleanField(
-        required=False,
-        help_text=(
-            "Accepted for project-list query parity; this summary always describes "
-            "related-only matches."
-        ),
-    )
     similarity = similarity_field(
         help_text=(
             "Cutoff whose related-only count is returned in count. Defaults to the "
@@ -1138,7 +1067,7 @@ class ProjectRelatedSummaryQuerySerializer(ProjectListQuerySerializer):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        for field_name in ("limit", "offset", "include", "ordering"):
+        for field_name in ("limit", "offset", "include", "ordering", "related"):
             self.fields.pop(field_name)
 
 
@@ -1244,9 +1173,7 @@ class ChartTallyRowSerializer(serializers.Serializer):
 
 
 class ChartStatusRowSerializer(serializers.Serializer):
-    status = serializers.ChoiceField(
-        choices=("active", "paused", "complete", "archived")
-    )
+    status = serializers.ChoiceField(choices=PROJECT_STATUSES)
     count = serializers.IntegerField()
     total_time = serializers.FloatField(help_text="Minutes.")
 
@@ -1303,9 +1230,7 @@ class ChartRadarRowSerializer(serializers.Serializer):
     session_count = serializers.IntegerField()
     subproject_count = serializers.IntegerField()
     days_since_update = serializers.IntegerField()
-    status = serializers.ChoiceField(
-        choices=("active", "paused", "complete", "archived")
-    )
+    status = serializers.ChoiceField(choices=PROJECT_STATUSES)
 
 
 class ChartHierarchySubprojectSerializer(serializers.Serializer):
@@ -1356,23 +1281,11 @@ class ConfiguredApiKeysSerializer(serializers.Serializer):
 class PreferencesRequestSerializer(serializers.Serializer):
     timezone = serializers.CharField(required=False, max_length=64)
     default_filter_value = serializers.IntegerField(required=False, min_value=1, max_value=1000)
-    default_filter_unit = serializers.ChoiceField(
-        required=False,
-        choices=(
-            "days", "weeks", "months", "years", "month_to_date",
-            "quarter_to_date", "year_to_date",
-        ),
-    )
+    default_filter_unit = serializers.ChoiceField(required=False, choices=FILTER_UNITS)
     insights_default_filter_value = serializers.IntegerField(
         required=False, min_value=1, max_value=1000
     )
-    insights_default_filter_unit = serializers.ChoiceField(
-        required=False,
-        choices=(
-            "days", "weeks", "months", "years", "month_to_date",
-            "quarter_to_date", "year_to_date",
-        ),
-    )
+    insights_default_filter_unit = serializers.ChoiceField(required=False, choices=FILTER_UNITS)
     default_chart_project_count = serializers.IntegerField(
         required=False, min_value=1, max_value=100
     )
@@ -1394,8 +1307,6 @@ class PreferencesRequestSerializer(serializers.Serializer):
         return value
 
     def validate_timezone(self, value):
-        from users.models import validate_iana_timezone
-
         try:
             validate_iana_timezone(value)
         except Exception as exc:
@@ -1435,10 +1346,6 @@ class PreferencesResponseSerializer(PreferencesRequestSerializer):
     avatar_url = serializers.CharField()
     background = BackgroundSerializer()
     configured_api_keys = ConfiguredApiKeysSerializer()
-    openai_source = serializers.ChoiceField(
-        choices=("codex", "profile", "codex_with_api_fallback"),
-        allow_null=True,
-    )
     contexts = PreferenceContextSerializer(many=True)
 
 

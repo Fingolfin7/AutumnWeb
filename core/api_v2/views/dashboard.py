@@ -16,8 +16,9 @@ from core.api_v2.serializers import (
     TimelineQuerySerializer,
     TimelineResponseSerializer,
 )
-from core.services.dashboard import build_dashboard, build_dashboard_timeline, on_this_day
+from core.services.dashboard import build_dashboard, on_this_day
 from core.templatetags.markdown_render import markdown as render_markdown
+from core.timeline import build_timeline
 from users.throttle import over_limit
 
 from .base import (
@@ -126,7 +127,7 @@ def _dashboard_payload(data):
         "commitments": [
             {
                 "commitment": serialize_commitment(
-                    item["commitment"], reconcile=False, progress=item["progress"]
+                    item["commitment"], progress=item["progress"]
                 ),
                 "progress": item["progress"],
                 "streak": item["streak"],
@@ -206,10 +207,10 @@ class TimelineAPIView(V2APIView):
     def get(self, request):
         query = TimelineQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
-        timeline = build_dashboard_timeline(
+        timeline = build_timeline(
             request.user,
-            start_date=query.validated_data.get("start"),
-            end_date=query.validated_data.get("end"),
+            query.validated_data.get("start"),
+            query.validated_data.get("end"),
             context=_requested_context(request),
         )
         return Response(_serialize_timeline(timeline))

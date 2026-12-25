@@ -15,7 +15,7 @@ import { formatDayDate } from "@/lib/format";
 import { semanticSearchAvailable } from "@/features/charts/api";
 import { SavedViews } from "@/features/search/SavedViewsBar";
 import { useBranchChat, useDeleteChat, useInsightChat, useInsightChats, useInsightOptions, useInsightSelection } from "./api";
-import { filesFrom, useAttachmentDrafts } from "./attachments";
+import { useAttachmentDrafts } from "./attachments";
 import { Composer } from "./Composer";
 import { FilterSheet } from "./FilterSheet";
 import { Sidebar } from "./Sidebar";
@@ -34,7 +34,6 @@ import {
   resolveSelection,
   selectionFromChat,
   selectionParams,
-  selectionQuery,
   selectionRequest,
   splitChatModel,
   sumUsage,
@@ -103,7 +102,7 @@ function NoAccess({ aiEnabled }: { aiEnabled: boolean }) {
 }
 
 function Workspace({ chatId }: { chatId: string | undefined }) {
-  const options = useInsightOptions(true);
+  const options = useInsightOptions();
   const chat = useInsightChat(chatId);
 
   if (options.isPending || (chatId && chat.isPending)) {
@@ -132,7 +131,7 @@ function Workspace({ chatId }: { chatId: string | undefined }) {
       <PageError error={chat.error} onRetry={() => void chat.refetch()} />
     );
   }
-  return <Desk chatId={chatId} chat={chat.data} options={options.data!} />;
+  return <Desk chatId={chatId} chat={chat.data} options={options.data} />;
 }
 
 function PageError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
@@ -154,12 +153,12 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
   const { contextId } = useActiveContext();
   const username = bootstrap().user.username;
 
-  const defaults = useMemo(() => ({ start: options.default_start_date, end: options.default_end_date }), [options]);
+  const defaults = { start: options.default_start_date, end: options.default_end_date };
   const projects = useAllProjects();
   const tags = useTags();
   const contexts = useContexts();
   const semantic = semanticSearchAvailable();
-  const chats = useInsightChats(true);
+  const chats = useInsightChats();
   const deleteChat = useDeleteChat();
   const branchChat = useBranchChat(chatId);
   const run = useRun();
@@ -175,11 +174,11 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
   const [reselected, setReselected] = useState(false);
   const selectionRevision = useRef(0);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const needsSessionSelection = !!chat && chat.filters?.context === undefined && !reselected;
+  const needsSessionSelection = !!chat && chat.filters.context === undefined && !reselected;
 
   const [model, setModel] = useState<ModelSelection | null>(() => {
     const stored = splitChatModel(chat?.model);
-    const wanted = chat ? { ...stored, effort: chat.filters?.reasoning_effort } : readLastModel();
+    const wanted = chat ? { ...stored, effort: chat.filters.reasoning_effort } : readLastModel();
     return resolveSelection(options, wanted);
   });
   const [prompt, setPrompt] = useState("");
@@ -194,7 +193,7 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
 
-  const preview = useInsightSelection(selectionQuery(selection, defaults, contextId), true);
+  const preview = useInsightSelection(selectionRequest(selection, defaults, contextId));
   const count = preview.data?.count;
 
   /* An answer saved without its model was written by the chat's first one. */
@@ -204,7 +203,7 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
   const live = !!run && isLive(run) && (run.chatId === (chatId ?? null) || ownRun.current === run.id);
   const hasHistory = items.length > 0;
 
-  const usage = sumUsage([...(chat?.messages ?? []).map((m) => m.metadata?.usage), shownRun?.status === "done" ? shownRun.usage : null]);
+  const usage = sumUsage([...(chat?.messages ?? []).map((m) => m.metadata.usage), shownRun?.status === "done" ? shownRun.usage : null]);
 
   /* The first answer creates the chat: move the URL onto it. The page
      remounts there; the run carries over (runStore). */
@@ -229,7 +228,7 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
     setReselected(true);
     setSheetOpen(false);
     void client.invalidateQueries({
-      queryKey: insightKeys.selection(selectionQuery(next, defaults, contextId)),
+      queryKey: insightKeys.selection(selectionRequest(next, defaults, contextId)),
       exact: true,
     });
     toast.success("Session selection updated.");
@@ -254,7 +253,7 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
     const body: StreamRequest = {
       message,
       ...(unanswered ? { answer_message_id: unanswered.id } : {}),
-      ...(attach.ids.length ? { attachment_ids: attach.ids } : {}),
+      ...(attach.saved.length ? { attachment_ids: attach.saved.map((file) => file.id) } : {}),
       provider: model.provider,
       model: model.model,
       ...(model.effort ? { reasoning_effort: model.effort } : {}),
@@ -267,17 +266,15 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
       /* storage unavailable */
     }
     setPrompt("");
-    const sentFiles = attach.views;
     attach.clear();
-    const base = turns.length;
     const sentSelectionRevision = selectionRevision.current;
     const sending = startRun({
       client,
       body,
-      baseCount: base,
+      baseCount: turns.length,
       chatModel: `${model.provider}:${model.model}`,
       seedFilters: { ...selectionRequest(selection, defaults, contextId), reasoning_effort: model.effort },
-      attachments: sentFiles,
+      attachments: attach.saved,
     });
     const sentRun = currentRun();
     ownRun.current = sentRun?.id ?? null;
@@ -323,7 +320,6 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
     if (run && isLive(run) && run.chatId === target.id) stopStream();
     deleteChat.mutate(target.id, {
       onSuccess: () => {
-        setDeleting(null);
         if (target.id === chatId) navigate(chatPath());
       },
       onSettled: () => setDeleting(null),
@@ -356,7 +352,7 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
           event.preventDefault();
           dragDepth.current = 0;
           setDragging(false);
-          attach.add(filesFrom(event.dataTransfer));
+          attach.add(Array.from(event.dataTransfer.files));
         },
       }
     : {};
@@ -368,7 +364,7 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
   return (
     <>
       <h1 className="sr-only">Insights</h1>
-      <form className="fields" id="search_form" onSubmit={onSelect}>
+      <form className="fields" onSubmit={onSelect}>
         <div className="searchbar searchbar--range">
           <Icon icon={faCalendarAlt} className="fas muted" />
           <span className="range-fields">
@@ -393,7 +389,7 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
             <Icon icon={faSlidersH} /> Filters
             {pills.length ? <span className="filter-count">{pills.length}</span> : null}
           </button>
-          <button type="submit" className="btn btn--primary" id="search_button">
+          <button type="submit" className="btn btn--primary">
             <Icon icon={faCheck} /> Select sessions
           </button>
         </div>
@@ -405,7 +401,7 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
         {pills.length ? (
           <p className="filter-summary">
             {pills.map((pill) => (
-              <span key={pill.label} className="filter-pill" id={pill.label === "Including" || pill.label === "Related" ? "related-pill" : undefined} title={pill.title}>
+              <span key={pill.label} className="filter-pill" title={pill.title}>
                 {pill.label} <b>{pill.value}</b>
               </span>
             ))}
@@ -438,14 +434,14 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
           hasMore={chats.hasNextPage}
           loadingMore={chats.isFetchingNextPage}
           onLoadMore={() => void chats.fetchNextPage()}
-          error={chats.isError ? chats.error : null}
+          error={chats.error}
           onRetry={() => void chats.refetch()}
           activeId={chatId}
           collapsed={collapsed}
           onDelete={setDeleting}
         />
 
-        <main className={`chat-main${dragging ? " is-dropping" : ""}`} {...dropHandlers}>
+        <main className="chat-main" {...dropHandlers}>
           {dragging ? (
             <div className="chat-dropzone" aria-hidden="true">
               <Icon icon={faCloudUploadAlt} />
@@ -454,7 +450,7 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
             </div>
           ) : null}
           <div className="chat-header">
-            <button type="button" id="toggle-sidebar-btn" className="btn-icon" onClick={toggleSidebar} title="Toggle chat list" aria-label="Toggle chat list" aria-expanded={!collapsed} aria-controls="chat-sidebar">
+            <button type="button" className="btn-icon" onClick={toggleSidebar} title="Toggle chat list" aria-label="Toggle chat list" aria-expanded={!collapsed} aria-controls="chat-sidebar">
               <Icon icon={collapsed ? faChevronRight : faChevronLeft} />
             </button>
             {(count ?? 0) > 0 || hasHistory ? (
@@ -467,19 +463,18 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
                       <span className="text-cyan">{formatDayDate(preview.data.first_date)}</span> &ndash; <span className="text-cyan">{formatDayDate(preview.data.last_date)}</span>
                     </span>
                   ) : null}
-                  <span id="token-usage" className="chat-header-tokens muted" title={USAGE_TITLE}>
+                  <span className="chat-header-tokens muted" title={USAGE_TITLE}>
                     {formatUsage(usage)}
                   </span>
                 </div>
                 {hasHistory ? (
                   <div className="chat-header-actions">
-                    <button type="button" id="select-messages-btn" className="chat-action-btn" onClick={toggleSelecting} title="Select messages to copy">
+                    <button type="button" className="chat-action-btn" onClick={toggleSelecting} title="Select messages to copy">
                       <Icon icon={selecting ? faTimes : faCheckSquare} /> {selecting ? "Cancel" : "Select"}
                     </button>
                     {selecting ? (
                       <button
                         type="button"
-                        id="copy-selected-btn"
                         className="chat-action-btn"
                         disabled={picked.size === 0}
                         onClick={() => copy(buildTranscript(items.filter((i) => picked.has(i.key)), username), setCopiedPicked)}
@@ -487,7 +482,7 @@ function Desk({ chatId, chat, options }: { chatId: string | undefined; chat: Cha
                         <Icon icon={copiedPicked ? faCheck : faCopy} /> {copiedPicked ? "Copied!" : `Copy (${picked.size})`}
                       </button>
                     ) : null}
-                    <button type="button" id="copy-full-chat-btn" className="chat-action-btn" onClick={() => copy(buildTranscript(items, username), setCopiedWhole)}>
+                    <button type="button" className="chat-action-btn" onClick={() => copy(buildTranscript(items, username), setCopiedWhole)}>
                       <Icon icon={copiedWhole ? faCheck : faCopy} /> {copiedWhole ? "Copied!" : "Copy chat"}
                     </button>
                   </div>

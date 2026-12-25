@@ -73,11 +73,11 @@ class CutoffTests(SemanticSearchTestCase):
         self.mixed = self._session(self.identity, "Login for the invoice, watered plants")
         self._sync()
 
-    def _ids(self, **kwargs):
+    def _ids(self, outcome=None, **kwargs):
         sessions = Sessions.objects.filter(user=self.user, end_time__isnull=False)
         keyword = keyword_sessions(sessions, "sign-in failure")
         return related_session_ids(
-            self.user, sessions, keyword, "sign-in failure", limit=None, **kwargs
+            self.user, sessions, keyword, "sign-in failure", outcome=outcome or RelatedOutcome(), **kwargs
         )
 
     def test_default_cutoff_leaves_the_weaker_match_out(self):

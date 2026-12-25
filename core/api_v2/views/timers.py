@@ -17,7 +17,6 @@ from core.api_v2.serializers import (
     SessionResourceSerializer,
     TimerListResponseSerializer,
     TimerNoteRequestSerializer,
-    TimerReminderListSerializer,
     TimerRestartRequestSerializer,
     TimerStartRequestSerializer,
     TimerStopRequestSerializer,
@@ -402,26 +401,6 @@ class TimerDetailView(V2APIView):
         except StaleVersionError as exc:
             return _version_conflict(exc.current)
         return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-class TimerRemindersView(V2APIView):
-    permission_classes = [IsAuthenticated]
-
-    @extend_schema(responses=TimerReminderListSerializer)
-    def get(self, request, session_id):
-        _get_session(request.user, session_id)
-        reminders = list(
-            TimerReminder.objects.filter(
-                session_id=session_id,
-                session__user=request.user,
-                active=True,
-            ).order_by("next_fire_at", "id")
-        )
-        return Response(
-            TimerReminderListSerializer(
-                {"count": len(reminders), "reminders": reminders}
-            ).data
-        )
 
 
 class TimerReminderDetailView(V2APIView):

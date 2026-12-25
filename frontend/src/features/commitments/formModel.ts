@@ -1,6 +1,6 @@
 import type { Commitment, CommitmentChanges, CommitmentCreate } from "@/api/types";
 import { NO_ERRORS, type FormErrors } from "@/features/contexts-tags/formErrors";
-import { RULE_DIMENSIONS, isRuleOptionInScope, type Aggregation, type Dimension, type ScopeMeta } from "./scope";
+import { DIMENSION_ORDER, RULE_DIMENSIONS, isRuleOptionInScope, type Aggregation, type Dimension, type ScopeMeta } from "./scope";
 
 /* The commitment form's state, validation and request building, kept free of
    React so the dependent-field rules (which rules a scope allows, what an edit
@@ -37,7 +37,7 @@ export const RULE_FIELDS = [
 export type RuleField = (typeof RULE_FIELDS)[number];
 
 export const ruleField = (mode: "include" | "exclude", dimension: Dimension): RuleField =>
-  `${mode}_${dimension}_ids` as RuleField;
+  `${mode}_${dimension}_ids`;
 
 export interface FormState {
   aggregation: Aggregation;
@@ -55,7 +55,7 @@ export interface FormState {
   active: boolean;
 }
 
-export const emptyRules = (): Record<RuleField, number[]> => ({
+const emptyRules = (): Record<RuleField, number[]> => ({
   include_project_ids: [],
   exclude_project_ids: [],
   include_subproject_ids: [],
@@ -64,7 +64,7 @@ export const emptyRules = (): Record<RuleField, number[]> => ({
   exclude_tag_ids: [],
 });
 
-/** Defaults of a new commitment (the model's: weekly, time, 600 / -600 caps). */
+/** The model's defaults. */
 export function newState(): FormState {
   return {
     aggregation: "context",
@@ -85,18 +85,18 @@ export function newState(): FormState {
 /* The state an existing commitment edits from. A queued (pending) revision is
    folded in so the form shows what will be true from the next period and an
    edit builds on it rather than silently contradicting it. */
-export function stateFromCommitment(c: Commitment, targetLabel: string): FormState {
-  const pending = (c.pending_revision?.changes ?? {}) as Record<string, unknown>;
+export function stateFromCommitment(c: Commitment): FormState {
+  const pending = c.pending_revision?.changes ?? {};
   const rules = emptyRules();
   for (const field of RULE_FIELDS) {
     const queued = pending[field];
-    rules[field] = Array.isArray(queued) ? (queued as number[]) : [...c.filters[field]];
+    rules[field] = Array.isArray(queued) ? queued : [...c.filters[field]];
   }
-  const num = (key: string, live: number) => String(typeof pending[key] === "number" ? (pending[key] as number) : live);
+  const num = (key: string, live: number) => String(typeof pending[key] === "number" ? pending[key] : live);
   return normalize({
     aggregation: c.aggregation_type,
     targetId: c.target.id,
-    targetText: targetLabel,
+    targetText: c.target.name,
     rules,
     commitmentType: c.commitment_type,
     period: c.period,
@@ -120,8 +120,7 @@ export function normalize(state: FormState): FormState {
   return { ...state, rules };
 }
 
-/* Changing the scope or its target drops rule choices that fall outside it
-   (applyScopeFilterToRules: they were unticked and hidden). */
+/* Changing the scope or its target drops rule choices that fall outside it. */
 export function pruneRules(state: FormState, meta: ScopeMeta): FormState {
   const next = normalize(state);
   for (const field of RULE_FIELDS) {
@@ -134,14 +133,13 @@ export function pruneRules(state: FormState, meta: ScopeMeta): FormState {
 /* Overlap between an include and an exclude list of one dimension. */
 export function overlappingRules(state: FormState, nameOf: (dimension: Dimension, id: number) => string): string[] {
   const messages: string[] = [];
-  const labels: Record<Dimension, string> = { project: "projects", subproject: "subprojects", tag: "tags" };
-  for (const dimension of ["project", "subproject", "tag"] as Dimension[]) {
+  for (const dimension of DIMENSION_ORDER) {
     const include = state.rules[ruleField("include", dimension)];
     const exclude = new Set(state.rules[ruleField("exclude", dimension)]);
     const both = include.filter((id) => exclude.has(id));
     if (both.length) {
       const names = both.map((id) => nameOf(dimension, id)).sort();
-      messages.push(`Cannot both include and exclude the same ${labels[dimension]}: ${names.join(", ")}.`);
+      messages.push(`Cannot both include and exclude the same ${dimension}s: ${names.join(", ")}.`);
     }
   }
   return messages;
@@ -154,17 +152,15 @@ function parseWhole(raw: string): number | null {
   return WHOLE.test(text) ? Number(text) : null;
 }
 
-export interface ValidateContext {
+interface ValidateContext {
   nameOf: (dimension: Dimension, id: number) => string;
   /** The existing commitment on a target, if there is one that is not this one. */
   existingFor?: (aggregation: Aggregation, targetId: number) => Commitment | undefined;
-  mode: "create" | "edit";
 }
 
-/* Every CommitmentForm / CommitmentEditService rule, as field errors. */
+/* The server's rules for a commitment, as field errors. */
 export function validateForm(state: FormState, context: ValidateContext): FormErrors {
   const fields: Record<string, string[]> = {};
-  const general: string[] = [];
   const add = (field: string, message: string) => (fields[field] ??= []).push(message);
 
   if (state.targetId === null) {
@@ -191,21 +187,18 @@ export function validateForm(state: FormState, context: ValidateContext): FormEr
 
   if (state.startDate && !/^\d{4}-\d{2}-\d{2}$/.test(state.startDate)) add("start_date", "Enter a valid date.");
 
-  general.push(...overlappingRules(normalize(state), context.nameOf));
+  const general = overlappingRules(state, context.nameOf);
   return Object.keys(fields).length || general.length ? { fields, general } : NO_ERRORS;
 }
 
 const sorted = (ids: number[]) => [...ids].sort((a, b) => a - b);
 const sameIds = (a: number[], b: number[]) => sorted(a).join(",") === sorted(b).join(",");
 
-function targetKey(aggregation: Aggregation): "project_id" | "subproject_id" | "context_id" | "tag_id" {
-  return `${aggregation}_id` as "project_id";
-}
+const targetKey = (aggregation: Aggregation) => `${aggregation}_id` as const;
 
 /* Everything a restart is given: the whole definition, since a restart opens a
    new generation and replaces any queued revision. */
-export function definitionPayload(state: FormState): CommitmentChanges {
-  const s = normalize(state);
+export function definitionPayload(s: FormState): CommitmentChanges {
   const payload: CommitmentChanges = {
     aggregation_type: s.aggregation,
     commitment_type: s.commitmentType,
@@ -222,8 +215,7 @@ export function definitionPayload(state: FormState): CommitmentChanges {
   return payload;
 }
 
-export function createPayload(state: FormState): CommitmentCreate {
-  const s = normalize(state);
+export function createPayload(s: FormState): CommitmentCreate {
   const payload: CommitmentCreate = {
     aggregation_type: s.aggregation,
     commitment_type: s.commitmentType,
@@ -242,15 +234,13 @@ export function createPayload(state: FormState): CommitmentCreate {
 /* What an edit touches, by how the server applies it (CommitmentEditService):
    RESTART_FIELDS need the restart operation, NEXT_BOUNDARY fields are queued
    for the next period, active=false applies at once. */
-export interface EditChanges {
+interface EditChanges {
   restart: string[];
   nextPeriod: string[];
   immediate: string[];
 }
 
-export function classifyChanges(base: FormState, next: FormState): EditChanges {
-  const a = normalize(base);
-  const b = normalize(next);
+export function classifyChanges(a: FormState, b: FormState): EditChanges {
   const restart: string[] = [];
   if (a.aggregation !== b.aggregation) restart.push("Applies to");
   if (a.aggregation !== b.aggregation || a.targetId !== b.targetId) restart.push("Scope target");
@@ -271,9 +261,7 @@ export function classifyChanges(base: FormState, next: FormState): EditChanges {
 }
 
 /* PATCH body for an edit that needs no restart: only what changed. */
-export function patchPayload(base: FormState, next: FormState): CommitmentChanges {
-  const a = normalize(base);
-  const b = normalize(next);
+export function patchPayload(a: FormState, b: FormState): CommitmentChanges {
   const patch: CommitmentChanges = {};
   if (Number(a.target) !== Number(b.target)) patch.target_value = Number(b.target);
   if (a.banking !== b.banking) patch.banking_enabled = b.banking;
@@ -295,8 +283,4 @@ export const API_FIELD_MAP: Record<string, string> = {
   context_id: "scope",
   tag_id: "scope",
   target_value: "target",
-  commitment_type: "commitment_type",
-  start_date: "start_date",
-  max_balance: "max_balance",
-  min_balance: "min_balance",
 };

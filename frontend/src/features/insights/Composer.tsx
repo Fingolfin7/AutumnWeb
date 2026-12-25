@@ -116,7 +116,7 @@ export function Composer({
         </span>
 
         {efforts.length ? (
-          <span className="composer-field" id="reasoning-effort-field">
+          <span className="composer-field">
             <label htmlFor="reasoning_effort" title="OpenAI reasoning effort">
               Effort
             </label>

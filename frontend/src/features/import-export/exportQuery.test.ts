@@ -51,13 +51,12 @@ describe("buildExportQuery", () => {
 });
 
 describe("exportFilename", () => {
-  it("falls back like the old view", () => {
+  it("falls back to the project filter, then projects.json", () => {
     expect(exportFilename({ outputFile: "", projectName: "" })).toBe("projects.json");
     expect(exportFilename({ outputFile: "", projectName: "Zz Test" })).toBe("Zz Test.json");
     expect(exportFilename({ outputFile: "backup", projectName: "x" })).toBe("backup.json");
     expect(exportFilename({ outputFile: "keep.json", projectName: "" })).toBe("keep.json");
   });
-
 });
 
 describe("validateExport", () => {

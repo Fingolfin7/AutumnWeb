@@ -34,12 +34,12 @@ def rank_luna_candidates(api_key, candidates, context, *, effort=LUNA_EFFORT):
     return _rank_once(fallback, candidates, context, oauth=False, effort=effort)
 
 
-def _rank_once(credential, candidates, context, *, oauth, effort=LUNA_EFFORT):
+def _rank_once(credential, candidates, context, *, oauth, effort):
     with provider_attempt("luna", LUNA_MODEL, effort, "oauth" if oauth else "api_key"):
         return _rank_response(credential, candidates, context, oauth=oauth, effort=effort)
 
 
-def _rank_response(credential, candidates, context, *, oauth, effort=LUNA_EFFORT):
+def _rank_response(credential, candidates, context, *, oauth, effort):
     from openai import OpenAI
 
     state = build_recommendation_state(candidates, context)

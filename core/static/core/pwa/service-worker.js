@@ -118,7 +118,7 @@ function safeActionUrl(value, category) {
 }
 
 function safeNotificationIdentity(payload) {
-    var identity = payload.identity || payload.reminder_id || payload.schedule_id
+    var identity = payload.identity || payload.reminder_id
         || payload.commitment_id || payload.session_id || "general";
     return String(identity).replace(/[^A-Za-z0-9_.:+-]/g, "-").slice(0, 96) || "general";
 }
@@ -137,14 +137,13 @@ function notificationActions(payloadActions, category) {
     if (!Array.isArray(payloadActions)) return [];
     return payloadActions.slice(0, 2).reduce(function (actions, item, index) {
         if (!item || typeof item !== "object") return actions;
-        var title = typeof item.title === "string" ? item.title : item.label;
         var url = safeActionUrl(item.url, category);
-        if (!title || !url) return actions;
+        if (typeof item.title !== "string" || !item.title || !url) return actions;
         var action = typeof item.action === "string" && item.action
             ? item.action
             : "action-" + (index + 1);
         if (actions.some(function (existing) { return existing.action === action; })) return actions;
-        actions.push({ action: action, title: title.slice(0, 64), url: url });
+        actions.push({ action: action, title: item.title.slice(0, 64), url: url });
         return actions;
     }, []);
 }
@@ -157,7 +156,7 @@ self.addEventListener("push", function (event) {
         try { payload = { body: event.data ? event.data.text() : "" }; } catch (ignored) { payload = {}; }
     }
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) payload = {};
-    var category = notificationCategory(payload.kind || payload.event_type);
+    var category = notificationCategory(payload.kind);
     var identity = safeNotificationIdentity(payload);
     var actions = notificationActions(payload.actions, category);
     var tag = safeNotificationTag(payload.tag, category, identity);

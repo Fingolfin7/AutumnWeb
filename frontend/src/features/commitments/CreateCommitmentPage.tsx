@@ -6,30 +6,25 @@ import { useAllProjects, useContexts, useTags } from "@/api/meta";
 import { DeskHead } from "@/features/contexts-tags/ui";
 import { useAllSubprojects } from "./api";
 import { CommitmentForm } from "./CommitmentForm";
-import type { Aggregation } from "./scope";
-
-const KINDS: Aggregation[] = ["context", "tag", "project", "subproject"];
+import { AGGREGATIONS } from "./scope";
 
 /* New commitment. /create_commitment/<projectId>/ starts on that project;
    ?aggregation_type=&target_id= (used by the context and tag pages) starts on
-   that item. An id that is not the user's is ignored, like the old view did. */
+   that item. An id that is not the user's is ignored. */
 export default function CreateCommitmentPage() {
   const projectId = Number(useParams().projectId) || null;
   const [params] = useSearchParams();
-  const kindParam = params.get("aggregation_type") ?? "";
-  const targetParam = Number(params.get("target_id")) || null;
-  const kind: Aggregation | null = projectId ? "project" : KINDS.includes(kindParam as Aggregation) ? (kindParam as Aggregation) : null;
-  const targetId = projectId ?? targetParam;
+  const kind = projectId ? "project" : AGGREGATIONS.find((a) => a.value === params.get("aggregation_type"))?.value;
+  const targetId = projectId ?? Number(params.get("target_id"));
 
   const projects = useAllProjects();
   const contexts = useContexts();
   const tags = useTags();
   const subs = useAllSubprojects(kind === "subproject");
 
-  const wanted =
-    kind === "project" ? projects : kind === "context" ? contexts : kind === "tag" ? tags : kind === "subproject" ? subs : null;
-  const loading = projects.isPending || (wanted !== null && wanted.isPending);
-  const error = projects.error ?? (wanted && "error" in wanted ? wanted.error : null);
+  const wanted = kind && { project: projects, context: contexts, tag: tags, subproject: subs }[kind];
+  const loading = projects.isPending || wanted?.isPending;
+  const error = projects.error ?? wanted?.error;
 
   if (error) return <ErrorState error={error} />;
   if (loading) {
@@ -43,17 +38,8 @@ export default function CreateCommitmentPage() {
     );
   }
 
-  let exists = false;
-  if (kind && targetId) {
-    exists =
-      kind === "project"
-        ? !!projects.data?.some((p) => p.id === targetId)
-        : kind === "context"
-          ? !!contexts.data?.some((c) => c.id === targetId)
-          : kind === "tag"
-            ? !!tags.data?.some((t) => t.id === targetId)
-            : subs.subprojects.some((s) => s.id === targetId);
-  }
+  const items: { id: number }[] | undefined = wanted && ("data" in wanted ? wanted.data : wanted.subprojects);
+  const exists = !!items?.some((item) => item.id === targetId);
 
   if (projectId && !exists) {
     return (
@@ -67,5 +53,5 @@ export default function CreateCommitmentPage() {
     );
   }
 
-  return <CommitmentForm mode="create" prefill={exists && kind && targetId ? { aggregation: kind, targetId } : undefined} />;
+  return <CommitmentForm prefill={exists && kind ? { aggregation: kind, targetId } : undefined} />;
 }

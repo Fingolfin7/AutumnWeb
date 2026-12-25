@@ -12,7 +12,6 @@ import { dayMonthYear, redirectFor, signed } from "./display";
 import { aggregationLabel } from "./scope";
 import { measureLabel, periodLabel } from "./formModel";
 
-/* "Delete commitment?" confirmation (templates/core/delete_commitment.html). */
 export default function DeleteCommitmentPage() {
   const id = Number(useParams().commitmentId);
   const finish = useFinishForm();
@@ -57,7 +56,7 @@ export default function DeleteCommitmentPage() {
   return (
     <>
       <DeskHead title="Delete commitment?" />
-      <section className="slab slab-pad" id={`commitment-${c.id}`}>
+      <section className="slab slab-pad">
         <div className="commit-head">
           <span className="commit-target text-red">{c.target.name}</span>
           <span className="commit-kind">({aggregationLabel(c.aggregation_type)})</span>
@@ -103,7 +102,7 @@ export default function DeleteCommitmentPage() {
 
       <div className="form-actions">
         <BackLink fallback={urls.home()} />
-        <button className="btn btn--stop btn--spacer" type="button" id="delete-commitment" onClick={confirm} disabled={remove.isPending}>
+        <button className="btn btn--stop btn--spacer" type="button" onClick={confirm} disabled={remove.isPending}>
           <Icon icon={faTrash} /> Delete commitment
         </button>
       </div>

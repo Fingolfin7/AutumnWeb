@@ -13,7 +13,6 @@ import {
   readSelection,
   resolveSelection,
   selectionFromChat,
-  selectionQuery,
   selectionRequest,
   splitChatModel,
   sumUsage,
@@ -55,9 +54,10 @@ describe("selection <-> request", () => {
 
   it("sends only what is set, with related only alongside a search, and the header context", () => {
     expect(selectionRequest({ ...EMPTY_SELECTION, related: true }, defaults, null)).toEqual({ start_date: defaults.start, end_date: defaults.end, context: "all" });
-    expect(selectionRequest({ ...EMPTY_SELECTION, search: "a", related: true, tags: [1], projects: [2], projectMode: "include" }, defaults, 6)).toEqual({
+    expect(selectionRequest({ ...EMPTY_SELECTION, search: "a", related: true, project_name: "writ", tags: [1], projects: [2], projectMode: "include" }, defaults, 6)).toEqual({
       search: "a",
       related: true,
+      project_name: "writ",
       start_date: defaults.start,
       end_date: defaults.end,
       context: 6,
@@ -77,28 +77,6 @@ describe("related cutoff", () => {
     const filters = { ...EMPTY_SELECTION, search: "a", related: true, similarity: 0.38 };
     expect(selectionRequest(filters, defaults, null).similarity).toBe(0.38);
     expect(selectionRequest({ ...filters, related: false }, defaults, null)).not.toHaveProperty("similarity");
-  });
-});
-
-describe("selectionQuery", () => {
-  it("sends the stream's filter fields so the count matches what the model is given", () => {
-    const filters = { ...EMPTY_SELECTION, search: "a", related: true, project_name: "writ", tags: [1, 2], projects: [3] };
-    expect(selectionQuery(filters, defaults, 5)).toEqual({
-      search: "a",
-      related: true,
-      project_name: "writ",
-      start_date: defaults.start,
-      end_date: defaults.end,
-      context: 5,
-      tags: [1, 2],
-      exclude_projects: [3],
-    });
-  });
-
-  it("passes all contexts, and the chosen context over the header's", () => {
-    expect(selectionQuery({ ...EMPTY_SELECTION, context: "all" }, defaults, 5).context).toBe("all");
-    expect(selectionQuery({ ...EMPTY_SELECTION, context: "8" }, defaults, 5).context).toBe(8);
-    expect(selectionQuery(EMPTY_SELECTION, defaults, null).context).toBe("all");
   });
 });
 

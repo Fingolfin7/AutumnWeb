@@ -30,7 +30,7 @@ export function AttachmentTray({ drafts, onRemove }: { drafts: Draft[]; onRemove
             title={`${draft.name}\n${status}`}
           >
             {image ? (
-              <img className="attach-thumb" src={draft.preview!} alt="" />
+              <img className="attach-thumb" src={image} alt="" />
             ) : (
               <span className="attach-icon" aria-hidden="true">
                 <Icon icon={draft.status === "error" ? faExclamationTriangle : fileIcon(draft.kind, draft.name)} />

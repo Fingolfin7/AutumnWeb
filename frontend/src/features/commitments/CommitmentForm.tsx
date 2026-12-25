@@ -20,8 +20,9 @@ import { useAllProjects, useContexts, useTags } from "@/api/meta";
 import type { Commitment } from "@/api/types";
 import { DeskHead, FieldErrors, FormLevelErrors } from "@/features/contexts-tags/ui";
 import { hasErrors, NO_ERRORS, parseFormErrors, type FormErrors } from "@/features/contexts-tags/formErrors";
+import { todayKey } from "@/features/notifications/dates";
 import { useAllSubprojects, useCommitments, useCreateCommitment, useRestartCommitment, useUpdateCommitment } from "./api";
-import { floatText, monthDay, monthDayYear, progressOf, redirectFor, signed, todayIn } from "./display";
+import { floatText, monthDay, monthDayYear, progressOf, redirectFor, signed } from "./display";
 import {
   API_FIELD_MAP,
   classifyChanges,
@@ -60,18 +61,15 @@ import "./commitments.css";
 
 const FORM_FIELDS = new Set(["scope", "target", "start_date", "max_balance", "min_balance", "commitment_type", "period", "rules"]);
 
-export interface CommitmentFormProps {
-  mode: "create" | "edit";
+interface CommitmentFormProps {
   /** Edit: the commitment as the server has it right now. */
   commitment?: Commitment;
   /** Create: a scope to start from (a project page's "Add commitment"). */
   prefill?: { aggregation: Aggregation; targetId: number };
 }
 
-/* One form for creating and editing a commitment (create_commitment.html and
-   update_commitment.html). The scope metadata the old pages had injected is
-   derived from the projects, subprojects, contexts and tags lists. */
-export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProps) {
+/* One form for creating and editing a commitment. */
+export function CommitmentForm({ commitment, prefill }: CommitmentFormProps) {
   const finish = useFinishForm();
   const toast = useToast();
   const projects = useAllProjects();
@@ -82,10 +80,9 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
   const update = useUpdateCommitment(commitment?.id ?? 0);
   const restart = useRestartCommitment(commitment?.id ?? 0);
 
-  /* The scope-target label of an existing commitment is its target's name. */
   const [base, setBase] = useState<FormState>(() => {
-    if (commitment) return stateFromCommitment(commitment, commitment.target.name);
-    const state = { ...newState(), startDate: todayIn(bootstrap().profile.timezone) };
+    if (commitment) return stateFromCommitment(commitment);
+    const state = { ...newState(), startDate: todayKey(bootstrap().profile.timezone) };
     return prefill ? { ...state, aggregation: prefill.aggregation, targetId: prefill.targetId } : state;
   });
   const [state, setState] = useState<FormState>(base);
@@ -104,10 +101,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
   const options = useMemo(() => targetOptions(state.aggregation, meta, contexts.data ?? []), [state.aggregation, meta, contexts.data]);
 
   /* A prefilled or loaded target gets its label once the option list exists. */
-  const targetLabel = useMemo(() => {
-    if (state.targetId === null) return state.targetText;
-    return options.find((o) => o.id === state.targetId)?.label ?? state.targetText;
-  }, [options, state.targetId, state.targetText]);
+  const targetLabel = options.find((o) => o.id === state.targetId)?.label ?? state.targetText;
 
   const nameOf = (dimension: Dimension, id: number) =>
     dimension === "project"
@@ -125,7 +119,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
   const stale = !!commitment && commitment.version !== baseVersion;
   const busy = create.isPending || update.isPending || restart.isPending;
 
-  const live = validateForm(current, { nameOf, existingFor, mode });
+  const live = validateForm(current, { nameOf, existingFor });
   const scopeClash = state.targetId !== null ? existingFor(state.aggregation, state.targetId) : undefined;
   const early: FormErrors = scopeClash
     ? { fields: { scope: [`This ${state.aggregation} already has a commitment.`] }, general: [] }
@@ -148,7 +142,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
     setState((prev) => {
       if (match && (final || exact)) {
         const next = { ...prev, targetId: match.id, targetText: match.label };
-        return subs.isPending ? normalize(next) : pruneRules(next, meta);
+        return subs.isPending ? next : pruneRules(next, meta);
       }
       return { ...prev, targetId: null, targetText: text };
     });
@@ -248,7 +242,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
 
   const reload = () => {
     if (!commitment) return;
-    const next = stateFromCommitment(commitment, commitment.target.name);
+    const next = stateFromCommitment(commitment);
     setBase(next);
     setState(next);
     setBaseVersion(commitment.version);
@@ -258,7 +252,6 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
   };
 
   const ruleDimensions = DIMENSION_ORDER.filter((dimension) => RULE_DIMENSIONS[state.aggregation].includes(dimension));
-  const sameKind = state.aggregation === "context" ? "context" : state.aggregation;
 
   return (
     <>
@@ -266,7 +259,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
 
       <form className="fields" onSubmit={submit} noValidate>
         <div className="split">
-          <div id="input-fields">
+          <div>
             {stale ? (
               <aside className="msg msg--warning" role="alert">
                 <Icon icon={faInfoCircle} className="msg-icon" />
@@ -291,7 +284,6 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
                     </option>
                   ))}
                 </select>
-                <FieldErrors errors={shown.fields.aggregation} />
               </div>
 
               <div className="field">
@@ -319,7 +311,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
                 <FieldErrors errors={shown.fields.scope} />
                 {scopeClash ? (
                   <small className="muted commitment-scope-note">
-                    <AppLink href={urls.updateCommitment(scopeClash.id)}>Edit the existing {sameKind} commitment</AppLink> instead.
+                    <AppLink href={urls.updateCommitment(scopeClash.id)}>Edit the existing {state.aggregation} commitment</AppLink> instead.
                   </small>
                 ) : null}
               </div>
@@ -328,9 +320,9 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
             <details
               className="slab slab-pad commitment-rules"
               open={rulesOpen || undefined}
-              onToggle={(event) => setRulesOpen((event.currentTarget as HTMLDetailsElement).open)}
+              onToggle={(event) => setRulesOpen(event.currentTarget.open)}
             >
-              <summary className="commitment-rules-summary">
+              <summary>
                 Rules <span className="muted">(optional)</span>
                 <Icon icon={faChevronDown} className="rule-chevron" />
               </summary>
@@ -341,8 +333,6 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
                   dimensions={ruleDimensions}
                   state={state}
                   meta={meta}
-                  projects={projects.data ?? []}
-                  tagList={tags.data ?? []}
                   loadingSubprojects={subs.isPending}
                   onToggle={toggleRule}
                 />
@@ -396,7 +386,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
                     aria-invalid={!!shown.fields.target}
                     onChange={(e) => setField({ target: e.target.value })}
                   />
-                  <small className="help-text muted">
+                  <small className="muted">
                     {state.commitmentType === "time" ? "Minutes for time-based commitments" : "Count for session-based commitments"}
                   </small>
                   <FieldErrors errors={shown.fields.target} />
@@ -424,7 +414,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
                     aria-invalid={!!shown.fields.max_balance}
                     onChange={(e) => setField({ maxBalance: e.target.value })}
                   />
-                  {mode === "create" ? <small className="muted">Most that can be banked</small> : null}
+                  {commitment ? null : <small className="muted">Most that can be banked</small>}
                   <FieldErrors errors={shown.fields.max_balance} />
                 </div>
                 <div className="field">
@@ -440,7 +430,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
                     aria-invalid={!!shown.fields.min_balance}
                     onChange={(e) => setField({ minBalance: e.target.value })}
                   />
-                  {mode === "create" ? <small className="muted">Largest deficit allowed (negative)</small> : null}
+                  {commitment ? null : <small className="muted">Largest deficit allowed (negative)</small>}
                   <FieldErrors errors={shown.fields.min_balance} />
                 </div>
               </div>
@@ -471,7 +461,7 @@ export function CommitmentForm({ mode, commitment, prefill }: CommitmentFormProp
                       Its completed history stays intact. The updated scope and settings begin now as a new generation.
                     </p>
                     <p className="muted u-mt-4">
-                      Changing {changes!.restart.join(", ")} affects which activity counts or when tracking periods begin. Applying that to
+                      Changing {changes.restart.join(", ")} affects which activity counts or when tracking periods begin. Applying that to
                       earlier progress would rewrite its history.
                       {commitment.pending_revision ? " Queued changes are replaced by what is in this form." : ""}
                     </p>
@@ -526,30 +516,17 @@ function RuleGroups({
   dimensions,
   state,
   meta,
-  projects,
-  tagList,
   loadingSubprojects,
   onToggle,
 }: {
   dimensions: Dimension[];
   state: FormState;
   meta: ScopeMeta;
-  projects: { id: number; name: string }[];
-  tagList: { id: number; name: string }[];
   loadingSubprojects: boolean;
   onToggle: (field: RuleField, id: number) => void;
 }) {
-  const optionsFor = (dimension: Dimension) => {
-    const raw =
-      dimension === "project"
-        ? projects.map((p) => ({ id: p.id, label: p.name }))
-        : dimension === "tag"
-          ? tagList.map((t) => ({ id: t.id, label: t.name }))
-          : [...meta.subprojects.values()].map((s) => ({ id: s.id, label: `${s.name} (${s.projectName})` }));
-    return raw
-      .filter((o) => isRuleOptionInScope(meta, dimension, o.id, state.aggregation, state.targetId))
-      .sort((a, b) => a.label.localeCompare(b.label));
-  };
+  const optionsFor = (dimension: Dimension) =>
+    targetOptions(dimension, meta, []).filter((o) => isRuleOptionInScope(meta, dimension, o.id, state.aggregation, state.targetId));
   return (
     <>
       {dimensions.flatMap((dimension) =>
@@ -558,7 +535,6 @@ function RuleGroups({
           return (
             <RuleGroup
               key={field}
-              dimension={dimension}
               label={`${mode === "include" ? "Only include" : "Exclude"} ${dimension}s`}
               noun={`${dimension}s`}
               options={optionsFor(dimension)}
@@ -574,7 +550,6 @@ function RuleGroups({
 }
 
 function RuleGroup({
-  dimension,
   label,
   noun,
   options,
@@ -582,7 +557,6 @@ function RuleGroup({
   loading,
   onToggle,
 }: {
-  dimension: Dimension;
   label: string;
   noun: string;
   options: { id: number; label: string }[];
@@ -595,10 +569,10 @@ function RuleGroup({
   const needle = query.trim().toLowerCase();
   const visible = options.filter((o) => selected.includes(o.id) || o.label.toLowerCase().includes(needle));
   return (
-    <div className="field commitment-rule-group" data-dimension={dimension} role="group" aria-labelledby={labelId}>
+    <div className="field" role="group" aria-labelledby={labelId}>
       <label id={labelId}>{label}</label>
       <details className="commitment-rule-dropdown">
-        <summary className="filter-launcher tag-summary">
+        <summary className="filter-launcher">
           {selected.length > 0 ? `${selected.length} selected` : "Select items"}
           <Icon icon={faChevronDown} className="rule-chevron" />
         </summary>
@@ -607,7 +581,7 @@ function RuleGroup({
             <Icon icon={faSearch} />
             <input
               type="text"
-              className="picker-search-input commitment-rule-search"
+              className="picker-search-input"
               placeholder={`Search ${noun}…`}
               aria-label={`Search ${noun}…`}
               autoComplete="off"
@@ -617,7 +591,7 @@ function RuleGroup({
           </div>
           <div className="picker-options">
             {visible.map((option) => (
-              <label key={option.id} className="option-chip commitment-rule-option">
+              <label key={option.id} className="option-chip">
                 <input type="checkbox" checked={selected.includes(option.id)} onChange={() => onToggle(option.id)} />
                 <span className="option-label tag-label">{option.label}</span>
               </label>
@@ -636,7 +610,7 @@ function PendingNotice({ commitment, nameOf }: { commitment: Commitment; nameOf:
   if (!pending) return null;
   const unit = commitment.commitment_type === "time" ? " min" : " sessions";
   const lines: string[] = [];
-  for (const [key, value] of Object.entries(pending.changes as Record<string, unknown>)) {
+  for (const [key, value] of Object.entries(pending.changes)) {
     if (key === "target_value") lines.push(`Target: ${value}${unit}`);
     else if (key === "banking_enabled") lines.push(`Time banking: ${value ? "on" : "off"}`);
     else if (key === "max_balance") lines.push(`Surplus cap: ${value}`);
@@ -707,7 +681,7 @@ function ProgressPanel({ commitment: c }: { commitment: Commitment }) {
   const num = (value: number) => (time ? floatText(value) : String(value));
   const period = c.current_period;
   return (
-    <section id="progress-info" className="slab slab-pad">
+    <section className="slab slab-pad">
       <p className="field-label">
         <Icon icon={faChartLine} className="text-green" /> Current progress
       </p>

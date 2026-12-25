@@ -35,5 +35,5 @@ export default function UpdateCommitmentPage() {
     );
   }
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  return <CommitmentForm mode="edit" commitment={query.data} />;
+  return <CommitmentForm commitment={query.data} />;
 }

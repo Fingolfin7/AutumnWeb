@@ -8,10 +8,6 @@ from core.models import Context
 from core.utils import json_decompress
 
 
-# usage:  python manage.py import 'username' project_file.json --force/--merge --tolerance 0.5
-# e.g.: python manage.py import kuda "C:\\path\\to\\projects.json" --merge --tolerance 2
-
-
 class Command(BaseCommand):
     help = 'Import data from projects.json'
 
@@ -76,13 +72,13 @@ class Command(BaseCommand):
         except User.DoesNotExist:
             raise CommandError(f'User not found: {options["username"]}')
 
-        import_into_context_name = (options.get('context') or '').strip() or None
+        import_into_context_name = (options['context'] or '').strip()
         import_into_context = None
         if import_into_context_name:
             import_into_context = Context.objects.filter(
                 user=user, name=import_into_context_name
             ).first()
-            if not import_into_context and options.get('create_context'):
+            if not import_into_context and options['create_context']:
                 import_into_context = Context.objects.create(
                     user=user, name=import_into_context_name
                 )
@@ -95,13 +91,10 @@ class Command(BaseCommand):
         self.stdout.write(f'Reading data from {filepath}...')
         try:
             with open(filepath) as import_file:
-                try:
-                    data = json_decompress(import_file.read())
-                except RuntimeError:
-                    data = json.load(import_file)
+                data = json_decompress(import_file.read())
         except FileNotFoundError:
             raise CommandError(f'File not found: {filepath}')
-        except json.JSONDecodeError:
+        except (RuntimeError, json.JSONDecodeError):
             raise CommandError(f'Invalid JSON file: {filepath}')
 
         generator = iter_import(

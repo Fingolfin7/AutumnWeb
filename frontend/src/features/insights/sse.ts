@@ -13,7 +13,7 @@ export interface SseEvent {
   data: string;
 }
 
-export interface SseParser {
+interface SseParser {
   /** Feed decoded text; returns the events it completed. */
   push(chunk: string): SseEvent[];
   /** The stream ended: dispatch an event the server never closed with a blank line. */
@@ -25,15 +25,13 @@ export function createSseParser(): SseParser {
   let skipLf = false; // the previous chunk ended in CR
   let event = "message";
   let data: string[] = [];
-  let hasData = false;
 
   const out: SseEvent[] = [];
 
   const dispatch = () => {
-    if (hasData) out.push({ event, data: data.join("\n") });
+    if (data.length) out.push({ event, data: data.join("\n") });
     event = "message";
     data = [];
-    hasData = false;
   };
 
   const line = (text: string) => {
@@ -44,10 +42,7 @@ export function createSseParser(): SseParser {
     let value = colon === -1 ? "" : text.slice(colon + 1);
     if (value.startsWith(" ")) value = value.slice(1);
     if (field === "event") event = value || "message";
-    else if (field === "data") {
-      data.push(value);
-      hasData = true;
-    }
+    else if (field === "data") data.push(value);
   };
 
   return {
@@ -83,8 +78,7 @@ export function createSseParser(): SseParser {
   };
 }
 
-/* The Insights stream's payloads are JSON; anything else is shown as a message
-   (what insights_stream.js did). */
+/* The Insights stream's payloads are JSON; anything else is shown as a message. */
 export function parsePayload(data: string): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(data);

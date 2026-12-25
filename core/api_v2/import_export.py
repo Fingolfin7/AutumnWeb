@@ -4,7 +4,7 @@ import json
 import uuid
 
 from rest_framework import serializers, status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
@@ -167,9 +167,8 @@ class ExportView(V2APIView):
             user=request.user,
             outcome=related_outcome(request),
         )
-        project_name = (options.get("project_name") or "").strip()
-        if project_name:
-            queryset = queryset.filter(project__name__icontains=project_name)
+        if options.get("project_name"):
+            queryset = queryset.filter(project__name__icontains=options["project_name"])
         if options["export_format"] == "1":
             document = build_project_json_from_sessions(
                 queryset.order_by("-end_time", "id"),
@@ -219,9 +218,8 @@ class ImportView(V2APIView):
 
         import_kwargs = {"force": validated["force"]}
         if not is_format2:
-            # Heritage format-1 semantics, mirrored from the removed v1 endpoint.
             import_into_context = None
-            context_name = (validated.get("context") or "").strip()
+            context_name = validated.get("context")
             if context_name:
                 import_into_context = Context.objects.filter(
                     user=request.user, name__iexact=context_name
@@ -265,9 +263,9 @@ class ImportView(V2APIView):
             raise ValidationError({"data": [str(exc)]}) from exc
 
         payload = {
-            "projects_created": summary.get("projects_created", 0),
-            "projects_updated": summary.get("projects_updated", 0),
-            "sessions_imported": summary.get("sessions_imported", 0),
+            "projects_created": summary["projects_created"],
+            "projects_updated": summary["projects_updated"],
+            "sessions_imported": summary["sessions_imported"],
             "sessions_skipped": summary.get("sessions_skipped", 0),
             "conflicts": summary.get("conflicts", []),
         }
@@ -323,7 +321,6 @@ class ImportUploadView(V2APIView):
             "import_context_new": new_context,
         }
         request.session["api_import_uploads"] = uploads
-        request.session.modified = True
         return Response({"upload_id": upload_id}, status=status.HTTP_201_CREATED)
 
 
@@ -348,22 +345,18 @@ class ImportUploadStreamView(V2APIView):
         uploads = dict(request.session.get("api_import_uploads") or {})
         data = uploads.pop(str(upload_id), None)
         if data is None:
-            from rest_framework.exceptions import NotFound
-
             raise NotFound("Import upload not found or already consumed.")
         request.session["api_import_uploads"] = uploads
-        request.session.modified = True
         path = data["file_path"]
 
         def event_stream():
             try:
                 context = None
-                new_name = (data.get("import_context_new") or "").strip()
-                if new_name:
+                if data["import_context_new"]:
                     context, _ = Context.objects.get_or_create(
-                        user=request.user, name=new_name
+                        user=request.user, name=data["import_context_new"]
                     )
-                elif data.get("import_context_id"):
+                elif data["import_context_id"]:
                     context = Context.objects.filter(
                         user=request.user, pk=data["import_context_id"]
                     ).first()
@@ -372,19 +365,16 @@ class ImportUploadStreamView(V2APIView):
                 try:
                     document = json_decompress(raw)
                 except RuntimeError:
-                    try:
-                        document = json.loads(raw)
-                    except json.JSONDecodeError:
-                        yield _stream_response("Error: Invalid JSON file")
-                        return
+                    yield _stream_response("Error: Invalid JSON file")
+                    return
                 for message in iter_import(
                     request.user,
                     document,
-                    force=data.get("force"),
-                    merge=data.get("merge"),
-                    tolerance=data.get("tolerance"),
-                    verbose=data.get("verbose"),
-                    autumn_import=data.get("autumn_import"),
+                    force=data["force"],
+                    merge=data["merge"],
+                    tolerance=data["tolerance"],
+                    verbose=data["verbose"],
+                    autumn_import=data["autumn_import"],
                     import_into_context=context,
                 ):
                     yield _stream_response(message)

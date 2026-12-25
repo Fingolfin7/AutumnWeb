@@ -8,6 +8,8 @@ from django.utils.dateparse import parse_datetime
 from collections import defaultdict
 from django.db.models import Max, Min, QuerySet
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from django.conf import settings
 from django.http import HttpRequest
 from dateutil.relativedelta import relativedelta
 from core.models import Sessions, Projects, Context, Tag
@@ -16,6 +18,15 @@ from core.search import is_truthy, search_sessions
 
 ACTIVE_CONTEXT_SESSION_KEY = "active_context_id"
 ZIPJSON_KEY = "base64(zip(o))"
+
+
+def user_timezone(user):
+    """The timezone in the user's profile, or the server's if it can't be used."""
+    name = getattr(getattr(user, "profile", None), "timezone", None)
+    try:
+        return ZoneInfo(name or settings.TIME_ZONE)
+    except (TypeError, ValueError, ZoneInfoNotFoundError):
+        return ZoneInfo(settings.TIME_ZONE)
 
 
 def stop_expired_timers(user=None, now=None):

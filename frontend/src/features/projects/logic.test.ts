@@ -14,6 +14,7 @@ import {
 } from "./logic";
 
 const project = (over: Partial<Project> & { id: number }): Project => ({
+  version: 1,
   name: `P${over.id}`,
   status: "active",
   description: "",

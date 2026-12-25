@@ -1,16 +1,15 @@
 """Validation and atomic import for portable export format 2."""
 
-from datetime import date, datetime, time, timezone as datetime_timezone
+from datetime import date
 from uuid import UUID
 
 from django.db import transaction
-from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from core.api_v2.serializers import ProjectMetricSerializer
 from core.models import Commitment, Context, ProjectReading, Projects, Sessions, SubProjects, Tag, status_choices
 from core.services import SessionMutationService
-from core.session_canonical import canonical_existing_session, canonical_session_content
+from core.session_canonical import canonical_existing_session, canonical_instant, canonical_session_content
 
 
 class Format2ValidationError(ValueError):
@@ -33,21 +32,14 @@ def _instant(value, path, errors):
     if parsed is None:
         errors.append(f"{path}: expected an ISO-8601 timestamp")
         return None
-    if timezone.is_naive(parsed):
-        parsed = parsed.replace(tzinfo=datetime_timezone.utc)
-    return parsed.astimezone(datetime_timezone.utc).replace(microsecond=0)
+    return canonical_instant(parsed)
 
 
 def _start_date(value, path, errors):
-    parsed = _instant(value, path, []) if isinstance(value, str) else None
-    if parsed is not None:
-        return parsed
-    try:
-        parsed_date = date.fromisoformat(value)
-    except (TypeError, ValueError):
+    parsed = _instant(value, path, [])
+    if parsed is None:
         errors.append(f"{path}: expected an ISO-8601 date or timestamp")
-        return None
-    return datetime.combine(parsed_date, time.min, tzinfo=datetime_timezone.utc)
+    return parsed
 
 
 def _string(value, path, errors, *, nullable=False, max_length=None):
@@ -114,8 +106,6 @@ def _plan(raw_project, path, errors, existing):
 
 def _validate_document(user, document, *, force):
     errors = []
-    if not isinstance(document, dict) or document.get("format") != 2:
-        raise Format2ValidationError(["format: expected 2"])
     raw_projects = document.get("projects")
     if not isinstance(raw_projects, list):
         raise Format2ValidationError(["projects: expected a list"])
@@ -231,7 +221,7 @@ def _validate_document(user, document, *, force):
             if raw_uuid is not None:
                 try:
                     session_uuid = UUID(str(raw_uuid))
-                except (TypeError, ValueError, AttributeError):
+                except ValueError:
                     errors.append(f"{session_path}.uuid: expected a UUID or null")
                 else:
                     if session_uuid in seen_uuids:
@@ -410,7 +400,7 @@ def _add_readings(user, project, readings):
 
 
 @transaction.atomic
-def import_format2(user, document, *, force=False, import_into_context=None):
+def import_format2(user, document, *, force, import_into_context):
     """Validate the entire batch and then create/update it in one transaction."""
     projects, existing_sessions = _validate_document(user, document, force=force)
     projects_created = 0

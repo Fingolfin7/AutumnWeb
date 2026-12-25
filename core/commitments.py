@@ -265,8 +265,7 @@ def _ensure_ledger_initialized(commitment: Commitment):
 
 
 def _snapshot_ids(revision, field):
-    values = revision.filters_snapshot.get(field, [])
-    return [value["id"] if isinstance(value, dict) else value for value in values]
+    return [item["id"] for item in revision.filters_snapshot.get(field, [])]
 
 
 def _revision_sessions_queryset(revision, period_start, period_end):

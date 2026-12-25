@@ -47,7 +47,7 @@ export function buildExportQuery(form: ExportForm): URLSearchParams {
   return query;
 }
 
-/* The old view's rule: the typed name, else "<project name filter>.json", else
+/* The typed name, else "<project name filter>.json", else
    "projects.json"; always ending in .json. Characters a file system rejects
    are replaced so a project name cannot make the download fail. */
 export function exportFilename(form: Pick<ExportForm, "outputFile" | "projectName">): string {
@@ -73,8 +73,8 @@ interface ScopeProject {
 }
 
 /* Which projects the picker offers: those in the chosen context and with at
-   least one chosen tag (export_pickers: EXCLUDE_PROJECT_META). Ticked ones
-   always stay, so a filter you can no longer see is never left applied. */
+   least one chosen tag. Ticked ones always stay, so a filter you can no longer
+   see is never left applied. */
 export function projectsInScope<T extends ScopeProject>(
   projects: T[],
   context: string,
@@ -91,14 +91,14 @@ export function projectsInScope<T extends ScopeProject>(
   });
 }
 
-/* Contexts with "General" pinned first, as the old form listed them. */
+/* Contexts with "General" pinned first. */
 export function orderContexts<T extends { name: string }>(contexts: T[]): T[] {
   const general = contexts.find((context) => context.name === "General");
   const rest = contexts.filter((context) => context !== general);
   return general ? [general, ...rest] : rest;
 }
 
-/* The old view wrote the document with 4-space indentation unless compressed. */
+/* Indented by 4 spaces unless compressed. */
 export function formatExport(text: string, compress: boolean): string {
   if (compress) return text;
   try {

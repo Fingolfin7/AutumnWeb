@@ -9,7 +9,7 @@ from django.utils import timezone
 from freezegun import freeze_time
 
 from core.models import Projects, Sessions, SubProjects
-from core.services.recommendation_state import build_recommendation_state
+from core.services.recommendation_state import RecommendationContextError, build_recommendation_state
 from core.services.timer_recommendation_context import build_recommendation_candidates, build_recommendation_context
 
 
@@ -53,3 +53,9 @@ class RecommendationContextContractTests(TestCase):
         serialized = json.dumps(self.payload())
 
         self.assertNotIn("FOREIGN", serialized)
+
+    def test_oversized_core_metadata_fails_closed(self):
+        self.project.description = "x" * 70_000
+        self.project.save()
+        with self.assertRaisesRegex(RecommendationContextError, "too large"):
+            self.payload()

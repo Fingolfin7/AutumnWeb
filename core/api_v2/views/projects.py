@@ -167,7 +167,6 @@ class ProjectRelatedSummaryView(V2APIView):
                 queryset,
                 search_projects(queryset, term),
                 term,
-                limit=None,
                 cutoff=data.get("similarity"),
                 outcome=outcome,
             )
@@ -198,7 +197,6 @@ class ProjectsView(V2APIView):
                         queryset,
                         matches,
                         data["search"],
-                        limit=None,
                         cutoff=data.get("similarity"),
                         outcome=related_outcome(request),
                     ),

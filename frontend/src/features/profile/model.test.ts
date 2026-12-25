@@ -3,10 +3,8 @@ import {
   accountDraft,
   backgroundCredit,
   backgroundLinkLabel,
-  clampDimming,
   detailsOf,
   hasCustomAvatar,
-  keyActions,
   LUNA_EFFORTS,
   prefsChanges,
   prefsDraft,
@@ -41,7 +39,6 @@ const prefs = {
   background: { mode: "none", image_url: null, video_url: null, title: null, description: null, copyright: null, source_url: null },
   configured_api_keys: { gemini: false, openai: false, openai_chatgpt: false, claude: false },
   contexts: [],
-  openai_source: null,
 } as Prefs;
 
 describe("accountChanges", () => {
@@ -126,28 +123,14 @@ describe("validatePrefs", () => {
 });
 
 describe("misc", () => {
-  it("clamps dimming to 0-85", () => {
-    expect(clampDimming(120)).toBe(85);
-    expect(clampDimming(-4)).toBe(0);
-    expect(clampDimming(Number.NaN)).toBe(0);
+  it("clamps dimming to the slider's 85", () => {
+    expect(prefsDraft({ ...prefs, background_dimming: 120 }).dimming).toBe(85);
   });
 
   it("spots the placeholder avatar", () => {
     expect(hasCustomAvatar("/media/default.jpg")).toBe(false);
     expect(hasCustomAvatar("/media/profile_pics/me.png")).toBe(true);
     expect(hasCustomAvatar("")).toBe(false);
-  });
-
-  it("plans API key changes, clear winning over typing", () => {
-    const drafts = {
-      gemini: { value: " abc ", clear: false },
-      openai: { value: "typed", clear: true },
-      claude: { value: "  ", clear: false },
-    };
-    expect(keyActions(drafts)).toEqual([
-      { provider: "gemini", action: "set", key: "abc" },
-      { provider: "openai", action: "clear" },
-    ]);
   });
 
   it("reads validation details", () => {

@@ -262,7 +262,6 @@ class PendingImportCleanupTests(TestCase):
 
         self.assertFalse(discard_upload(outside))
         self.assertTrue(os.path.exists(outside))
-        self.assertFalse(discard_upload(None))
         self.assertFalse(discard_upload(os.path.join(self.temp_dir, "gone.json")))
 
     def test_clear_temp_uploads_command_sweeps_stale_uploads(self):

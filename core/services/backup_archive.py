@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import stat
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import PurePosixPath
 from tempfile import SpooledTemporaryFile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
@@ -64,7 +64,7 @@ def describe_asset(field, path, archive=None):
         ):
             return None
         with field.storage.open(field.name, "rb") as source:
-            with archive.open(path, "w") if archive else _null_writer() as target:
+            with archive.open(path, "w") if archive else nullcontext() as target:
                 for block in iter(lambda: source.read(CHUNK_BYTES), b""):
                     size += len(block)
                     if size > limit:
@@ -80,11 +80,6 @@ def describe_asset(field, path, archive=None):
     if not size:
         raise BackupError("An Insights file is empty in storage, so it can't be backed up.")
     return {"path": path, "size": size, "sha256": digest.hexdigest()}
-
-
-@contextmanager
-def _null_writer():
-    yield None
 
 
 def archive_digest(upload):

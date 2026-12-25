@@ -1,6 +1,5 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
-import { api, redirectToLogin, requestJson, unwrap } from "@/api/client";
-import { ApiError, toApiError } from "@/api/errors";
+import { api, fetchOk, requestJson, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { BOOTSTRAP_REFRESHED, bootstrap } from "@/bootstrap";
@@ -18,11 +17,9 @@ import { applyAvatar, applyBackground, applyDimming, applyPrefs, refreshBootstra
 export type BackupPreview = components["schemas"]["BackupPreview"];
 type BackupRestoreResult = components["schemas"]["BackupRestoreResult"];
 
-export const backupKeys = { summary: () => ["backup", "summary"] as const };
-
 export function useBackupSummary() {
   return useQuery({
-    queryKey: backupKeys.summary(),
+    queryKey: ["backup", "summary"],
     queryFn: ({ signal }) => unwrap(api.GET("/api/v2/backup/summary/", { signal })),
     staleTime: 0,
   });
@@ -35,25 +32,7 @@ export async function downloadBackup({ insights, attachments }: { insights: bool
     include_insights: String(insights),
     include_attachments: String(insights && attachments),
   });
-  let response: Response;
-  try {
-    response = await fetch(`/api/v2/backup/?${query}`, {
-      credentials: "same-origin",
-      headers: { Accept: "application/zip, application/json", "X-Requested-With": "XMLHttpRequest" },
-    });
-  } catch (cause) {
-    throw new ApiError(0, "network", "Can't reach Autumn. Check your connection.", cause);
-  }
-  if (response.status === 401) redirectToLogin();
-  if (!response.ok) {
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      body = undefined;
-    }
-    throw toApiError(response.status, body);
-  }
+  const response = await fetchOk(`/api/v2/backup/?${query}`, { headers: { Accept: "application/zip, application/json" } });
   const filename = filenameFromDisposition(response.headers.get("Content-Disposition")) ?? `autumn-backup-${localDateKey(new Date())}.zip`;
   saveBlob(await response.blob(), filename);
   return filename;
@@ -100,7 +79,7 @@ export function sectionLabel(section: string): string {
 /** Sections with anything in them, in the server's order, plus totals. */
 export function inventory(counts: BackupPreview["counts"]) {
   const rows = Object.entries(counts)
-    .map(([section, count]) => ({ section, label: sectionLabel(section), add: count.add ?? 0, identical: count.identical ?? 0, conflict: count.conflict ?? 0 }))
+    .map(([section, count]) => ({ section, label: sectionLabel(section), ...count }))
     .filter((row) => row.add + row.identical + row.conflict > 0);
   const total = rows.reduce((sum, row) => ({ add: sum.add + row.add, identical: sum.identical + row.identical, conflict: sum.conflict + row.conflict }), { add: 0, identical: 0, conflict: 0 });
   return { rows, total };

@@ -24,9 +24,11 @@ from core.services.backup_records import (
     CHAT_FILTERS, FILTERS, SECTIONS, TARGETS, BackupError, decode, encode,
     equivalent, require_keys, uuid_string, validate_record,
 )
+from core.services.embedding_sync import request_sync_on_commit
 from core.services.proactive_notifications import (
     _next_reminder_slot, local_wall_to_utc, reschedule_notification_preferences,
 )
+from core.services.reminder_dispatcher import wake_dispatcher_on_commit
 from llm_insights.attachments import MAX_STORED_BYTES_PER_USER, stored_bytes
 from llm_insights.session_context import SESSION_FILTERS_KEY, compact_session_prompt
 from users.models import Profile
@@ -133,7 +135,6 @@ def _revision_snapshot(snapshot, convert):
     return {
         key: [
             {"id": convert(FILTERS[key], item["id"]), "name": item["name"]}
-            if isinstance(item, dict) else convert(FILTERS[key], item)
             for item in items
         ]
         for key, items in snapshot.items() if key in FILTERS
@@ -185,9 +186,10 @@ def _record(section, obj, ids, *, record_id=None, archive=None, known=None):
     record = {"id": portable, **{field.name: encode(getattr(obj, field.name)) for field in spec.scalar_fields}}
     for key, target in spec.refs.items():
         pk = getattr(obj, f"{key}_id")
-        if section == 'project_readings' and key == 'session' and pk is not None and obj.session.end_time is None:
-            pk = None
-        record[key] = link(target, pk, obj.session if section == 'project_readings' and key == 'session' and pk is not None else None)
+        session = obj.session if target == "sessions" else None
+        if session and session.end_time is None:
+            pk = None  # Running timers are not backed up.
+        record[key] = link(target, pk, session)
     for key, target in spec.many.items():
         record[key] = sorted(link(target, item.pk) for item in getattr(obj, key).all())
     for key in spec.assets:
@@ -271,13 +273,10 @@ def _validate_revision(row):
         if not isinstance(items, list):
             raise BackupError("Invalid commitment revision filters.")
         for item in items:
-            if isinstance(item, dict):
-                require_keys(item, ("id", "name"))
-                uuid_string(item["id"])
-                if not isinstance(item["name"], str) or len(item["name"]) > 255:
-                    raise BackupError("Invalid commitment revision filter name.")
-            else:
-                uuid_string(item)
+            require_keys(item, ("id", "name"))
+            uuid_string(item["id"])
+            if not isinstance(item["name"], str) or len(item["name"]) > 255:
+                raise BackupError("Invalid commitment revision filter name.")
 
 
 def _validate_chat_filters(filters):
@@ -721,12 +720,8 @@ class RestorePlan:
             if preference is not None:
                 reschedule_notification_preferences(preference, now=self.now)
         if any(self.counts[key]["add"] for key in ("reminder_schedules", "notification_preferences", "profile")):
-            from core.services.reminder_dispatcher import wake_dispatcher_on_commit
-
             wake_dispatcher_on_commit()
         if any(self.counts[key]["add"] for key in ("projects", "subprojects", "sessions")):
-            from core.services.embedding_sync import request_sync_on_commit
-
             request_sync_on_commit(self.user.pk)
 
 

@@ -4,10 +4,9 @@ import json
 import logging
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
-from django.core.exceptions import ObjectDoesNotExist, RequestDataTooBig
+from django.core.exceptions import RequestDataTooBig
 from django.core.handlers.wsgi import WSGIRequest
 from django.http import HttpResponse, JsonResponse
 from django.urls import resolve
@@ -18,6 +17,7 @@ from rest_framework.authentication import BaseAuthentication
 from oauth2_provider.oauth2_backends import get_oauthlib_core
 
 from core.models import MCPAccountLink, MCPGrant
+from core.utils import user_timezone
 
 logger = logging.getLogger(__name__)
 MAX_BODY = 1024 * 1024
@@ -52,13 +52,6 @@ def _tool_result(value, failed=False):
             **({"isError": True} if failed else {})}
 
 
-def _zone(user):
-    try:
-        return ZoneInfo(user.profile.timezone)
-    except (AttributeError, ObjectDoesNotExist, ZoneInfoNotFoundError, ValueError):
-        return ZoneInfo(settings.TIME_ZONE)
-
-
 class _GrantAuthentication(BaseAuthentication):
     """Used only by the internally constructed request, never an HTTP auth class."""
     def authenticate(self, request):
@@ -90,7 +83,7 @@ def _dispatch(op, args, user):
     match = resolve(path)
     if match.namespace != "api_v2":
         raise ValueError("Invalid MCP operation")
-    with timezone.override(_zone(user)):
+    with timezone.override(user_timezone(user)):
         response = match.func.cls.as_view(authentication_classes=[_GrantAuthentication])(
             internal, *match.args, **match.kwargs
         )
@@ -112,7 +105,7 @@ def _call(grant, name, args):
             "default_account": grant.default_account,
             "access": "read_write" if grant.allow_writes else "read_only",
             "expires_at": grant.expires_at.isoformat(),
-            "accounts": [{"name": item.name, "username": item.user.username, "timezone": str(_zone(item.user))}
+            "accounts": [{"name": item.name, "username": item.user.username, "timezone": str(user_timezone(item.user))}
                          for item in accounts],
         })
     op = BY_NAME.get(name)

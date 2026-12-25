@@ -43,9 +43,8 @@ export function useCommitment(id: number, enabled = true) {
   });
 }
 
-/* There is no bulk subproject listing in API v2, so this fans out over the
-   projects' own lists (the same cache entries useSubprojects fills). Only
-   enabled where subprojects are actually needed. */
+/* Fans out over the projects' own lists (the same cache entries useSubprojects
+   fills), so it is only enabled where subprojects are needed. */
 export function useAllSubprojects(enabled: boolean) {
   const projects = useAllProjects();
   const list = projects.data ?? [];

@@ -1156,22 +1156,6 @@ export interface paths {
         patch: operations["timers_partial_update"];
         trace?: never;
     };
-    "/api/v2/timers/{session_id}/reminders/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["timers_reminders_retrieve"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v2/timers/{session_id}/reminders/{reminder_id}": {
         parameters: {
             query?: never;
@@ -2412,7 +2396,6 @@ export interface components {
             avatar_url: string;
             background: components["schemas"]["Background"];
             configured_api_keys: components["schemas"]["ConfiguredApiKeys"];
-            openai_source: (components["schemas"]["OpenaiSourceEnum"] | components["schemas"]["NullEnum"]) | null;
             contexts: components["schemas"]["PreferenceContext"][];
         };
         ProjectCreateRequest: {
@@ -2429,7 +2412,7 @@ export interface components {
         };
         ProjectDetailResource: {
             id: number;
-            version?: number;
+            version: number;
             name: string;
             /** Format: date */
             due_date: string | null;
@@ -2460,7 +2443,7 @@ export interface components {
         };
         ProjectListItem: {
             id: number;
-            version?: number;
+            version: number;
             name: string;
             /** Format: date */
             due_date: string | null;
@@ -2545,7 +2528,7 @@ export interface components {
         };
         ProjectResource: {
             id: number;
-            version?: number;
+            version: number;
             name: string;
             /** Format: date */
             due_date: string | null;
@@ -2963,7 +2946,7 @@ export interface components {
         };
         SubprojectResource: {
             id: number;
-            version?: number;
+            version: number;
             name: string;
             /** Format: date-time */
             completed_at: string | null;
@@ -3130,10 +3113,6 @@ export interface components {
             /** Format: date-time */
             at?: string;
             message?: string;
-        };
-        TimerReminderList: {
-            count: number;
-            reminders: components["schemas"]["TimerReminder"][];
         };
         /**
          * @description * `after` - after
@@ -5038,8 +5017,6 @@ export interface operations {
                 /** @description Latest project start date (inclusive). */
                 end_date?: string;
                 exclude_project_ids?: string;
-                /** @description Accepted for project-list query parity; this summary always describes related-only matches. */
-                related?: boolean;
                 search?: string;
                 /** @description Cutoff whose related-only count is returned in count. Defaults to the account setting. */
                 similarity?: number;
@@ -5735,8 +5712,6 @@ export interface operations {
                 ids?: string;
                 note_snippet?: string;
                 project_ids?: string;
-                /** @description Accepted for session-list query parity; this summary always describes related-only matches. */
-                related?: boolean;
                 /** @description Search project names, assigned subproject names and session notes. Every word must appear (in any of them, in any order); put a phrase in double quotes to match it as written. Common words such as "it" and "the" are ignored. */
                 search?: string;
                 /** @description Cutoff whose related-only count is returned in count. Defaults to the account setting. */
@@ -6056,27 +6031,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionResource"];
-                };
-            };
-        };
-    };
-    timers_reminders_retrieve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TimerReminderList"];
                 };
             };
         };

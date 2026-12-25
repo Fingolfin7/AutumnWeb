@@ -12,7 +12,6 @@ import math
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F, Q
@@ -30,14 +29,7 @@ from core.services.project_health import duration
 from core.services.push import validate_notification_payload
 from core.services.reminders import _canonical_instant, _retry_locked
 from core.services.reporting import summarize_completed_sessions
-
-
-def user_timezone(user):
-    name = getattr(getattr(user, "profile", None), "timezone", None)
-    try:
-        return ZoneInfo(name or settings.TIME_ZONE)
-    except (TypeError, ValueError, ZoneInfoNotFoundError):
-        return ZoneInfo(settings.TIME_ZONE)
+from core.utils import user_timezone
 
 
 def _zone(value):

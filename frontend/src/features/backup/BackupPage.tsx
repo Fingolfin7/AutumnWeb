@@ -42,7 +42,7 @@ function BackupDownload() {
     if (busy) return;
     setBusy(true);
     try {
-      const name = await downloadBackup({ insights, attachments: insights && attachments });
+      const name = await downloadBackup({ insights, attachments });
       toast.success(`Saved ${name}.`);
     } catch (error) {
       toast.error(`Couldn't make the backup: ${errorMessage(error)}`);
@@ -83,7 +83,7 @@ function BackupDownload() {
                 : summary.isError
                   ? "Couldn't check your files."
                   : files
-                    ? `${pluralize(files, "file")}, ${formatBytes(summary.data!.attachment_bytes)}.`
+                    ? `${pluralize(files, "file")}, ${formatBytes(summary.data.attachment_bytes)}.`
                     : "No files attached to chats."}
           </p>
         </div>
@@ -100,8 +100,6 @@ function BackupDownload() {
   );
 }
 
-type Problem = { kind: "stale" | "error"; message: string } | null;
-
 function BackupRestore() {
   const client = useQueryClient();
   const toast = useToast();
@@ -112,7 +110,7 @@ function BackupRestore() {
   const [previewing, setPreviewing] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [problem, setProblem] = useState<Problem>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const inFlight = useRef<AbortController | null>(null);
 
@@ -140,7 +138,7 @@ function BackupRestore() {
       setPreview({ file: chosen, data });
     } catch (error) {
       if (controller.signal.aborted) return;
-      setProblem({ kind: "error", message: `Couldn't read this backup: ${errorMessage(error)}` });
+      setProblem(`Couldn't read this backup: ${errorMessage(error)}`);
     } finally {
       if (inFlight.current === controller) {
         inFlight.current = null;
@@ -189,9 +187,9 @@ function BackupRestore() {
         (error.status === 409 || (!!error.details && typeof error.details === "object" && "preview_token" in error.details));
       if (stale) {
         setPreview(null);
-        setProblem({ kind: "stale", message: error.message });
+        setProblem(error.message);
       } else {
-        setProblem({ kind: "error", message: `Couldn't restore the backup: ${errorMessage(error)}` });
+        setProblem(`Couldn't restore the backup: ${errorMessage(error)}`);
       }
     } finally {
       setRestoring(false);
@@ -229,7 +227,7 @@ function BackupRestore() {
 
       {problem ? (
         <div className="msg msg--error backup-problem" role="alert">
-          <span>{problem.message}</span>
+          <span>{problem}</span>
           {file && !previewing ? (
             <button type="button" className="quiet-link" onClick={() => void runPreview(file)} disabled={restoring}>
               Preview again

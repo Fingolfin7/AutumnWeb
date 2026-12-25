@@ -3,7 +3,6 @@ from __future__ import annotations
 from copy import deepcopy
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -24,6 +23,7 @@ from core.models import (
     CommitmentRevision,
 )
 from core.services.sessions import StaleVersionError
+from core.utils import user_timezone
 
 
 TARGET_FIELDS = ("project", "subproject", "context", "tag")
@@ -50,15 +50,6 @@ SCALAR_FIELDS = ALLOWED_FIELDS - {*FILTER_FIELDS, "timezone"}
 
 class CommitmentRestartRequired(ValidationError):
     pass
-
-
-def _profile_timezone(user) -> str:
-    name = getattr(getattr(user, "profile", None), "timezone", None)
-    try:
-        ZoneInfo(name or settings.TIME_ZONE)
-    except (ZoneInfoNotFoundError, ValueError, TypeError):
-        return settings.TIME_ZONE
-    return name or settings.TIME_ZONE
 
 
 def _check_fields(changes):
@@ -100,7 +91,7 @@ class CommitmentEditService:
     def create(user, definition):
         _check_fields(definition)
         now = timezone.now()
-        timezone_name = definition.get("timezone", _profile_timezone(user))
+        timezone_name = definition.get("timezone", user_timezone(user).key)
         try:
             zone = ZoneInfo(timezone_name)
         except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
@@ -292,7 +283,7 @@ class CommitmentEditService:
 
         timezone_name = changes.get(
             "timezone",
-            current_revision.timezone if current_revision else _profile_timezone(user),
+            current_revision.timezone if current_revision else user_timezone(user).key,
         )
         try:
             ZoneInfo(timezone_name)

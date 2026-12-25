@@ -33,7 +33,7 @@ const events = [
 function setup() {
   const client = new QueryClient();
   const invalidate = vi.spyOn(client, "invalidateQueries");
-  const args = { client, body, baseCount: 0, chatModel: "openai:gpt-a", seedFilters: { start_date: "2026-09-14" } };
+  const args = { client, body, baseCount: 0, chatModel: "openai:gpt-a", seedFilters: { start_date: "2026-09-14" }, attachments: [] };
   return { client, invalidate, args };
 }
 

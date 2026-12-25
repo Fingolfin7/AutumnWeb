@@ -10,10 +10,7 @@ from core.api_v2.serializers import (
     PreferencesResponseSerializer,
 )
 from core.models import Context, NotificationPreference
-from core.services.proactive_notifications import (
-    reschedule_notification_preferences,
-    user_timezone,
-)
+from core.services.proactive_notifications import reschedule_notification_preferences
 from core.services.semantic_search import (
     SIMILARITY_CEILING,
     SIMILARITY_FLOOR,
@@ -24,8 +21,7 @@ from core.templatetags.background_images import (
     bing_background_metadata,
     nasa_apod_media,
 )
-from core.utils import ACTIVE_CONTEXT_SESSION_KEY
-from llm_insights.services.handlers import openai_connection_source
+from core.utils import ACTIVE_CONTEXT_SESSION_KEY, user_timezone
 
 
 def _background_payload(profile):
@@ -107,7 +103,6 @@ def _preferences_payload(user):
             "openai_chatgpt": bool(profile.openai_chatgpt_token_enc),
             "claude": bool(profile.claude_api_key_enc),
         },
-        "openai_source": openai_connection_source(user) or None,
         "contexts": [
             {"id": context.pk, "name": context.name}
             for context in Context.objects.filter(user=user).order_by("name", "id")

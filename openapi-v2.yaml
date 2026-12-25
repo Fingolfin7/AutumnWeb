@@ -2124,12 +2124,6 @@ paths:
           type: string
           minLength: 1
       - in: query
-        name: related
-        schema:
-          type: boolean
-        description: Accepted for project-list query parity; this summary always describes
-          related-only matches.
-      - in: query
         name: search
         schema:
           type: string
@@ -3336,12 +3330,6 @@ paths:
           type: string
           minLength: 1
       - in: query
-        name: related
-        schema:
-          type: boolean
-        description: Accepted for session-list query parity; this summary always describes
-          related-only matches.
-      - in: query
         name: search
         schema:
           type: string
@@ -3725,29 +3713,6 @@ paths:
         '204':
           description: Timer deleted.
       x-autumn-mcp: include
-  /api/v2/timers/{session_id}/reminders/:
-    get:
-      operationId: timers_reminders_retrieve
-      parameters:
-      - in: path
-        name: session_id
-        schema:
-          type: integer
-        required: true
-      tags:
-      - timers
-      security:
-      - basicAuth: []
-      - cookieAuth: []
-      - tokenAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TimerReminderList'
-          description: ''
-      x-autumn-mcp: exclude
   /api/v2/timers/{session_id}/reminders/{reminder_id}:
     delete:
       operationId: timers_reminders_destroy
@@ -6508,11 +6473,6 @@ components:
           $ref: '#/components/schemas/Background'
         configured_api_keys:
           $ref: '#/components/schemas/ConfiguredApiKeys'
-        openai_source:
-          nullable: true
-          oneOf:
-          - $ref: '#/components/schemas/OpenaiSourceEnum'
-          - $ref: '#/components/schemas/NullEnum'
         contexts:
           type: array
           items:
@@ -6535,7 +6495,6 @@ components:
       - insights_default_filter_value
       - luna_recommendation_effort
       - nasa_apod_background
-      - openai_source
       - related_similarity
       - related_similarity_default
       - related_similarity_max
@@ -6658,6 +6617,7 @@ components:
       - subprojects
       - tags
       - total_minutes
+      - version
     ProjectHealth:
       type: object
       properties:
@@ -6762,6 +6722,7 @@ components:
       - status
       - tags
       - total_minutes
+      - version
     ProjectListResponse:
       type: object
       properties:
@@ -7012,6 +6973,7 @@ components:
       - status
       - tags
       - total_minutes
+      - version
     ProjectStatusEnum:
       enum:
       - active
@@ -7965,6 +7927,7 @@ components:
       - session_count
       - start_date
       - total_minutes
+      - version
     TagListResponse:
       type: object
       properties:
@@ -8296,18 +8259,6 @@ components:
           maxLength: 240
       required:
       - mode
-    TimerReminderList:
-      type: object
-      properties:
-        count:
-          type: integer
-        reminders:
-          type: array
-          items:
-            $ref: '#/components/schemas/TimerReminder'
-      required:
-      - count
-      - reminders
     TimerReminderModeEnum:
       enum:
       - after
