@@ -1,19 +1,21 @@
 from datetime import timedelta
 
 from django.conf import settings
-from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
-from core.models import NotificationDelivery, NotificationEvent
+from core.models import NotificationEvent
 
 
 TERMINAL_EVENT_STATUSES = ("delivered", "unavailable", "failed", "cancelled")
-LIVE_DELIVERY_STATUSES = ("pending", "processing")
 MAX_CLEANUP_BATCH_SIZE = 1000
 
 
 def cleanup_notification_history(*, now=None, retention_days=None, batch_size=None, dry_run=False):
-    """Delete a bounded batch of old terminal events without touching live work."""
+    """Delete a bounded batch of old terminal events.
+
+    Nothing is sent for a finished event, so a delivery still pending on one
+    (left behind when a reminder is cancelled) goes with it.
+    """
     now = now or timezone.now()
     if retention_days is None:
         retention_days = settings.NOTIFICATION_HISTORY_RETENTION_DAYS
@@ -24,14 +26,9 @@ def cleanup_notification_history(*, now=None, retention_days=None, batch_size=No
         return 0
 
     cutoff = now - timedelta(days=retention_days)
-    live_deliveries = NotificationDelivery.objects.filter(
-        event_id=OuterRef("pk"), status__in=LIVE_DELIVERY_STATUSES
-    )
     candidates = NotificationEvent.objects.filter(
         status__in=TERMINAL_EVENT_STATUSES,
         completed_at__lt=cutoff,
-    ).annotate(has_live_delivery=Exists(live_deliveries)).filter(
-        has_live_delivery=False
     ).order_by("completed_at", "pk")[:batch_size]
     candidate_ids = list(candidates.values_list("pk", flat=True))
     if dry_run:

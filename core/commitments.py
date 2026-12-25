@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -445,7 +445,11 @@ def get_commitment_evaluation(commitment, reference_instant=None) -> dict:
 
 
 def _periods_for_replay(revision, ledger_start_at, now):
-    """The (start, accounted-from start, end) of each closed period."""
+    """The (start, accounted-from start, end) of each closed period, in UTC.
+
+    Python never finds a local time in a clock change equal to its UTC instant,
+    so local bounds would not match the saved rows.
+    """
     ledger_start = max(
         ledger_start_at,
         _local_midnight(revision.start_date, ZoneInfo(revision.timezone)),
@@ -456,7 +460,12 @@ def _periods_for_replay(revision, ledger_start_at, now):
         period_start, period_end = _revision_period_bounds(revision, cursor)
         if period_end > now:
             break
-        periods.append((period_start, max(period_start, ledger_start), period_end))
+        periods.append(
+            tuple(
+                instant.astimezone(dt_timezone.utc)
+                for instant in (period_start, max(period_start, ledger_start), period_end)
+            )
+        )
         cursor = period_end + timedelta(seconds=1)
     return periods
 
@@ -502,6 +511,7 @@ def recompute_commitment(commitment: Commitment) -> None:
     """Rebuild current-generation derived periods and replay their event stream."""
     locked = Commitment.objects.select_for_update().get(pk=commitment.pk)
     now = timezone.now()
+    _ensure_ledger_initialized(locked)
 
     if not locked.active:
         locked.needs_recompute = False
@@ -513,7 +523,6 @@ def recompute_commitment(commitment: Commitment) -> None:
         commitment.active = False
         return
 
-    _ensure_ledger_initialized(locked)
     activated = _activate_due_revision(locked, now)
     revisions = list(_active_revisions(locked))
     anchor = locked.ledger_start_at
@@ -735,7 +744,7 @@ def calculate_commitment_streak(commitment) -> dict:
         else:
             actual = len(bucket)
 
-        replay_row = replay_rows.get(period_start)
+        replay_row = replay_rows.get(period_start.astimezone(dt_timezone.utc))
         if replay_row is not None:
             actual = (
                 replay_row.accrued_numerator / 10000
