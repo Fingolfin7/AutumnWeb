@@ -28,19 +28,18 @@ export function SubprojectItem({ sub }: { sub: Subproject }) {
   const toast = useToast();
   const done = !!sub.completed_at;
 
-  const setDone = (next: boolean) => {
+  const setDone = async (next: boolean) => {
     const patch = { completed_at: next ? toOffsetIso(new Date()) : null };
-    update.mutate(
-      { patch, version: sub.version },
-      {
-        onSuccess: () => toast.success(next ? `${sub.name} done.` : `${sub.name} reopened.`),
-        onError: (error) => {
-          const current = conflictCurrent<Subproject>(error);
-          if (current) update.mutate({ patch, version: current.version });
-          else toast.error(failure(next ? "mark it done" : "reopen it", error));
-        },
-      },
-    );
+    try {
+      await update.mutateAsync({ patch, version: sub.version }).catch((error) => {
+        const current = conflictCurrent<Subproject>(error);
+        if (!current) throw error;
+        return update.mutateAsync({ patch, version: current.version });
+      });
+      toast.success(next ? `${sub.name} done.` : `${sub.name} reopened.`);
+    } catch (error) {
+      toast.error(failure(next ? "mark it done" : "reopen it", error));
+    }
   };
 
   return (
@@ -51,7 +50,7 @@ export function SubprojectItem({ sub }: { sub: Subproject }) {
         aria-pressed={done}
         title={done ? `Reopen ${sub.name}` : `Mark ${sub.name} done`}
         disabled={update.isPending}
-        onClick={() => setDone(!done)}
+        onClick={() => void setDone(!done)}
       >
         <Icon icon={faCheck} />
         <span className="sr-only">{done ? `Reopen ${sub.name}` : `Mark ${sub.name} done`}</span>
@@ -69,7 +68,7 @@ export function SubprojectItem({ sub }: { sub: Subproject }) {
       </div>
       <div className="u-row u-gap-2">
         {done ? (
-          <button type="button" className="btn-icon" title="Reopen" disabled={update.isPending} onClick={() => setDone(false)}>
+          <button type="button" className="btn-icon" title="Reopen" disabled={update.isPending} onClick={() => void setDone(false)}>
             <Icon icon={faUndo} />
             <span className="sr-only">Reopen {sub.name}</span>
           </button>

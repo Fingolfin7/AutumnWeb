@@ -87,6 +87,7 @@
   /* --- spacing ---------------------------------------------------------- */
   --s1: .25rem; --s2: .5rem;  --s3: .75rem; --s4: 1rem;
   --s5: 1.5rem; --s6: 2rem;   --s7: 2.75rem; --s8: 4rem;
+  --tap: 2.75rem;              /* smallest comfortable touch height */
 
   /* --- type ------------------------------------------------------------- */
   --font-ui:   "Aptos", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
@@ -806,16 +807,17 @@ body.bg-active .dim-control { display: flex; }
   box-shadow: var(--edge);
   transition: background .16s var(--ease), transform .12s var(--ease);
 }
-.btn:hover { background: var(--raised-2); }
+/* :where keeps a disabled button's look on hover without outranking the variants. */
+.btn:hover:where(:not(:disabled)) { background: var(--raised-2); }
 .btn:active { transform: translateY(1px); }
 .btn--primary { background: var(--brand-deep); color: var(--ink-invert); box-shadow: var(--edge), var(--e1); }
-.btn--primary:hover { background: var(--brand-hover); }
+.btn--primary:hover:where(:not(:disabled)) { background: var(--brand-hover); }
 .btn--stop { background: var(--project-deep); color: #17110f; box-shadow: var(--edge), var(--e1); }
-.btn--stop:hover { background: var(--project); }
+.btn--stop:hover:where(:not(:disabled)) { background: var(--project); }
 .btn--ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--hairline-2); }
-.btn--ghost:hover { background: var(--raised); }
+.btn--ghost:hover:where(:not(:disabled)) { background: var(--raised); }
 .btn--quiet { background: transparent; color: var(--muted); box-shadow: none; padding: .4rem .6rem; }
-.btn--quiet:hover { color: var(--ink); background: var(--raised); }
+.btn--quiet:hover:where(:not(:disabled)) { color: var(--ink); background: var(--raised); }
 .btn--block { width: 100%; }
 .btn--lg { padding: 1rem 1.5rem; font-size: var(--fs-md); border-radius: var(--r-pill); }
 .btn-icon {
@@ -2082,7 +2084,6 @@ body.bg-active .dim-control { display: flex; }
 .btn[disabled], .btn:disabled {
   opacity: .45; cursor: not-allowed; box-shadow: var(--edge);
 }
-.btn[disabled]:hover, .btn:disabled:hover { background: var(--brand-deep); }
 
 /* The running total that the start form keeps up to date. */
 .start-summary {

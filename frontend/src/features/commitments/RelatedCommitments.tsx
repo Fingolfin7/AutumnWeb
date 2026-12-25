@@ -41,7 +41,7 @@ export function RelatedCommitments({ kind, id }: { kind: EntityKind; id: number 
   return (
     <Disclose id={`${kind}-commitments`} icon={faBullseye} iconClass="text-cyan" title="Commitments" summary={loading ? "…" : items.length}>
       {error ? (
-        <ErrorState error={error} onRetry={() => void applied.refetch()} />
+        <ErrorState error={error} onRetry={() => void Promise.all([applied.refetch(), projects.refetch()])} />
       ) : loading ? (
         <Skeleton lines={3} />
       ) : items.length ? (

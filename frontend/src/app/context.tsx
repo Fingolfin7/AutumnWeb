@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BOOTSTRAP_REFRESHED, bootstrap } from "@/bootstrap";
 import { requestJson } from "@/api/client";
+import { contextsQuery } from "@/api/meta";
 import { useToast } from "./toasts";
 import { errorMessage } from "@/api/errors";
 
@@ -26,9 +27,13 @@ export function useActiveContext(): ActiveContextValue {
 }
 
 export function ActiveContextProvider({ children }: { children: ReactNode }) {
-  const initial = bootstrap();
-  const [contextId, setLocal] = useState<number | null>(initial.active_context_id);
-  const [contexts, setContexts] = useState(initial.contexts);
+  const [chosenId, setLocal] = useState<number | null>(bootstrap().active_context_id);
+  const [seed, setSeed] = useState(() => ({ contexts: bootstrap().contexts, at: Date.now() }));
+  /* Never fetches; follows the list the pages load, so a context created,
+     renamed or deleted since the page opened shows here too. */
+  const listed = useQuery({ ...contextsQuery(), enabled: false });
+  const contexts = listed.data && listed.dataUpdatedAt > seed.at ? listed.data : seed.contexts;
+  const contextId = contexts.some((context) => context.id === chosenId) ? chosenId : null;
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -36,7 +41,7 @@ export function ActiveContextProvider({ children }: { children: ReactNode }) {
      refreshed the bootstrap blob: follow it without a reload. */
   useEffect(() => {
     const follow = () => {
-      setContexts(bootstrap().contexts);
+      setSeed({ contexts: bootstrap().contexts, at: Date.now() });
       setLocal(bootstrap().active_context_id);
     };
     window.addEventListener(BOOTSTRAP_REFRESHED, follow);

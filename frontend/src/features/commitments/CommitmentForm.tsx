@@ -103,12 +103,8 @@ export function CommitmentForm({ commitment, prefill }: CommitmentFormProps) {
   /* A prefilled or loaded target gets its label once the option list exists. */
   const targetLabel = options.find((o) => o.id === state.targetId)?.label ?? state.targetText;
 
-  const nameOf = (dimension: Dimension, id: number) =>
-    dimension === "project"
-      ? (meta.projects.get(id)?.name ?? `#${id}`)
-      : dimension === "subproject"
-        ? (meta.subprojects.get(id)?.name ?? `#${id}`)
-        : (meta.tags.get(id)?.name ?? `#${id}`);
+  const nameOf = (kind: Aggregation, id: number) =>
+    (kind === "context" ? contexts.data?.find((context) => context.id === id) : meta[`${kind}s`].get(id))?.name ?? `#${id}`;
 
   const existingFor = (aggregation: Aggregation, targetId: number) =>
     commitments.data?.find((c) => c.aggregation_type === aggregation && c.target.id === targetId && c.id !== commitment?.id);
@@ -605,7 +601,7 @@ function RuleGroup({
 }
 
 /* What a queued revision will change and when. */
-function PendingNotice({ commitment, nameOf }: { commitment: Commitment; nameOf: (d: Dimension, id: number) => string }) {
+function PendingNotice({ commitment, nameOf }: { commitment: Commitment; nameOf: (kind: Aggregation, id: number) => string }) {
   const pending = commitment.pending_revision;
   if (!pending) return null;
   const unit = commitment.commitment_type === "time" ? " min" : " sessions";
@@ -618,8 +614,8 @@ function PendingNotice({ commitment, nameOf }: { commitment: Commitment; nameOf:
     else {
       const match = /^(include|exclude)_(project|subproject|tag|context)_ids$/.exec(key);
       if (match && Array.isArray(value)) {
-        const dimension = match[2] as Dimension;
-        const names = (value as number[]).map((id) => nameOf(dimension, id)).join(", ");
+        const kind = match[2] as Aggregation;
+        const names = (value as number[]).map((id) => nameOf(kind, id)).join(", ");
         lines.push(`${match[1] === "include" ? "Only include" : "Exclude"} ${match[2]}s: ${names || "none"}`);
       }
     }

@@ -292,6 +292,7 @@ function createDictation(deps: {
       return;
     }
     if (code === "aborted") {
+      shouldListen = false;
       finalStatus = "Dictation stopped.";
       setIdle();
       resetTranscript();
