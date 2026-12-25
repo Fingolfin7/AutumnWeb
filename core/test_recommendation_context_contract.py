@@ -11,6 +11,7 @@ from freezegun import freeze_time
 from core.models import Context, Projects, Sessions, SubProjects
 from core.services.recommendation_state import RecommendationContextError, build_recommendation_state
 from core.services.timer_recommendation_context import build_recommendation_candidates, build_recommendation_context
+from core.services.timer_suggestions import evaluated_commitments
 
 
 @freeze_time("2026-09-19 12:00:00+00:00")
@@ -20,8 +21,9 @@ class RecommendationContextContractTests(TestCase):
         self.project = Projects.objects.create(user=self.user, name="Own project")
 
     def payload(self):
-        candidates = build_recommendation_candidates(self.user, None)
-        context = build_recommendation_context(self.user, None, candidates)
+        commitments = evaluated_commitments(self.user)
+        candidates = build_recommendation_candidates(self.user, None, commitments)
+        context = build_recommendation_context(self.user, None, candidates, commitments)
         return build_recommendation_state(candidates, context)
 
     def test_selected_context_limits_candidates_but_history_remains_account_wide(self):
@@ -32,8 +34,8 @@ class RecommendationContextContractTests(TestCase):
             user=self.user, project=self.project, start_time=end - timedelta(minutes=10),
             end_time=end, note="Other-context history should remain evidence.",
         )
-        candidates = build_recommendation_candidates(self.user, work)
-        context = build_recommendation_context(self.user, work, candidates)
+        candidates = build_recommendation_candidates(self.user, work, [])
+        context = build_recommendation_context(self.user, work, candidates, [])
         candidate_ids = {candidate["project_id"] for candidate in candidates}
         self.assertIn(chosen.id, candidate_ids)
         self.assertNotIn(self.project.id, candidate_ids)

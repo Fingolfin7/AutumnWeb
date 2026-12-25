@@ -8,7 +8,7 @@ from django.utils import timezone
 from core.commitments import (
     commitment_applies_to_project,
     commitment_applies_to_subproject,
-    get_commitment_progress,
+    get_commitment_evaluation,
 )
 from core.models import Commitment, Projects, Sessions, SubProjects
 from core.services.timer_recommendation_context import (
@@ -175,18 +175,8 @@ def _pick_commitment_timer_combo(commitment, recent_sessions, available_projects
     return None, []
 
 
-def _timer_commitment_suggestions(
-    user, selected_context, recent_sessions, active_keys, limit=4
-):
-    available_projects = list(
-        filter_by_context(
-            Projects.objects.filter(user=user, status="active")
-            .select_related("context").prefetch_related("tags"),
-            selected_context,
-        )
-    )
-    suggestions = []
-    seen = set()
+def evaluated_commitments(user):
+    """[(commitment, evaluation)] for every active one, made once per request."""
     commitments = (
         Commitment.objects.filter(user=user, active=True)
         .select_related(
@@ -198,12 +188,27 @@ def _timer_commitment_suggestions(
             "include_tags", "exclude_tags",
         )
     )
-    commitment_items = []
-    for commitment in commitments:
-        progress = get_commitment_progress(commitment)
-        if progress["actual"] >= progress["target"]:
-            continue
-        commitment_items.append((commitment, progress))
+    return [
+        (commitment, get_commitment_evaluation(commitment)) for commitment in commitments
+    ]
+
+
+def _timer_commitment_suggestions(
+    user, selected_context, commitments, recent_sessions, active_keys, limit=4
+):
+    available_projects = list(
+        filter_by_context(
+            Projects.objects.filter(user=user, status="active")
+            .select_related("context").prefetch_related("tags"),
+            selected_context,
+        )
+    )
+    suggestions = []
+    seen = set()
+    commitment_items = [
+        (commitment, progress) for commitment, progress in commitments
+        if progress["actual"] < progress["target"]
+    ]
     commitment_items.sort(key=lambda item: item[1]["percentage"])
 
     for commitment, progress in commitment_items:
@@ -241,7 +246,7 @@ def _timer_commitment_suggestions(
     return suggestions
 
 
-def build_timer_suggestions(user, selected_context):
+def build_timer_suggestions(user, selected_context, commitments):
     now = timezone.now()
     lookback_start = now - timedelta(days=90)
     active_timers = filter_by_context(
@@ -261,7 +266,7 @@ def build_timer_suggestions(user, selected_context):
     recent_sessions = list(recent_sessions_qs[:200])
     return {
         "commitments": _timer_commitment_suggestions(
-            user, selected_context, recent_sessions, active_keys
+            user, selected_context, commitments, recent_sessions, active_keys
         ),
         "habits": _timer_habit_suggestions(recent_sessions, active_keys, now),
         "recent": _timer_recent_suggestions(recent_sessions, active_keys),
@@ -312,8 +317,9 @@ def build_luna_suggestions(user, selected_context):
     try:
         if generation_in_progress(user, provider, scope):
             return LunaSuggestionResult(suggestions=[], pending=True)
-        candidates = build_recommendation_candidates(user, selected_context)
-        context = build_recommendation_context(user, selected_context, candidates)
+        commitments = evaluated_commitments(user)
+        candidates = build_recommendation_candidates(user, selected_context, commitments)
+        context = build_recommendation_context(user, selected_context, candidates, commitments)
     except Exception as exc:
         logger.warning("Luna context unavailable category=%s", type(exc).__name__)
         return LunaSuggestionResult(

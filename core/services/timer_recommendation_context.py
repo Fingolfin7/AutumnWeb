@@ -9,8 +9,8 @@ from django.db.models import F, Prefetch, Subquery, Window
 from django.db.models.functions import RowNumber
 from django.utils import timezone
 
-from core.commitments import _SCOPE_RULES, _snapshot_ids, get_commitment_evaluation
-from core.models import Commitment, Projects, Sessions, SubProjects
+from core.commitments import _SCOPE_RULES, _snapshot_ids
+from core.models import Projects, Sessions, SubProjects
 from core.utils import filter_by_context
 
 from .recommendation_state import MAX_CANDIDATES, MAX_ID_LENGTH
@@ -183,7 +183,7 @@ def _commitment_row(commitment, evaluation, candidates, projects_by_id, now):
     }
 
 
-def build_recommendation_candidates(user, selected_context):
+def build_recommendation_candidates(user, selected_context, commitments):
     """Return active, selected-context candidates excluding all running projects."""
     from core.services.timer_suggestions import (
         build_timer_suggestions,
@@ -227,7 +227,7 @@ def build_recommendation_candidates(user, selected_context):
             "signals": [signal],
         }
 
-    suggestions = build_timer_suggestions(user, selected_context)
+    suggestions = build_timer_suggestions(user, selected_context, commitments)
     for group_name in ("commitments", "habits", "recent"):
         for suggestion in suggestions[group_name]:
             project = suggestion["project"]
@@ -287,11 +287,8 @@ def build_recommendation_candidates(user, selected_context):
 
     # A fulfilled commitment is still useful context, and a subproject-only
     # commitment must remain eligible even if it has no recent session.
-    commitments = Commitment.objects.filter(user=user, active=True).select_related(
-        "project", "subproject", "context", "tag"
-    )
-    for commitment in commitments:
-        revision = get_commitment_evaluation(commitment)["revision"]
+    for _, evaluation in commitments:
+        revision = evaluation["revision"]
         for project in active_projects.values():
             own_subs = [sub for sub in project.subprojects.all() if sub.user_id == user.id]
             for subs in [[], *([sub] for sub in own_subs)]:
@@ -316,7 +313,7 @@ def build_recommendation_candidates(user, selected_context):
     return list(by_id.values())
 
 
-def build_recommendation_context(user, selected_context, candidates):
+def build_recommendation_context(user, selected_context, candidates, commitments):
     """Build the account-wide rich state used to score selected-context candidates."""
     now = timezone.now()
     local_now = timezone.localtime(now)
@@ -370,13 +367,9 @@ def build_recommendation_context(user, selected_context, candidates):
         .prefetch_related("subprojects")
         .order_by("start_time", "id")
     )
-    commitments = []
+    commitments = sorted(commitments, key=lambda item: item[0].id)
     target_ids = set()
-    for commitment in Commitment.objects.filter(user=user, active=True).select_related(
-        "project", "subproject", "context", "tag"
-    ).order_by("id"):
-        evaluation = get_commitment_evaluation(commitment, now)
-        commitments.append((commitment, evaluation))
+    for commitment, _ in commitments:
         if commitment.project_id:
             target_ids.add(commitment.project_id)
         if commitment.subproject_id:

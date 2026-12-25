@@ -822,8 +822,11 @@ def reconcile_commitment(commitment) -> None:
     if revision is None:
         return recompute_commitment(commitment)
 
+    # Only the last closed period matters, so start just before the open one.
+    now = timezone.now()
+    open_start = _revision_period_bounds(revision, now)[0].astimezone(dt_timezone.utc)
     closed_periods = _periods_for_replay(
-        revision, state.ledger_start_at, timezone.now()
+        revision, max(state.ledger_start_at, open_start - timedelta(seconds=1)), now
     )
     if not closed_periods:
         return
