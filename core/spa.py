@@ -146,6 +146,7 @@ def bootstrap_payload(request):
         },
         # Flash messages from a redirect into the app (e.g. back from an
         # OAuth connect); the app shows them as toasts. Reading consumes them.
+        # Last on purpose: the service worker cuts them from its saved copy.
         "messages": [
             {"kind": MESSAGE_KINDS.get(message.level, "info"), "text": str(message)}
             for message in messages.get_messages(request)
