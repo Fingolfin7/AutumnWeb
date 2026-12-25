@@ -1,5 +1,4 @@
-/* API v2 answers failures with {"error": {code, message, details}}. Older or
-   non-API endpoints may answer {"error": "..."} or {"detail": "..."}. */
+/* API v2 answers failures with {"error": {code, message, details}}. */
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -21,7 +20,7 @@ export class ApiError extends Error {
     for (const [field, value] of Object.entries(details as Record<string, unknown>)) {
       /* Conflicts carry records (current, unsaved) in details, not messages. */
       if (!Array.isArray(value) && typeof value !== "string") continue;
-      const text = Array.isArray(value) ? value.join(" ") : String(value);
+      const text = Array.isArray(value) ? value.join(" ") : value;
       lines.push(field === "non_field_errors" ? text : `${field}: ${text}`);
     }
     return lines;
@@ -30,8 +29,7 @@ export class ApiError extends Error {
 
 export function toApiError(status: number, body: unknown): ApiError {
   if (body && typeof body === "object") {
-    const record = body as Record<string, unknown>;
-    const error = record.error;
+    const { error } = body as Record<string, unknown>;
     if (error && typeof error === "object") {
       const e = error as Record<string, unknown>;
       return new ApiError(
@@ -41,8 +39,6 @@ export function toApiError(status: number, body: unknown): ApiError {
         e.details,
       );
     }
-    if (typeof error === "string") return new ApiError(status, "error", error);
-    if (typeof record.detail === "string") return new ApiError(status, "error", record.detail);
   }
   return new ApiError(status, "http_" + status, statusText(status));
 }

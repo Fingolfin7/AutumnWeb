@@ -55,7 +55,7 @@ def _apod_text(value):
 @register.simple_tag
 def bing_background():
     """Fetch Bing daily background image"""
-    global _cached_bing_url, _bing_expiry, _cached_bing_data  # ADDED _cached_bing_data
+    global _cached_bing_url, _bing_expiry, _cached_bing_data
     now = timezone.now()
 
     if _cached_bing_url and _bing_expiry and now < _bing_expiry:
@@ -81,9 +81,6 @@ def bing_background():
                 'https://www.bing.com/', data.get('copyrightlink', '')
             ) if data.get('copyrightlink') else '',
         }
-        # OPTIONAL: replace print with logger.debug
-        # logger.debug("Bing metadata: %s", _cached_bing_data)
-
         logger.info("Fetched new Bing background image URL: %s", _cached_bing_url)
         return _cached_bing_url
 
@@ -145,27 +142,7 @@ def nasa_apod_media():
         return _cached_nasa_data
 
 
-@register.simple_tag
-def nasa_apod_background():
-    return nasa_apod_media().get("image_url", "")
-
-
-# Bing metadata tags
-@register.simple_tag
-def bing_background_title():
-    now = timezone.now()
-    if (not _cached_bing_url) or (now >= _bing_expiry):
-        bing_background()  # refresh (also fills _cached_bing_data)
-    return _cached_bing_data.get('title', '')
-
-
 def bing_background_metadata():
     """Return the metadata fetched alongside the current Bing image."""
     bing_background()
     return dict(_cached_bing_data)
-
-
-# NASA metadata tags
-@register.simple_tag
-def nasa_apod_title():
-    return nasa_apod_media().get('title', '')

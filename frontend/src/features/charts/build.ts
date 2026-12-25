@@ -6,10 +6,8 @@ import { bubbleConfig, histogramConfig, radarConfig } from "./analysis";
 import { buildLanes, type LanesModel } from "./lanes";
 import { buildRings, type RingsModel } from "./rings";
 import type { ChartOptions } from "./data";
-import type { AnyConfig, BubbleRow, ChartKind, DailyTotalRow, HeatmapRow, HierarchyNode, HistogramRow, RadarRow, ScatterRow, StatusRow, TallyRow, WordRow } from "./payloads";
-import type { DailySeriesRow } from "./data";
+import type { AnyConfig, BubbleRow, ChartKind, ChartQuery, DailySeriesRow, DailyTotalRow, HeatmapRow, Hierarchy, HistogramRow, RadarRow, ScatterRow, StatusRow, TallyRow, WordRow } from "./payloads";
 
-/* The chart picker's groups, in the old page's order. */
 export const CHART_GROUPS: { label: string; kinds: { value: ChartKind; label: string }[] }[] = [
   { label: "Basic", kinds: [{ value: "pie", label: "Pie" }, { value: "bar", label: "Bar" }, { value: "scatter", label: "Scatter" }, { value: "line", label: "Line" }] },
   { label: "Time", kinds: [{ value: "calendar", label: "Calendar" }, { value: "heatmap", label: "Heatmap" }, { value: "rings", label: "Rings" }] },
@@ -20,10 +18,10 @@ export const CHART_GROUPS: { label: string; kinds: { value: ChartKind; label: st
   { label: "Other", kinds: [{ value: "wordcloud", label: "Wordcloud" }] },
 ];
 
-export const CHART_KINDS: ChartKind[] = CHART_GROUPS.flatMap((group) => group.kinds.map((kind) => kind.value));
+const CHART_KINDS: ChartKind[] = CHART_GROUPS.flatMap((group) => group.kinds.map((kind) => kind.value));
 export const DEFAULT_KIND: ChartKind = "pie";
 
-export function parseKind(value: string | null | undefined): ChartKind {
+export function parseKind(value: string | null): ChartKind {
   return CHART_KINDS.includes(value as ChartKind) ? (value as ChartKind) : DEFAULT_KIND;
 }
 
@@ -35,16 +33,8 @@ export type Built = { type: "chart"; config: AnyConfig } | { type: "wordcloud"; 
 /* The chart_type the server is asked for. "lanes" and "rings" are drawn
    here from the stacked-area and scatter payloads; the server rejects kinds it
    does not know. */
-export function serverKind(kind: ChartKind): ChartKind {
+export function serverKind(kind: ChartKind): ChartQuery["chart_type"] {
   return kind === "lanes" ? "stacked_area" : kind === "rings" ? "scatter" : kind;
-}
-
-/* True when there is nothing worth drawing for this payload. */
-export function isEmptyPayload(kind: ChartKind, data: unknown): boolean {
-  if (!data) return true;
-  if (Array.isArray(data) && !data.length) return true;
-  if (kind === "histogram" && Array.isArray(data)) return (data as HistogramRow[]).every((row) => !Number(row.count));
-  return false;
 }
 
 /* How each kind shows the previous period when comparing, and the key the
@@ -81,10 +71,10 @@ export function valueExtent(kind: ChartKind, data: unknown): [number, number] {
   const values = !Array.isArray(data)
     ? []
     : kind === "calendar"
-      ? (data as DailyTotalRow[]).map((row) => Number(row.hours))
+      ? (data as DailyTotalRow[]).map((row) => row.hours)
       : kind === "heatmap"
-        ? (data as HeatmapRow[]).map((row) => Number(row.average_hours))
-        : (data as WordRow[]).map((row) => Number(row.weight));
+        ? (data as HeatmapRow[]).map((row) => row.average_hours)
+        : (data as WordRow[]).map((row) => row.weight);
   return values.length ? [Math.min(...values), Math.max(...values)] : [0, 0];
 }
 
@@ -92,7 +82,7 @@ export function valueExtent(kind: ChartKind, data: unknown): [number, number] {
    `subprojects` (an explicit project-name filter) swaps scatter, line and
    stacked area for their subproject breakdowns. */
 export function buildChart(kind: ChartKind, data: unknown, options: ChartOptions & { subprojects: boolean }): Built | null {
-  if (isEmptyPayload(kind, data)) return null;
+  if (!data || (Array.isArray(data) && !data.length)) return null;
   const chart = (config: AnyConfig | null): Built | null => (config ? { type: "chart", config } : null);
   const sub = options.subprojects;
   switch (kind) {
@@ -111,7 +101,7 @@ export function buildChart(kind: ChartKind, data: unknown, options: ChartOptions
     case "stacked_area":
       return chart((sub ? stackedAreaSubprojectsConfig : stackedAreaProjectsConfig)(data as DailySeriesRow[], options));
     case "lanes": {
-      const model = buildLanes(data as DailySeriesRow[], { range: options.range, subprojects: sub });
+      const model = buildLanes(data as DailySeriesRow[], options);
       return model && { type: "lanes", model };
     }
     case "rings": {
@@ -121,7 +111,7 @@ export function buildChart(kind: ChartKind, data: unknown, options: ChartOptions
     case "cumulative":
       return chart(cumulativeConfig(data as DailyTotalRow[], options));
     case "treemap":
-      return chart(treemapConfig(data as HierarchyNode | TallyRow[]));
+      return chart(treemapConfig(data as Hierarchy));
     case "status":
       return chart(statusConfig(data as StatusRow[], options));
     case "context":

@@ -53,7 +53,7 @@ export function SubprojectItem({ sub }: { sub: Subproject }) {
         disabled={update.isPending}
         onClick={() => setDone(!done)}
       >
-        <Icon icon={done ? faCheck : faCheck} />
+        <Icon icon={faCheck} />
         <span className="sr-only">{done ? `Reopen ${sub.name}` : `Mark ${sub.name} done`}</span>
       </button>
       <div className="u-grow">

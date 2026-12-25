@@ -2,7 +2,7 @@
    Read once at startup; anything that can change while the app is open is
    fetched through the API instead. */
 export interface Bootstrap {
-  user: { id: number; username: string; email: string };
+  user: { id: number; username: string };
   profile: {
     avatar_url: string;
     timezone: string;
@@ -25,14 +25,13 @@ export interface Bootstrap {
   active_context_id: number | null;
   csrf_token: string;
   static: { leaf: string; insights_empty: string };
-  push: { vapid_public_key: string };
-  debug: boolean;
   /** Django flash messages from the redirect that opened the app. */
-  messages?: { kind: "success" | "info" | "warning" | "error"; text: string }[];
+  messages: { kind: "success" | "info" | "warning" | "error"; text: string }[];
 }
 
-const FALLBACK: Bootstrap = {
-  user: { id: 0, username: "", email: "" },
+/* Tests run without the DOM blob. */
+export const EMPTY_BOOTSTRAP: Bootstrap = {
+  user: { id: 0, username: "" },
   profile: {
     avatar_url: "",
     timezone: "UTC",
@@ -55,19 +54,15 @@ const FALLBACK: Bootstrap = {
   active_context_id: null,
   csrf_token: "",
   static: { leaf: "", insights_empty: "" },
-  push: { vapid_public_key: "" },
-  debug: false,
+  messages: [],
 };
 
 let cached: Bootstrap | null = null;
 
 export function bootstrap(): Bootstrap {
-  if (cached) return cached;
-  const node = document.getElementById("autumn-bootstrap");
-  try {
-    cached = node?.textContent ? (JSON.parse(node.textContent) as Bootstrap) : FALLBACK;
-  } catch {
-    cached = FALLBACK;
+  if (!cached) {
+    const blob = document.getElementById("autumn-bootstrap")?.textContent;
+    cached = blob ? (JSON.parse(blob) as Bootstrap) : EMPTY_BOOTSTRAP;
   }
   return cached;
 }
@@ -75,6 +70,3 @@ export function bootstrap(): Bootstrap {
 /** Window event fired after code rewrites the cached blob in place (a backup
  *  restore), for the parts of the shell that copied it at startup. */
 export const BOOTSTRAP_REFRESHED = "autumn:bootstrap-refreshed";
-
-/* Tests build on the fallback without a DOM blob. */
-export { FALLBACK as EMPTY_BOOTSTRAP };

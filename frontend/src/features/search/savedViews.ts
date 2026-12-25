@@ -14,8 +14,6 @@ export interface SavedView {
   name: string;
   /** The filters as URL parameters (shared names). */
   query: string;
-  from: ViewPage;
-  savedAt: string;
 }
 
 const LIST_KEYS = ["tags", "include_projects", "exclude_projects"] as const;
@@ -58,14 +56,12 @@ function save(views: SavedView[]) {
   for (const listener of listeners) listener();
 }
 
-if (typeof window !== "undefined") {
-  window.addEventListener("storage", (event) => {
-    if (event.key === null || event.key === storageKey()) {
-      cache = load();
-      for (const listener of listeners) listener();
-    }
-  });
-}
+window.addEventListener("storage", (event) => {
+  if (event.key === null || event.key === storageKey()) {
+    cache = load();
+    for (const listener of listeners) listener();
+  }
+});
 
 export function savedViews(): SavedView[] {
   if (!cache) cache = load();
@@ -112,7 +108,7 @@ export function viewForPage(view: Pick<SavedView, "query">, page: ViewPage): { p
 /** Save (or, with an existing name, replace) a view. */
 export function saveView(name: string, params: URLSearchParams, from: ViewPage): SavedView {
   const trimmed = name.trim();
-  const view: SavedView = { id: crypto.randomUUID(), name: trimmed, query: viewQuery(params, from), from, savedAt: new Date().toISOString() };
+  const view: SavedView = { id: crypto.randomUUID(), name: trimmed, query: viewQuery(params, from) };
   const rest = load().filter((existing) => existing.name.toLowerCase() !== trimmed.toLowerCase());
   save([...rest, view].sort((a, b) => a.name.localeCompare(b.name)));
   return view;

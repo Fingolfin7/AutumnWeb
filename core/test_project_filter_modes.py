@@ -1,14 +1,6 @@
-"""Tests for the two-mode project filter.
-
-The Sessions page's picker (now React) sends its ticks to /api/v2/sessions/ as
-``project_ids`` (include) or ``exclude_project_ids``. They are separate fields
-rather than one field plus a mode flag, so an exclude-only request keeps its
-old meaning (old bookmarks and CLI calls must not change behaviour). The other
-half of these pin the order the two lists compose in: include narrows the
-field first, then exclude subtracts. The Projects page applies "include" in the
-browser (frontend/src/features/projects/logic.test.ts); the API side of that
-page is exclude_project_ids. Export takes the sessions fields too.
-"""
+"""The Sessions page's project picker: ``project_ids`` includes,
+``exclude_project_ids`` excludes. They are separate fields so an exclude-only
+request (old bookmarks, CLI calls) keeps its meaning."""
 
 from datetime import timedelta
 
@@ -17,64 +9,39 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Context, Projects, Sessions
+from core.models import Projects, Sessions
 
 
-class ProjectFilterModeTestCase(TestCase):
+class SessionListModeTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="finrod", password="pw")
-        self.context = Context.objects.create(user=self.user, name="Work")
-        self.atlas = Projects.objects.create(
-            user=self.user, name="Atlas API", context=self.context
-        )
-        self.autumn = Projects.objects.create(
-            user=self.user, name="Autumn", context=self.context
-        )
-        self.mirror = Projects.objects.create(
-            user=self.user, name="Mirror", context=self.context
-        )
-        for project in (self.atlas, self.autumn, self.mirror):
-            self._session(project)
+        self.atlas = Projects.objects.create(user=self.user, name="Atlas API")
+        self.autumn = Projects.objects.create(user=self.user, name="Autumn")
+        mirror = Projects.objects.create(user=self.user, name="Mirror")
+        for project in (self.atlas, self.autumn, mirror):
+            end = timezone.now() - timedelta(minutes=30)
+            Sessions.objects.create(
+                user=self.user,
+                project=project,
+                start_time=end - timedelta(minutes=30),
+                end_time=end,
+            )
         self.client.login(username="finrod", password="pw")
 
-    def _session(self, project, minutes_ago=30):
-        end = timezone.now() - timedelta(minutes=minutes_ago)
-        return Sessions.objects.create(
-            user=self.user,
-            project=project,
-            start_time=end - timedelta(minutes=30),
-            end_time=end,
-        )
-
-    def _api(self, name, params, status=200):
-        response = self.client.get(reverse(name), params)
+    def _sessions(self, params, status=200):
+        response = self.client.get(reverse("api_v2:sessions"), params)
         self.assertEqual(response.status_code, status, response.content)
         return response.json()
 
-    def _session_projects(self, params):
-        rows = self._api("api_v2:sessions", params)["sessions"]
-        return {row["project"]["name"] for row in rows}
-
-
-class SessionListModeTests(ProjectFilterModeTestCase):
-    def test_include_keeps_only_the_named_projects(self):
-        self.assertEqual(
-            self._session_projects({"project_ids": str(self.atlas.id)}), {"Atlas API"}
-        )
-
-
     def test_include_narrows_first_then_exclude_subtracts(self):
-        both = {
+        body = self._sessions({
             "project_ids": f"{self.atlas.id},{self.autumn.id}",
             "exclude_project_ids": str(self.autumn.id),
-        }
-        self.assertEqual(self._session_projects(both), {"Atlas API"})
-
+        })
+        self.assertEqual([row["project"]["name"] for row in body["sessions"]], ["Atlas API"])
 
     def test_junk_ids_are_a_validation_error_not_a_500(self):
-        """Query strings are user input. (The old page ignored junk ids; an API
-        client is told, with a field-level error.)"""
-        body = self._api("api_v2:sessions", {"project_ids": "not-a-number"}, status=400)
+        body = self._sessions({"project_ids": "not-a-number"}, status=400)
         self.assertEqual(body["error"]["code"], "validation_error")
         self.assertIn("project_ids", body["error"]["details"])
 
@@ -85,5 +52,5 @@ class SessionListModeTests(ProjectFilterModeTestCase):
         theirs = Projects.objects.create(user=other, name="Forge")
         for field in ("project_ids", "exclude_project_ids"):
             with self.subTest(field=field):
-                body = self._api("api_v2:sessions", {field: str(theirs.id)}, status=400)
+                body = self._sessions({field: str(theirs.id)}, status=400)
                 self.assertIn(field, body["error"]["details"])

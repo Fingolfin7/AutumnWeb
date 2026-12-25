@@ -11,17 +11,16 @@ import {
   usePreferences,
   useSchedules,
   useSnoozeSchedule,
-  type NotificationPreference,
   type SnoozeChoice,
 } from "./api";
 import { BrowserPush } from "./BrowserPush";
 import { clockText, formatInstant } from "./dates";
 import { PreferencesForm, WEEKDAYS } from "./PreferencesForm";
 import { ScheduleEditor } from "./ScheduleEditor";
-import { CADENCE_LABEL, toPayload, formFromSchedule, type Schedule } from "./scheduleForm";
+import { CADENCE_OPTIONS, toPayload, formFromSchedule, type Schedule } from "./scheduleForm";
 
-/* Notifications (templates/core/notifications.html): what Autumn will send,
-   the planned reminders, and delivery to this browser. */
+/* Notifications: what Autumn will send, the planned reminders, and delivery to
+   this browser. */
 export default function NotificationsPage() {
   const schedules = useSchedules();
   const preferences = usePreferences();
@@ -36,7 +35,8 @@ export default function NotificationsPage() {
   const toast = useToast();
 
   /* An ?edit= for a reminder that no longer exists (cancelled elsewhere). */
-  const missing = !!editId && schedules.isSuccess && !schedules.isFetching && !editing;
+  const settled = schedules.isSuccess && !schedules.isFetching;
+  const missing = !!editId && settled && !editing;
   useEffect(() => {
     if (!missing) return;
     toast.info("That reminder no longer exists.");
@@ -46,8 +46,7 @@ export default function NotificationsPage() {
   /* ?snooze= / ?cancel= open that dialog: a reminder notification's Snooze
      action lands here (via /notifications/schedules/<id>/snooze/). */
   const actionParam = params.has("snooze") ? "snooze" : params.has("cancel") ? "cancel" : null;
-  const actionId = actionParam ? Number(params.get(actionParam)) || null : null;
-  const settled = schedules.isSuccess && !schedules.isFetching;
+  const actionId = actionParam && Number(params.get(actionParam));
   useEffect(() => {
     if (!actionParam || !settled) return;
     const target = schedules.data?.schedules.find((item) => item.id === actionId);
@@ -71,7 +70,7 @@ export default function NotificationsPage() {
         </div>
       </div>
 
-      <section className="slab slab-pad nx-rail-slab" aria-labelledby="next-week-title">
+      <section className="slab slab-pad" aria-labelledby="next-week-title">
         <div className="nx-section-head">
           <h2 className="nx-title" id="next-week-title">
             Next 7 days
@@ -81,7 +80,7 @@ export default function NotificationsPage() {
       </section>
 
       <div className="nx-columns">
-        <section className="slab nx-active-schedules" aria-labelledby="active-schedules-title">
+        <section className="slab" aria-labelledby="active-schedules-title">
           <div className="slab-pad nx-section-head">
             <h2 className="nx-title" id="active-schedules-title">
               Scheduled reminders
@@ -115,7 +114,7 @@ export default function NotificationsPage() {
 
         <div ref={editorRef}>
           {editId && !editing ? (
-            <section className="slab slab-pad nx-schedule-editor" aria-label="Edit reminder">
+            <section className="slab slab-pad" aria-label="Edit reminder">
               {schedules.isError ? <ErrorState error={schedules.error} onRetry={() => void schedules.refetch()} /> : <Skeleton lines={4} />}
             </section>
           ) : (
@@ -181,7 +180,7 @@ function Rail({
   timezone: string;
 }) {
   const upcoming = schedules.data?.upcoming ?? [];
-  const preference: NotificationPreference | undefined = preferences.data;
+  const preference = preferences.data;
   return (
     <div className="nx-rail" role="list" aria-label="Notification lanes for the next seven days">
       <section className="nx-lane nx-lane--planned" role="listitem" aria-labelledby="lane-planned">
@@ -285,7 +284,7 @@ function ScheduleRow({
         </div>
         <p>{schedule.message || "A focused session"}</p>
         <small className="muted">
-          <span className="mono">{clockText(schedule.local_time)}</span> · {CADENCE_LABEL[schedule.cadence] ?? schedule.cadence} · next{" "}
+          <span className="mono">{clockText(schedule.local_time)}</span> · {CADENCE_OPTIONS.find((option) => option.value === schedule.cadence)?.label ?? schedule.cadence} · next{" "}
           <span className="mono">{formatInstant(schedule.next_fire_at, schedule.timezone || timezone)}</span>
           {schedule.snoozed_until ? <> · snoozed</> : null}
         </small>
@@ -341,7 +340,7 @@ function SnoozeDialog({ schedule, onClose }: { schedule: Schedule | null; onClos
           toast.success(`Reminder snoozed to ${formatInstant(updated.snoozed_until ?? updated.next_fire_at, updated.timezone || bootstrap().profile.timezone)}.`);
           onClose();
         },
-        onError: (failure) => setError(failure instanceof Error ? failure.message : "Could not snooze this reminder."),
+        onError: (failure) => setError(failure.message),
       },
     );
   };
@@ -409,7 +408,7 @@ function CancelDialog({ schedule, onClose }: { schedule: Schedule | null; onClos
         },
         onError: (failure) => {
           onClose();
-          toast.error(failure instanceof Error ? failure.message : "Could not cancel this schedule.");
+          toast.error(failure.message);
         },
       },
     );

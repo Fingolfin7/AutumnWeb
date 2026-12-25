@@ -1,8 +1,4 @@
-"""Search means the same thing on every surface that browses tracked work.
-
-These ran against the old Projects, Sessions and Charts pages; the React pages
-read the same rules through /api/v2/projects/, /api/v2/sessions/ and
-/api/v2/reports/charts/ (core.search is shared)."""
+"""Search means the same thing on every surface that browses tracked work."""
 
 from datetime import timedelta
 
@@ -85,7 +81,6 @@ class ContentSearchTests(TestCase):
                 self.assertEqual(response.status_code, 200, response.content)
                 self.assertEqual({row["id"] for row in response.json()["sessions"]}, expected)
                 self.assertEqual(response.json()["total"], len(expected))
-
 
     def test_chart_search_uses_matching_sessions(self):
         response = self.client.get(

@@ -15,7 +15,7 @@ vi.mock("./api", () => ({
 
 it("saves and removes only the selected provider key", async () => {
   actions.put.mockResolvedValue({}); actions.remove.mockResolvedValue({});
-  const prefs = { configured_api_keys: { gemini: false, openai: true, openai_chatgpt: false, claude: false }, openai_source: "profile" } as unknown as Prefs;
+  const prefs = { configured_api_keys: { gemini: false, openai: true, openai_chatgpt: false, claude: false } } as unknown as Prefs;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><AiSection prefs={prefs} searchRanker="off" onSearchRanker={vi.fn()} luna="low" onLuna={vi.fn()} errors={{}} /></QueryClientProvider>);
   fireEvent.click(screen.getByText("Gemini"));
@@ -32,7 +32,7 @@ it("saves and removes only the selected provider key", async () => {
 
 it("keeps an unsaved key available when the provider action fails", async () => {
   actions.put.mockRejectedValueOnce(new Error("Connection failed"));
-  const prefs = { configured_api_keys: { gemini: false, openai: false, openai_chatgpt: false, claude: false }, openai_source: null } as unknown as Prefs;
+  const prefs = { configured_api_keys: { gemini: false, openai: false, openai_chatgpt: false, claude: false } } as unknown as Prefs;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(<QueryClientProvider client={client}><AiSection prefs={prefs} searchRanker="off" onSearchRanker={vi.fn()} luna="low" onLuna={vi.fn()} errors={{}} /></QueryClientProvider>);
   fireEvent.click(screen.getByText("Claude"));

@@ -54,10 +54,10 @@ class V2CommitmentsTests(TestCase):
         self.assertEqual(filters["include_tag_ids"], [])
         self.assertEqual(len(filters), 8)
 
-    def create_payload(self, project=None, **overrides):
+    def create_payload(self, **overrides):
         payload = {
             "aggregation_type": "project",
-            "project_id": (project or self.project).pk,
+            "project_id": self.project.pk,
             "commitment_type": "time",
             "period": "daily",
             "start_date": "2026-01-01",
@@ -70,10 +70,10 @@ class V2CommitmentsTests(TestCase):
         payload.update(overrides)
         return payload
 
-    def create_commitment(self, project=None, **overrides):
+    def create_commitment(self, **overrides):
         response = self.client.post(
             reverse("api_v2:commitments"),
-            self.create_payload(project, **overrides),
+            self.create_payload(**overrides),
             format="json",
         )
         self.assertEqual(response.status_code, 201, response.content)
@@ -266,7 +266,6 @@ class V2CommitmentsTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 1, 1, 13, tzinfo=UTC),
             end_time=datetime(2026, 1, 1, 15, tzinfo=UTC),
-            is_active=False,
         )
         url = reverse("api_v2:commitment-restart", args=[commitment["id"]])
         with freeze_time("2026-01-02 13:00:00+00:00"):
@@ -401,7 +400,6 @@ class V2CommitmentsTests(TestCase):
         self.assertEqual(detail.status_code, 200)
         self.assertEqual(detail.json()["balance"], 600.0)
 
-
     @freeze_time("2026-04-01 12:00:00+00:00")
     def test_session_patch_pre_anchor_warning_conditions(self):
         commitment = self.create_commitment(start_date="2026-04-01").json()
@@ -410,7 +408,6 @@ class V2CommitmentsTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 3, 30, 8, tzinfo=UTC),
             end_time=datetime(2026, 3, 30, 9, tzinfo=UTC),
-            is_active=False,
         )
         response = self.client.patch(
             reverse("api_v2:session-detail", args=[before_anchor.pk]),
@@ -426,7 +423,6 @@ class V2CommitmentsTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 3, 31, 8, tzinfo=UTC),
             end_time=datetime(2026, 3, 31, 9, tzinfo=UTC),
-            is_active=False,
         )
         response = self.client.delete(
             reverse("api_v2:session-detail", args=[deleted_before_anchor.pk]),
@@ -440,7 +436,6 @@ class V2CommitmentsTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 4, 1, 13, tzinfo=UTC),
             end_time=datetime(2026, 4, 1, 14, tzinfo=UTC),
-            is_active=False,
         )
         with freeze_time("2026-04-02 12:00:00+00:00"):
             response = self.client.patch(
@@ -460,7 +455,6 @@ class V2CommitmentsTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 3, 29, 8, tzinfo=UTC),
             end_time=datetime(2026, 3, 29, 9, tzinfo=UTC),
-            is_active=False,
         )
         response = self.client.patch(
             reverse("api_v2:session-detail", args=[no_commitment.pk]),
@@ -484,8 +478,6 @@ class V2CommitmentRestartScopeTests(TestCase):
         self.client.force_authenticate(self.user)
 
     def test_restart_with_a_new_scope_keeps_the_balance(self):
-        from core.models import Context
-
         new_context = Context.objects.create(user=self.user, name="Exercise")
         commitment = Commitment.objects.create(
             user=self.user,
@@ -529,8 +521,6 @@ class V2CommitmentRestartScopeTests(TestCase):
         )
 
     def test_a_scope_that_belongs_to_someone_else_is_not_found(self):
-        from core.models import Context
-
         other = User.objects.create_user(username="v2-other-scope", email="o@example.com")
         foreign = Context.objects.create(user=other, name="Theirs")
         commitment = Commitment.objects.create(

@@ -10,7 +10,7 @@ import type { SessionRow } from "./api";
 /* The project's latest finished session, through the same list endpoint as
    the journal. Under ["sessions"], so logging, stopping or editing a session
    refreshes it. A project made offline has no server id yet: nothing to ask. */
-export function useLastSession(projectId: number) {
+function useLastSession(projectId: number) {
   return useQuery({
     queryKey: keys.sessions({ last: projectId }),
     enabled: projectId > 0,

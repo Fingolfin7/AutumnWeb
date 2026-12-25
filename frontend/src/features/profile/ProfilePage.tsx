@@ -7,7 +7,7 @@ import { AppLink, urls } from "@/app/links";
 import { useToast } from "@/app/toasts";
 import { bootstrap } from "@/bootstrap";
 import { keys } from "@/api/keys";
-import { ApiError, errorMessage } from "@/api/errors";
+import { errorMessage } from "@/api/errors";
 import {
   fetchPreferences,
   meKeys,
@@ -20,6 +20,7 @@ import {
   useAccount,
   useProfilePreferences,
   useSocialAccounts,
+  type SocialAccounts,
 } from "./api";
 import {
   accountChanges,
@@ -45,11 +46,12 @@ import { applyAvatar, applyBackground, applyDimming, applyPrefs, refreshBootstra
 import { SocialConnectForms, SocialSection } from "./SocialSection";
 import { SimilaritySlider } from "@/features/search/SimilaritySlider";
 import { similarityScale } from "@/features/search/similarity";
+import { DeskHead } from "@/features/contexts-tags/ui";
 import "./profile.css";
 
-/* Profile (users/templates/users/profile.html): account, avatar, backdrop,
+/* The Settings sections kept on the profile: account, avatar, backdrop,
    defaults, LLM connections, connected logins. */
-export default function ProfilePage({ section = "account" }: { section?: "account" | "appearance" | "defaults" | "search" | "ai" }) {
+export default function ProfilePage({ section }: { section: SaveScope }) {
   const account = useAccount();
   const prefs = useProfilePreferences();
   const social = useSocialAccounts();
@@ -63,11 +65,7 @@ export default function ProfilePage({ section = "account" }: { section?: "accoun
 
   return (
     <>
-      <div className="desk-head">
-        <div>
-          <h1 className="page-title">{{ account: "Account", appearance: "Appearance", defaults: "Reporting defaults", search: "Search preferences", ai: "AI connections" }[section]}</h1>
-        </div>
-      </div>
+      <DeskHead title={{ account: "Account", appearance: "Appearance", defaults: "Reporting defaults", search: "Search preferences", ai: "AI connections" }[section]} />
       {failed ? (
         <ErrorState
           error={account.error ?? prefs.error}
@@ -101,10 +99,10 @@ function ProfileEditor({
   social,
   section,
 }: {
-  section: "account" | "appearance" | "defaults" | "search" | "ai";
+  section: SaveScope;
   account: Account;
   prefs: Prefs;
-  social: ReturnType<typeof useSocialAccounts>["data"] & object;
+  social: SocialAccounts;
 }) {
   const toast = useToast();
   const qc = useQueryClient();
@@ -177,7 +175,7 @@ function ProfileEditor({
     let didSomething = false;
 
     /* One failed part must not stop the others; each reports its own fields. */
-    const attempt = async <T,>(scope: string | null, run: () => Promise<T>): Promise<T | undefined> => {
+    const attempt = async <T,>(imageField: string | null, run: () => Promise<T>): Promise<T | undefined> => {
       try {
         const result = await run();
         didSomething = true;
@@ -185,16 +183,14 @@ function ProfileEditor({
       } catch (error) {
         const { fields, general: message } = detailsOf(error);
         for (const [field, lines] of Object.entries(fields)) {
-          const key = scope && (field === "image" || field === "key") ? scope : field;
+          const key = imageField && field === "image" ? imageField : field;
           (found[key] ??= []).push(...lines);
         }
         if (message) general.push(message);
-        else if (!Object.keys(fields).length && error instanceof ApiError) general.push(error.message);
         return undefined;
       }
     };
 
-    let accountOk = true;
     let prefsOk = true;
 
     if (scope === "account" && avatarFile) {
@@ -206,16 +202,13 @@ function ProfileEditor({
     }
 
     const accountPatch = scope === "account" ? accountChanges(accountD, account) : null;
-    let newAccount: Account | undefined;
     if (accountPatch) {
-      newAccount = await attempt(null, () => patchAccount(accountPatch));
-      accountOk = !!newAccount;
+      const newAccount = await attempt(null, () => patchAccount(accountPatch));
       if (newAccount) {
         qc.setQueryData(meKeys.account(), newAccount);
         bootstrap().user.username = newAccount.username;
-        bootstrap().user.email = newAccount.email;
         setAccountD(current => {
-          const next = accountDraft(newAccount!);
+          const next = accountDraft(newAccount);
           return Object.fromEntries(Object.entries(current).map(([key, value]) => [key, value === accountD[key as keyof AccountDraft] ? next[key as keyof AccountDraft] : value])) as unknown as AccountDraft;
         });
       }
@@ -227,8 +220,8 @@ function ProfileEditor({
         if (result) setBackgroundFile(current => current === backgroundFile ? null : current);
         else prefsOk = false;
       } else if (removeBg && prefs.background.mode === "upload") {
-        const result = await attempt(null, () => removeBackground());
-        if (result !== undefined) setRemoveBg(false);
+        const result = await attempt(null, removeBackground);
+        if (result) setRemoveBg(false);
         else prefsOk = false;
       }
     }
@@ -266,7 +259,7 @@ function ProfileEditor({
 
     setErrors(found);
     setSaving(false);
-    if (Object.keys(found).length || general.length || !accountOk) {
+    if (Object.keys(found).length || general.length) {
       setSaveFailed(true);
       toast.error(general[0] ?? "Some changes could not be saved. Check the highlighted fields.");
     } else if (didSomething && !automatic) {
@@ -289,7 +282,6 @@ function ProfileEditor({
     }, 800);
     return () => window.clearTimeout(timer);
   }, [section, saving, fingerprint, pendingScope, retryVersion]);
-  const Defaults = "form";
   const dateRanges = [
     {
       id: "default_filter",
@@ -317,7 +309,7 @@ function ProfileEditor({
           <div className="profile-account-grid">
             <div className="profile-avatar-panel">
               {avatarPreview || customAvatar ? <img
-                className="profile-pic profile-avatar-large"
+                className="profile-avatar-large"
                 src={avatarPreview ?? prefs.avatar_url}
                 alt={`${account.username} profile picture`}
               /> : <span className="profile-avatar-monogram">{account.username.slice(0, 1).toUpperCase()}</span>}
@@ -455,7 +447,7 @@ function ProfileEditor({
         />
         </form> : null}
 
-        {section === "defaults" || ((section === "search" || section === "ai") && prefs.ai_features_enabled && prefs.configured_api_keys.openai) ? <Defaults className="slab slab-pad" onSubmit={(event: FormEvent) => { event.stopPropagation(); void onSubmit(event, section === "defaults" ? "defaults" : "search"); }}>
+        {section === "defaults" || ((section === "search" || section === "ai") && prefs.ai_features_enabled && prefs.configured_api_keys.openai) ? <form className="slab slab-pad" onSubmit={(event) => void onSubmit(event, section === "defaults" ? "defaults" : "search")}>
           {section !== "defaults" ? <SlabHead title="Related search" /> : null}
           <div className="profile-defaults-grid">
             {section === "defaults" ? dateRanges.map((range) => {
@@ -473,7 +465,7 @@ function ProfileEditor({
               return (
                 <div key={range.id} className="profile-default-item">
                   <label htmlFor={`${range.id}_preset`}>{range.label}</label>
-                  <select id={`${range.id}_preset`} value={custom ? "custom" : match!.key} onChange={event => {
+                  <select id={`${range.id}_preset`} value={custom ? "custom" : match.key} onChange={event => {
                     const preset = presets.find(item => item.key === event.target.value);
                     setCustomRanges(current => preset ? current.filter(id => id !== range.id) : [...current.filter(id => id !== range.id), range.id]);
                     if (preset) patchPrefsDraft({ [range.unitKey]: preset.unit, [range.valueKey]: preset.value } as Partial<PrefsDraft>);
@@ -487,7 +479,7 @@ function ProfileEditor({
                       type="number"
                       min={1}
                       max={1000}
-                      className="profile-default-number profile-default-value"
+                      className="profile-default-value"
                       value={prefsD[range.valueKey]}
                       disabled={isToDate(unit)}
                       onChange={(event) =>
@@ -498,7 +490,7 @@ function ProfileEditor({
                     />
                     <select
                       aria-label={`${range.label} unit`}
-                      className="profile-default-select profile-default-unit"
+                      className="profile-default-unit"
                       value={unit}
                       onChange={(event) =>
                         patchPrefsDraft({
@@ -527,7 +519,6 @@ function ProfileEditor({
                   type="number"
                   min={1}
                   max={100}
-                  className="profile-default-number"
                   value={prefsD.chartCount}
                   onChange={(event) => patchPrefsDraft({ chartCount: event.target.value })}
                 />
@@ -560,7 +551,7 @@ function ProfileEditor({
               </div>
             ) : null}
           </div>
-        </Defaults> : null}
+        </form> : null}
 
         {(section === "search" || section === "ai") && prefs.ai_features_enabled && !prefs.configured_api_keys.openai ? <p className="slab slab-pad">Connect an OpenAI API key in <AppLink className="btn btn--quiet" href="/settings/ai/">AI connections</AppLink> to find related sessions by meaning.</p> : null}
         {section === "ai" && !prefs.ai_features_enabled ? <p className="slab slab-pad">AI features are turned off on this Autumn instance. Connected apps can still be managed below.</p> : null}

@@ -4,10 +4,9 @@ import json
 import logging
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
-from django.core.exceptions import ObjectDoesNotExist, RequestDataTooBig
+from django.core.exceptions import RequestDataTooBig
 from django.core.handlers.wsgi import WSGIRequest
 from django.http import HttpResponse, JsonResponse
 from django.urls import resolve
@@ -18,6 +17,7 @@ from rest_framework.authentication import BaseAuthentication
 from oauth2_provider.oauth2_backends import get_oauthlib_core
 
 from core.models import MCPAccountLink, MCPGrant
+from core.utils import user_timezone
 
 logger = logging.getLogger(__name__)
 MAX_BODY = 1024 * 1024
@@ -52,13 +52,6 @@ def _tool_result(value, failed=False):
             **({"isError": True} if failed else {})}
 
 
-def _zone(user):
-    try:
-        return ZoneInfo(user.profile.timezone)
-    except (AttributeError, ObjectDoesNotExist, ZoneInfoNotFoundError, ValueError):
-        return ZoneInfo(settings.TIME_ZONE)
-
-
 class _GrantAuthentication(BaseAuthentication):
     """Used only by the internally constructed request, never an HTTP auth class."""
     def authenticate(self, request):
@@ -90,7 +83,7 @@ def _dispatch(op, args, user):
     match = resolve(path)
     if match.namespace != "api_v2":
         raise ValueError("Invalid MCP operation")
-    with timezone.override(_zone(user)):
+    with timezone.override(user_timezone(user)):
         response = match.func.cls.as_view(authentication_classes=[_GrantAuthentication])(
             internal, *match.args, **match.kwargs
         )
@@ -101,11 +94,10 @@ def _dispatch(op, args, user):
 
 
 def _call(grant, name, args):
-    accounts = grant.accounts.select_related("user", "user__profile").filter(user__is_active=True)
-    if grant.oauth_application_id:
-        # Unlinking an account takes effect even for an already-issued access token.
-        linked = set(MCPAccountLink.objects.filter(owner=grant.owner).values_list("user_id", flat=True))
-        accounts = [item for item in accounts if item.user_id == grant.owner_id or item.user_id in linked]
+    # Unlinking an account takes effect even for an already-issued access token.
+    linked = set(MCPAccountLink.objects.filter(owner=grant.owner).values_list("user_id", flat=True))
+    accounts = [item for item in grant.accounts.select_related("user", "user__profile").filter(user__is_active=True)
+                if item.user_id == grant.owner_id or item.user_id in linked]
     if name == "list_accounts":
         if args:
             return _tool_result({"error": "list_accounts accepts no arguments."}, True)
@@ -113,7 +105,7 @@ def _call(grant, name, args):
             "default_account": grant.default_account,
             "access": "read_write" if grant.allow_writes else "read_only",
             "expires_at": grant.expires_at.isoformat(),
-            "accounts": [{"name": item.name, "username": item.user.username, "timezone": str(_zone(item.user))}
+            "accounts": [{"name": item.name, "username": item.user.username, "timezone": str(user_timezone(item.user))}
                          for item in accounts],
         })
     op = BY_NAME.get(name)
@@ -210,10 +202,9 @@ def mcp_endpoint(request):
     modern = modern_claim is not None
     if modern:
         if modern_claim != MODERN_VERSION:
-            response = _error(request_id, -32022, "Unsupported protocol version", 400)
-            payload = json.loads(response.content)
-            payload["error"]["data"] = {"supported": [MODERN_VERSION], "requested": modern_claim}
-            return _response(payload, 400)
+            return _response({"jsonrpc": "2.0", "id": request_id, "error": {
+                "code": -32022, "message": "Unsupported protocol version",
+                "data": {"supported": [MODERN_VERSION], "requested": modern_claim}}}, 400)
         info = meta.get(META_PREFIX + "clientInfo")
         capabilities = meta.get(META_PREFIX + "clientCapabilities")
         if (request.headers.get("MCP-Protocol-Version", modern_claim) != modern_claim

@@ -15,32 +15,22 @@ from .utils import (
 )
 
 
+def _aware(text, fmt="%m-%d-%Y"):
+    return timezone.make_aware(datetime.strptime(text, fmt))
+
+
 def _iter_import_format1(
-    user,
-    data: dict,
-    *,
-    force=False,
-    merge=False,
-    tolerance=2,
-    verbose=False,
-    autumn_import=False,
-    import_into_context=None,
+    user, data, *, force, merge, tolerance, verbose, autumn_import, import_into_context
 ):
-    """Import exported project data for ``user``, yielding progress messages.
+    summary = {
+        "projects_created": 0,
+        "projects_updated": 0,
+        "sessions_imported": 0,
+        "skipped": [],
+    }
 
-    Generator: yields the same human-readable messages the streaming import
-    view reports to the browser, as they happen. Its return value (available
-    via ``StopIteration.value`` or the ``run_import`` wrapper) is the import
-    summary dict.
-    """
-    skipped = []
-    projects_created = 0
-    projects_updated = 0
-    sessions_imported = 0
-
-    total_projects = len(data.items())
     for idx, (project_name, project_data) in enumerate(data.items(), 1):
-        yield (f"Processing project {idx}/{total_projects}: {project_name}")
+        yield (f"Processing project {idx}/{len(data)}: {project_name}")
 
         project = Projects.objects.filter(name=project_name, user=user).first()
 
@@ -49,20 +39,18 @@ def _iter_import_format1(
                 yield (
                     f"Force option enabled - deleting existing project '{project_name}'"
                 )
-                # Only delete projects belonging to the current user to avoid
-                # removing other users' projects.
                 DestructiveMutationService.delete_project(
                     user=user, project_name=project_name
                 )
                 project = None
             elif merge:
-                projects_updated += 1
+                summary["projects_updated"] += 1
                 if verbose:
                     yield (
                         f"Merging new sessions and subprojects into '{project_name}'..."
                     )
             else:
-                skipped.append(project_name)
+                summary["skipped"].append(project_name)
                 yield (f"Skipping existing project: {project_name}")
                 continue
 
@@ -70,38 +58,20 @@ def _iter_import_format1(
             project = Projects.objects.create(
                 user=user,
                 name=project_name,
-                start_date=timezone.make_aware(
-                    datetime.strptime(project_data["Start Date"], "%m-%d-%Y")
-                ),
-                last_updated=timezone.make_aware(
-                    datetime.strptime(project_data["Last Updated"], "%m-%d-%Y")
-                ),
-                description=project_data["Description"]
-                if "Description" in project_data
-                else "",
+                start_date=_aware(project_data["Start Date"]),
+                last_updated=_aware(project_data["Last Updated"]),
+                description=project_data.get("Description", ""),
                 context=import_into_context,
             )
-            projects_created += 1
+            summary["projects_created"] += 1
 
-            if "Status" in project_data:
-                # Handle old versions from before the status field was added.
-                status_tuple = next(
-                    (
-                        status
-                        for status in status_choices
-                        if status[0] == project_data["Status"]
-                    ),
-                    None,
-                )
-
-                if status_tuple:
-                    project.status = status_tuple[0]
-                else:
+            if "Status" in project_data:  # Older exports lack it.
+                if project_data["Status"] not in [value for value, _ in status_choices]:
                     raise ValueError(f"Invalid status: {project_data['Status']}")
-            project.save(update_fields=["status"])
+                project.status = project_data["Status"]
+                project.save(update_fields=["status"])
 
-        # Apply context/tags (backwards compatible). If importing into a
-        # context, don't let the file override it.
+        # If importing into a context, don't let the file override it.
         if import_into_context is not None:
             sanitized_project_data = dict(project_data)
             sanitized_project_data.pop("Context", None)
@@ -112,21 +82,13 @@ def _iter_import_format1(
             user=user,
             project=project,
             project_data=sanitized_project_data,
-            merge=bool(
-                merge
-                and Projects.objects.filter(
-                    name=project_name,
-                    user=user,
-                ).exists()
-            ),
+            merge=merge,
         )
 
-        # Existing project + merge: optionally force it under the chosen context.
-        if merge and project is not None and import_into_context is not None:
+        if merge and import_into_context is not None:
             project.context = import_into_context
             project.save(update_fields=["context"])
 
-        # Process subprojects.
         total_subprojects = len(project_data["Sub Projects"])
         project_latest_activity = derived_project_last_updated(
             user, [project.pk]
@@ -135,49 +97,26 @@ def _iter_import_format1(
         if verbose and total_subprojects > 0:
             yield (f"Processing {total_subprojects} subprojects for {project_name}")
 
-        for subproject_name, subproject_time in project_data["Sub Projects"].items():
-            subproject_name_lower = subproject_name.lower()
+        for subproject_name, subproject_data in project_data["Sub Projects"].items():
             if autumn_import:
-                subproject, created = SubProjects.objects.get_or_create(
-                    user=user,
-                    name=subproject_name_lower,
-                    parent_project=project,
-                    defaults={
-                        "start_date": project.start_date,
-                        "last_updated": project_latest_activity,
-                        "total_time": 0.0,
-                        "description": "",
-                    },
-                )
+                # The CLI's own files hold only each subproject's total time.
+                defaults = {
+                    "start_date": project.start_date,
+                    "last_updated": project_latest_activity,
+                    "description": "",
+                }
             else:
-                subproject, created = SubProjects.objects.get_or_create(
-                    user=user,
-                    name=subproject_name_lower,
-                    parent_project=project,
-                    defaults={
-                        "start_date": timezone.make_aware(
-                            datetime.strptime(
-                                project_data["Sub Projects"][subproject_name][
-                                    "Start Date"
-                                ],
-                                "%m-%d-%Y",
-                            )
-                        ),
-                        "last_updated": timezone.make_aware(
-                            datetime.strptime(
-                                project_data["Sub Projects"][subproject_name][
-                                    "Last Updated"
-                                ],
-                                "%m-%d-%Y",
-                            )
-                        ),
-                        "description": project_data["Sub Projects"][subproject_name][
-                            "Description"
-                        ]
-                        if "Description" in project_data["Sub Projects"][subproject_name]
-                        else "",
-                    },
-                )
+                defaults = {
+                    "start_date": _aware(subproject_data["Start Date"]),
+                    "last_updated": _aware(subproject_data["Last Updated"]),
+                    "description": subproject_data.get("Description", ""),
+                }
+            _, created = SubProjects.objects.get_or_create(
+                user=user,
+                name=subproject_name.lower(),
+                parent_project=project,
+                defaults=defaults,
+            )
 
             if created and verbose:
                 yield (
@@ -185,22 +124,15 @@ def _iter_import_format1(
                     f"'{project_name}'"
                 )
 
-        # Process sessions.
         total_sessions = len(project_data["Session History"])
         yield (f"Processing {total_sessions} sessions for {project_name}")
 
-        for session_idx, session_data in enumerate(project_data["Session History"], 1):
-            start_time = timezone.make_aware(
-                datetime.strptime(
-                    f"{session_data['Date']} {session_data['Start Time']}",
-                    "%m-%d-%Y %H:%M:%S",
-                )
+        for session_data in project_data["Session History"]:
+            start_time = _aware(
+                f"{session_data['Date']} {session_data['Start Time']}", "%m-%d-%Y %H:%M:%S"
             )
-            end_time = timezone.make_aware(
-                datetime.strptime(
-                    f"{session_data['Date']} {session_data['End Time']}",
-                    "%m-%d-%Y %H:%M:%S",
-                )
+            end_time = _aware(
+                f"{session_data['Date']} {session_data['End Time']}", "%m-%d-%Y %H:%M:%S"
             )
 
             subproject_names = [
@@ -230,26 +162,25 @@ def _iter_import_format1(
             session_subprojects = []
             for subproject_name in subproject_names:
                 try:
-                    subproject = SubProjects.objects.get(
-                        user=user, name=subproject_name, parent_project=project
+                    session_subprojects.append(
+                        SubProjects.objects.get(
+                            user=user, name=subproject_name, parent_project=project
+                        )
                     )
-                    session_subprojects.append(subproject)
                 except SubProjects.DoesNotExist:
                     yield (
                         f"Warning: Subproject not found: {subproject_name}. Subproject "
                         f"will not be added to session."
                     )
-                    continue
             SessionMutationService.create_session(
                 user=user,
                 project=project,
                 start_time=start_time,
                 end_time=end_time,
-                is_active=False,
                 note=note,
                 subprojects=session_subprojects,
             )
-            sessions_imported += 1
+            summary["sessions_imported"] += 1
 
         yield ("\n\n")
 
@@ -261,12 +192,10 @@ def _iter_import_format1(
             project.save(update_fields=["start_date"])
 
             for subproject in project.subprojects.all():
-                earliest_start, latest_end = sessions_get_earliest_latest(
+                earliest_start, _ = sessions_get_earliest_latest(
                     subproject.sessions.all()
                 )
-                subproject.start_date = (
-                    earliest_start if earliest_start else project.start_date
-                )
+                subproject.start_date = earliest_start or project.start_date
                 subproject.save(update_fields=["start_date"])
 
         # Imports may also change project/context metadata without writing a
@@ -285,26 +214,14 @@ def _iter_import_format1(
                     f"expected {project_data['Total Time']}, got {tally}. "
                     f"Mismatch: {mismatch}"
                 )
-                return {
-                    "projects_processed": idx,
-                    "projects_created": projects_created,
-                    "projects_updated": projects_updated,
-                    "sessions_imported": sessions_imported,
-                    "skipped": skipped,
-                }
+                return summary
 
-    if skipped:
-        yield (f"Import completed with skipped projects: {', '.join(skipped)}")
+    if summary["skipped"]:
+        yield (f"Import completed with skipped projects: {', '.join(summary['skipped'])}")
     else:
         yield ("Import completed successfully!")
 
-    return {
-        "projects_processed": total_projects,
-        "projects_created": projects_created,
-        "projects_updated": projects_updated,
-        "sessions_imported": sessions_imported,
-        "skipped": skipped,
-    }
+    return summary
 
 
 def iter_import(
@@ -318,7 +235,11 @@ def iter_import(
     autumn_import=False,
     import_into_context=None,
 ):
-    """Detect the portable envelope while preserving legacy format-1 behavior."""
+    """Import an export of either format for ``user``.
+
+    Yields the progress messages the import page shows, as they happen, and
+    returns the summary dict (``StopIteration.value``, or use ``run_import``).
+    """
     if isinstance(data, dict) and data.get("format") == 2:
         yield "Validating format-2 import batch"
         summary = import_format2(
@@ -343,37 +264,11 @@ def iter_import(
     )
 
 
-def run_import(
-    user,
-    data: dict,
-    *,
-    force=False,
-    merge=False,
-    tolerance=2,
-    verbose=False,
-    autumn_import=False,
-    import_into_context=None,
-    progress=None,
-) -> dict:
-    """Non-streaming wrapper around ``iter_import``.
-
-    Consumes the generator, forwarding each progress message to the optional
-    ``progress`` callable, and returns the import summary dict.
-    """
-    gen = iter_import(
-        user,
-        data,
-        force=force,
-        merge=merge,
-        tolerance=tolerance,
-        verbose=verbose,
-        autumn_import=autumn_import,
-        import_into_context=import_into_context,
-    )
+def run_import(user, data: dict, **options) -> dict:
+    """Run ``iter_import`` without its messages and return the summary."""
+    messages = iter_import(user, data, **options)
     while True:
         try:
-            message = next(gen)
+            next(messages)
         except StopIteration as stop:
             return stop.value
-        if progress is not None:
-            progress(message)

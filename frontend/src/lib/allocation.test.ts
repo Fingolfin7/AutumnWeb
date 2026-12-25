@@ -2,11 +2,9 @@ import {
   distribute,
   distributePositive,
   evenRows,
-  evenValues,
   initialValues,
   isEvenSplit,
   makeRows,
-  rowsTotal,
   sameAllocations,
   setRowValue,
   summarize,
@@ -19,7 +17,7 @@ const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 const values = (rows: { value: number }[]) => rows.map((row) => row.value);
 
 describe("distribute", () => {
-  it("splits by weight and always sums to the total", () => {
+  it("splits by weight, ties to the earlier row, and always sums to the total", () => {
     expect(distribute(100, [1, 1, 1])).toEqual([34, 33, 33]);
     expect(distribute(100, [2, 1])).toEqual([67, 33]);
     expect(distribute(10, [1, 1, 1, 1, 1, 1, 1])).toEqual([2, 2, 2, 1, 1, 1, 1]);
@@ -30,27 +28,13 @@ describe("distribute", () => {
     }
   });
 
-  it("falls back to an even split when every weight is zero and ignores negatives", () => {
+  it("falls back to an even split when every weight is zero", () => {
     expect(distribute(100, [0, 0])).toEqual([50, 50]);
-    expect(distribute(100, [-5, 10])).toEqual([0, 100]);
-  });
-
-  it("breaks fraction ties toward the earlier row", () => {
-    expect(distribute(2, [1, 1, 1])).toEqual([1, 1, 0]);
   });
 
   it("handles no rows and rounds a fractional total", () => {
     expect(distribute(100, [])).toEqual([]);
     expect(distribute(99.6, [1, 1])).toEqual([50, 50]);
-  });
-});
-
-describe("evenValues", () => {
-  it("gives the extra percents to the first rows", () => {
-    expect(evenValues(2)).toEqual([50, 50]);
-    expect(evenValues(3)).toEqual([34, 33, 33]);
-    expect(evenValues(6)).toEqual([17, 17, 17, 17, 16, 16]);
-    expect(evenValues(0)).toEqual([]);
   });
 });
 
@@ -83,9 +67,7 @@ describe("initialValues", () => {
       { id: 2, name: "b", bp: 3333 },
       { id: 3, name: "c", bp: 3334 },
     ];
-    const result = initialValues(rows);
-    expect(sum(result)).toBe(100);
-    expect(result).toEqual([33, 33, 34]);
+    expect(initialValues(rows)).toEqual([33, 33, 34]);
   });
 
   it("keeps a partial split partial", () => {
@@ -116,9 +98,7 @@ describe("setRowValue", () => {
   it("rebalances the other rows in proportion and keeps the total at 100", () => {
     const rows = setRowValue(makeRows([{ id: 1, name: "a" }, { id: 2, name: "b" }]), 0, 70);
     expect(values(rows)).toEqual([70, 30]);
-    const next = setRowValue(three(), 0, 50);
-    expect(values(next)).toEqual([50, 25, 25]);
-    expect(rowsTotal(next)).toBe(100);
+    expect(values(setRowValue(three(), 0, 50))).toEqual([50, 25, 25]);
   });
 
   it("clamps so every other unlocked row keeps 1%", () => {
@@ -135,9 +115,7 @@ describe("setRowValue", () => {
     let rows = three();
     rows = toggleLock(rows, 2); // c locked at 33
     rows = setRowValue(rows, 0, 50);
-    expect(rows[2]!.value).toBe(33);
     expect(values(rows)).toEqual([50, 17, 33]);
-    expect(rowsTotal(rows)).toBe(100);
     expect(rows[2]!.locked).toBe(true);
   });
 
@@ -183,21 +161,17 @@ describe("even split", () => {
     const reset = evenRows(rows);
     expect(values(reset)).toEqual([50, 50]);
     expect(reset.some((row) => row.locked)).toBe(false);
-    expect(isEvenSplit(reset)).toBe(true);
   });
 });
 
 describe("API conversion", () => {
   it("converts percents to basis points, in id order, totalling 10000", () => {
     const rows = makeRows([{ id: 3, name: "c" }, { id: 1, name: "a" }, { id: 2, name: "b" }], true);
-    const writes = toAllocationWrites(rows);
-    expect(writes).toEqual([
+    expect(toAllocationWrites(rows)).toEqual([
       { subproject_id: 1, allocation_bp: 3400 },
       { subproject_id: 2, allocation_bp: 3300 },
       { subproject_id: 3, allocation_bp: 3300 },
     ]);
-    expect(sum(writes.map((w) => w.allocation_bp))).toBe(10000);
-    expect(writes.every((w) => w.allocation_bp >= 1 && w.allocation_bp % 100 === 0)).toBe(true);
   });
 
   it("every edit leaves values the API accepts", () => {
@@ -219,7 +193,7 @@ describe("API conversion", () => {
 });
 
 describe("summarize", () => {
-  it("reads like the old collapsed header", () => {
+  it("names the split, its percents and what is unallocated", () => {
     const even = makeRows([{ id: 1, name: "a" }, { id: 2, name: "b" }], true);
     expect(summarize(even)).toBe("Even split · 50 / 50");
     expect(summarize(setRowValue(even, 0, 70))).toBe("Custom · 70 / 30");

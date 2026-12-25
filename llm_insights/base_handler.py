@@ -1,11 +1,39 @@
-from abc import ABC, abstractmethod
 from typing import AsyncIterator
 
 from .session_context import SESSION_DATA_SLOT, encode_session_data, render_session_prompt
 
+NO_USAGE = {"prompt": 0, "response": 0, "cached": 0}
 
-class BaseLLMHandler(ABC):
-    """Abstract base class for LLM handlers"""
+
+class BaseLLMHandler:
+    """One turn of an Insights chat. Subclasses put the conversation in their
+    provider's format and stream its answer."""
+
+    SEARCH_NOTE = ""
+    # session_context recognises stored prompts by this text and its indentation.
+    SYSTEM_PROMPT = """
+        You are an expert project and time tracking analyst. Your job is to analyze projects, sessions,
+        and session logs to provide insights based on the data provided.
+
+        The user's name is {username} and this application is known as "Autumn".
+
+        If possible please quote the session notes and dates/times for any insights you provide.
+        All time and duration values are in minutes.{search_note}
+
+        When formatting text and links please use markdown formatting.
+
+        Sessions data:
+        {session_data}
+        """
+    SESSION_UPDATE_NOTICE = """{username} has updated their session data.
+        Refer to the new session data for the remainder of the conversation.
+"""
+
+    def __init__(self, model):
+        self.model = model
+        self.username = None
+        self.session_data = None
+        self.conversation_history = []
 
     def initialize_chat(self, username, sessions_data, *, force_refresh=False):
         self.username = username
@@ -13,52 +41,34 @@ class BaseLLMHandler(ABC):
             sessions_data, username=username, force_refresh=force_refresh
         )
 
-    @abstractmethod
     def get_conversation_history(self) -> list:
-        pass
+        return self.conversation_history
 
     def set_conversation_history(self, history: list):
-        """Adopt the stored history for this request.
-
-        Copied, never aliased. The caller keeps its own reference as the
-        pre-turn boundary for failure recovery, and handlers append in place —
-        sharing one list makes that boundary move along with the handler, so
-        the recovery delta computes to nothing and the turn's real entries are
-        replaced by a synthetic error pair.
-        """
+        """Adopt the stored history. Copied, never aliased: the caller's list
+        marks where this turn starts, and the handler appends to its own."""
         self.conversation_history = list(history)
 
     def has_system_context(self) -> bool:
-        return any(
-            message.get("role") == "system" and message.get("content")
-            for message in self.conversation_history
-        )
+        return any(message["role"] == "system" for message in self.conversation_history)
 
-    def _build_system_text(self, notice: str = "") -> str:
-        body = self.system_prompt_template.format(
-            username=self.username, session_data=SESSION_DATA_SLOT
+    def _build_system_text(self, *, updated=False) -> str:
+        template = self.SESSION_UPDATE_NOTICE + self.SYSTEM_PROMPT if updated else self.SYSTEM_PROMPT
+        return template.format(
+            username=self.username, search_note=self.SEARCH_NOTE, session_data=SESSION_DATA_SLOT
         )
-        return f"{notice.strip()}\n{body}" if notice.strip() else body
 
     def _active_system_text(self) -> str:
-        """Use the most recent stored instructions with this request's sessions."""
+        """The most recent stored instructions with this request's sessions."""
         for message in reversed(self.conversation_history):
-            if message.get("role") == "system" and message.get("content"):
-                stored = message["content"]
-                rendered = render_session_prompt(stored, self.session_data)
-                if self.session_data is None or rendered != stored:
+            if message["role"] == "system":
+                rendered = render_session_prompt(message["content"], self.session_data)
+                if rendered != message["content"]:
                     return rendered
                 # Keep unrecognised text in history. Build a fresh prompt
                 # instead of sending a possible frozen session copy.
                 break
-        if self.username and self.session_data is not None:
-            return render_session_prompt(self._build_system_text(), self.session_data)
-        return ""
-
-    def set_username(self, username):
-        """Set the display name before a filter update builds new instructions."""
-        if username and not getattr(self, "username", None):
-            self.username = username
+        return render_session_prompt(self._build_system_text(), self.session_data)
 
     @staticmethod
     def _user_entry(message, attachments=None) -> dict:
@@ -70,20 +80,58 @@ class BaseLLMHandler(ABC):
             entry["attachments"] = list(attachments)
         return entry
 
-    @abstractmethod
     def stream_message(self, message, attachments=None) -> AsyncIterator[str]:
-        """Send a message and stream the response text, recording the turn in
-        the conversation history."""
+        """Stream the answer to message, recording the turn in the
+        conversation history."""
+        if not self.has_system_context():
+            self.conversation_history.append(
+                {"role": "system", "content": self._build_system_text()}
+            )
+        return self._stream_turn(message, attachments)
 
-    @abstractmethod
     def stream_update_session_data(
         self, sessions_data, user_prompt, attachments=None
     ) -> AsyncIterator[str]:
-        """Swap in new session data, then stream the response to user_prompt."""
+        """Swap in new session data, then stream the answer to user_prompt."""
+        self.initialize_chat(self.username, sessions_data, force_refresh=True)
+        self.conversation_history.append(
+            {"role": "system", "content": self._build_system_text(updated=True)}
+        )
+        return self._stream_turn(user_prompt, attachments)
+
+    async def _stream_turn(self, message, attachments) -> AsyncIterator[str]:
+        try:
+            async for part in self._stream_answer(
+                self._messages(message, attachments), self._active_system_text()
+            ):
+                if isinstance(part, str):
+                    yield part
+                else:
+                    answer = part
+        except Exception as exc:
+            answer = self._failed_answer(exc)
+            yield answer["content"]
+        self.conversation_history += [
+            self._user_entry(message, attachments),
+            {"role": "assistant", "model": self.model, **answer},
+        ]
+
+    def _messages(self, message, attachments=None) -> list:
+        """The conversation and the new question in the provider's format,
+        without system turns: only the current one is sent, separately."""
+        raise NotImplementedError
+
+    def _stream_answer(self, messages, system_text) -> AsyncIterator[str | dict]:
+        """Yield the answer's text as it arrives, then a dict to store with
+        the turn: content, usage and sources."""
+        raise NotImplementedError
+
+    def _failed_answer(self, exc) -> dict:
+        """What to show and store when _stream_answer raises."""
+        raise NotImplementedError
 
     async def generate_chat_title(self, prompt: str) -> str:
-        """Generate a short title without mutating the conversation history."""
-        return ""
+        raise NotImplementedError
 
     async def aclose(self):
         """Close the SDK's connections on the event loop that opened them.

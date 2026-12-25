@@ -11,7 +11,6 @@ import { NO_ERRORS, parseFormErrors, type FormErrors } from "./formErrors";
 import { validateName } from "./stats";
 import { DeskHead, FieldErrors, FormLevelErrors, tagStyle } from "./ui";
 
-/* Tags list + create form (templates/core/tags.html). */
 export default function TagsPage() {
   const tags = useTags();
   const create = useCreateTag();

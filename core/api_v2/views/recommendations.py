@@ -1,20 +1,20 @@
-from datetime import timedelta
+from django.utils import timezone
+from drf_spectacular.utils import extend_schema
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from django.db.models import Avg, Count, Q, Sum
-
-from .base import *
-
+from core.api_v2.exceptions import V2APIView, _envelope
 from core.api_v2.serializers import (
     LunaRecommendationsSerializer,
     LunaRefreshRequestSerializer,
     LunaRefreshResponseSerializer,
-    RecommendationUsageRequestSerializer,
-    RecommendationUsageResponseSerializer,
     TimerSuggestionGroupsSerializer,
 )
-from core.models import RecommendationCache, RecommendationUsage
+from core.models import RecommendationCache
 from core.services import timer_suggestions
-from core.services.recommendation_usage import provider_label
+
+from .base import CONTEXT_PARAMETER, _requested_context
 
 
 def _suggestion_payload(suggestion):
@@ -46,19 +46,12 @@ class TimerRecommendationsView(V2APIView):
     permission_classes = [IsAuthenticated]
 
     @extend_schema(
-        parameters=[
-            OpenApiParameter(
-                "context",
-                OpenApiTypes.STR,
-                OpenApiParameter.QUERY,
-                description="Context ID or 'all'; defaults to all contexts.",
-            )
-        ],
+        parameters=[CONTEXT_PARAMETER],
         responses=TimerSuggestionGroupsSerializer,
     )
     def get(self, request):
         suggestions = timer_suggestions.build_timer_suggestions(
-            request.user, _context_request(request)
+            request.user, _requested_context(request)
         )
         return Response(
             {
@@ -72,14 +65,7 @@ class LunaRecommendationsView(V2APIView):
     permission_classes = [IsAuthenticated]
 
     @extend_schema(
-        parameters=[
-            OpenApiParameter(
-                "context",
-                OpenApiTypes.STR,
-                OpenApiParameter.QUERY,
-                description="Context ID or 'all'; defaults to all contexts.",
-            )
-        ],
+        parameters=[CONTEXT_PARAMETER],
         responses={
             200: LunaRecommendationsSerializer,
             202: LunaRecommendationsSerializer,
@@ -87,7 +73,7 @@ class LunaRecommendationsView(V2APIView):
     )
     def get(self, request):
         result = timer_suggestions.build_luna_suggestions(
-            request.user, _context_request(request)
+            request.user, _requested_context(request)
         )
         payload = {
             "suggestions": [
@@ -96,12 +82,10 @@ class LunaRecommendationsView(V2APIView):
             "advice_status": result.advice_status,
             "stale_since": result.stale_since,
         }
-        if result.pending:
-            response = Response(payload, status=status.HTTP_202_ACCEPTED)
-            response["Retry-After"] = "5"
-            response["Cache-Control"] = "no-store"
-            return response
         response = Response(payload)
+        if result.pending:
+            response.status_code = status.HTTP_202_ACCEPTED
+            response["Retry-After"] = "5"
         response["Cache-Control"] = "no-store"
         return response
 
@@ -138,46 +122,3 @@ class LunaRecommendationsRefreshView(V2APIView):
                 "luna_recommendation_effort": profile.luna_recommendation_effort,
             }
         )
-
-
-class RecommendationUsageView(V2APIView):
-    permission_classes = [IsAuthenticated]
-
-    @extend_schema(
-        request=RecommendationUsageRequestSerializer,
-        responses={200: RecommendationUsageResponseSerializer},
-    )
-    def post(self, request):
-        serializer = RecommendationUsageRequestSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        days = serializer.validated_data["days"]
-        rows = RecommendationUsage.objects.filter(
-            user=request.user,
-            created_at__gte=timezone.now() - timedelta(days=days),
-        )
-        summary = list(
-            rows.filter(event="attempt")
-            .values("provider", "model", "effort", "auth_route")
-            .annotate(
-                calls=Count("id"),
-                failures=Count("id", filter=Q(success=False)),
-                known_usage=Count("input_tokens"),
-                known_cost=Count("estimated_cost_usd"),
-                input_total=Sum("input_tokens"),
-                cached_total=Sum("cached_input_tokens"),
-                output_total=Sum("output_tokens"),
-                reasoning_total=Sum("reasoning_tokens"),
-                cost_total=Sum("estimated_cost_usd"),
-                average_ms=Avg("duration_ms"),
-            )
-            .order_by("provider", "auth_route")
-        )
-        hits = list(
-            rows.filter(event="cache_hit")
-            .values("provider")
-            .annotate(count=Count("id"))
-            .order_by("provider")
-        )
-        for row in summary:
-            row["provider_label"] = provider_label(row["provider"])
-        return Response({"days": days, "summary": summary, "cache_hits": hits})

@@ -16,8 +16,7 @@ export function useBrowserPushState() {
   return useQuery({ queryKey: PUSH_KEY, queryFn: permissionState, retry: false, refetchOnWindowFocus: true });
 }
 
-/* "This browser": enable, test and turn off Web Push here (the .nx-perm block
-   and notifications_desk.js). */
+/* "This browser": enable, test and turn off Web Push here. */
 export function BrowserPush() {
   const client = useQueryClient();
   const [status, setStatus] = useState("");

@@ -1,18 +1,15 @@
 """Portable, deterministic export format 2."""
 
 from collections import defaultdict
-from datetime import timezone as datetime_timezone
 
-from django.db.models import Prefetch, QuerySet
-from django.utils import timezone
+from django.db.models import Prefetch
 
 from core.models import ProjectReading, SessionSubproject, SubProjects, Tag
+from core.session_canonical import canonical_instant
 
 
 def _utc_seconds(value):
-    if timezone.is_naive(value):
-        value = value.replace(tzinfo=datetime_timezone.utc)
-    return value.astimezone(datetime_timezone.utc).replace(microsecond=0).isoformat()
+    return canonical_instant(value).isoformat()
 
 
 def _with_plan(project, record):
@@ -44,26 +41,25 @@ def _with_plan(project, record):
 
 def build_format2_export(sessions_queryset):
     """Build a deterministic format-2 document from completed sessions."""
-    if isinstance(sessions_queryset, QuerySet):
-        sessions_queryset = sessions_queryset.prefetch_related(None).select_related(
-            "project", "project__context"
-        ).prefetch_related(
-            Prefetch("project__tags", queryset=Tag.objects.order_by("name", "id")),
-            Prefetch(
-                "project__subprojects",
-                queryset=SubProjects.objects.order_by("name", "id"),
-            ),
-            Prefetch(
-                "project__readings",
-                queryset=ProjectReading.objects.select_related("session").order_by("recorded_at", "id"),
-            ),
-            Prefetch(
-                "subproject_links",
-                queryset=SessionSubproject.objects.select_related(
-                    "subproject"
-                ).order_by("subproject__name", "subproject_id"),
-            ),
-        )
+    sessions_queryset = sessions_queryset.prefetch_related(None).select_related(
+        "project", "project__context"
+    ).prefetch_related(
+        Prefetch("project__tags", queryset=Tag.objects.order_by("name", "id")),
+        Prefetch(
+            "project__subprojects",
+            queryset=SubProjects.objects.order_by("name", "id"),
+        ),
+        Prefetch(
+            "project__readings",
+            queryset=ProjectReading.objects.select_related("session").order_by("recorded_at", "id"),
+        ),
+        Prefetch(
+            "subproject_links",
+            queryset=SessionSubproject.objects.select_related(
+                "subproject"
+            ).order_by("subproject__name", "subproject_id"),
+        ),
+    )
 
     sessions_by_project = defaultdict(list)
     for session in sessions_queryset:

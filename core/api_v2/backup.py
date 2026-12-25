@@ -6,8 +6,6 @@ and what conflicts, with a signed token; restore applies exactly that preview
 in one transaction, or nothing.
 """
 
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
 from django.http import FileResponse
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -30,7 +28,7 @@ from core.services.account_backup import (
 )
 from core.services.backup_archive import archive_digest, read_archive
 from core.services.backup_records import BackupError, SECTIONS
-from core.utils import ACTIVE_CONTEXT_SESSION_KEY
+from core.utils import set_active_context, user_timezone
 from users.models import Profile
 
 
@@ -128,14 +126,6 @@ def _upload(request, serializer_class):
     return serializer.validated_data
 
 
-def _local_date(user):
-    try:
-        zone = ZoneInfo(user.profile.timezone)
-    except (ZoneInfoNotFoundError, ValueError):
-        zone = timezone.get_current_timezone()
-    return timezone.now().astimezone(zone).date()
-
-
 class BackupSummaryView(V2APIView):
     permission_classes = [IsAuthenticated]
 
@@ -182,10 +172,11 @@ class BackupView(V2APIView):
             )
         except BackupError as exc:
             raise ValidationError([str(exc)]) from exc
+        today = timezone.localdate(timezone=user_timezone(request.user))
         response = FileResponse(
             archive,
             as_attachment=True,
-            filename=f"autumn-backup-{_local_date(request.user).isoformat()}.zip",
+            filename=f"autumn-backup-{today.isoformat()}.zip",
             content_type="application/zip",
         )
         response["Cache-Control"] = "no-store"
@@ -256,6 +247,5 @@ class BackupRestoreView(V2APIView):
             )
         if result["counts"]["profile"]["add"]:
             active_context = Profile.objects.values_list("active_context_id", flat=True).get(user=request.user)
-            if hasattr(request, "session"):
-                request.session[ACTIVE_CONTEXT_SESSION_KEY] = str(active_context) if active_context else "all"
+            set_active_context(request, active_context)
         return Response(result)

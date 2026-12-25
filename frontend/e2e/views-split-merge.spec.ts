@@ -1,15 +1,10 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { toasts, trackErrors } from "./helpers";
+import { csrfHeaders, toasts, trackErrors } from "./helpers";
 
 /* Saved views, session split and the merge preview, on desktop and phone.
    Each run makes its own records, so the two projects and retries never
    share one. */
 const runTag = (info: TestInfo) => `${info.project.name} ${info.retry}.${info.repeatEachIndex}`;
-
-async function csrf(page: Page) {
-  if (page.url() === "about:blank") await page.goto("/");
-  return { "X-CSRFToken": (await page.context().cookies()).find((c) => c.name === "csrftoken")?.value ?? "" };
-}
 
 async function projectId(page: Page, name: string): Promise<number> {
   const listed = (await (await page.request.get("/api/v2/projects/?limit=500")).json()) as { projects: { id: number; name: string }[] };
@@ -27,29 +22,28 @@ test("a saved view opens on Sessions and Charts", async ({ page }, testInfo) => 
   await views.getByLabel("Name for this view").fill(name);
   await views.getByLabel("Name for this view").press("Enter");
   await expect(toasts(page).getByText(`Saved view ${name}.`)).toBeVisible();
-  await expect(views.getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", "true");
+  const chip = views.getByRole("button", { name, exact: true });
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
 
   await page.goto("/sessions/");
-  const chip = page.getByRole("group", { name: "Saved views" }).getByRole("button", { name, exact: true });
   await expect(chip).toHaveAttribute("aria-pressed", "false");
   await chip.click();
   await expect(page).toHaveURL(/[?&]search=grammar\b/);
   await expect(page.getByRole("searchbox", { name: /Search projects/ })).toHaveValue("grammar");
 
   await page.goto("/charts/");
-  const onCharts = page.getByRole("group", { name: "Saved views" }).getByRole("button", { name, exact: true });
-  await onCharts.click();
+  await chip.click();
   await expect(page).toHaveURL(/[?&]search=grammar\b/);
 
   page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: `Delete saved view ${name}` }).click();
-  await expect(onCharts).toHaveCount(0);
+  await expect(chip).toHaveCount(0);
   expect(problems()).toEqual([]);
 });
 
 test("splitting a session moves its second half to another project", async ({ page }, testInfo) => {
   const problems = trackErrors(page);
-  const headers = await csrf(page);
+  const headers = await csrfHeaders(page);
   // Far back and at a per-run hour, clear of the demo sessions and other runs.
   const day = new Date(Date.UTC(2025, 0, 10 + testInfo.retry, testInfo.project.name === "phone" ? 3 : 5));
   const created = await page.request.post("/api/v2/sessions/", {
@@ -86,7 +80,7 @@ test("splitting a session moves its second half to another project", async ({ pa
 
 test("the merge preview shows what moves and blocks different numbers", async ({ page }, testInfo) => {
   const problems = trackErrors(page);
-  const headers = await csrf(page);
+  const headers = await csrfHeaders(page);
   const make = async (name: string, metric: object) => {
     const res = await page.request.post("/api/v2/projects/", { headers, data: { name } });
     expect(res.ok(), await res.text()).toBeTruthy();

@@ -18,8 +18,6 @@ export const CADENCE_OPTIONS: { value: Cadence; label: string }[] = [
   { value: "weekly", label: "Weekly" },
 ];
 
-export const CADENCE_LABEL: Record<string, string> = { once: "Once", daily: "Daily", weekly: "Weekly" };
-
 /* What the schedule editor holds while it is open. Ids are strings because
    they come from <select> values; "" means nothing chosen yet. */
 export interface ScheduleForm {
@@ -39,7 +37,7 @@ export function emptyForm(slot: { date: string; time: string }): ScheduleForm {
 }
 
 export function formFromSchedule(schedule: Schedule): ScheduleForm {
-  const target = (schedule.target as Target) ?? "project";
+  const target = schedule.target as Target;
   const id = String(schedule.target_resource.id);
   return {
     target,
@@ -49,17 +47,13 @@ export function formFromSchedule(schedule: Schedule): ScheduleForm {
     subprojects: schedule.subprojects.map((sub) => sub.id),
     date: schedule.local_date,
     time: clockText(schedule.local_time),
-    cadence: (schedule.cadence as Cadence) ?? "once",
+    cadence: schedule.cadence as Cadence,
     message: schedule.message,
   };
 }
 
 /** The id the form's current target points at, or null when none is chosen. */
-export function targetId(form: ScheduleForm): number | null {
-  const raw = form[form.target];
-  const id = Number(raw);
-  return raw !== "" && Number.isInteger(id) && id > 0 ? id : null;
-}
+const targetId = (form: ScheduleForm) => Number(form[form.target]) || null;
 
 /** Local problems worth catching before a round trip; the server stays the authority. */
 export function validateForm(form: ScheduleForm): Record<string, string> {
@@ -67,7 +61,6 @@ export function validateForm(form: ScheduleForm): Record<string, string> {
   if (targetId(form) === null) problems[form.target] = `Choose a ${form.target}.`;
   if (!form.date) problems.local_date = "Choose a date.";
   if (!form.time) problems.local_time = "Choose a time.";
-  if (form.message.length > 240) problems.message = "Keep the message to 240 characters.";
   return problems;
 }
 

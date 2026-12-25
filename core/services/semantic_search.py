@@ -18,7 +18,6 @@ updates). Stale vectors are re-embedded by the next sync and are never used.
 from dataclasses import dataclass, field
 import hashlib
 import logging
-import math
 import re
 
 from django.conf import settings
@@ -63,21 +62,9 @@ QUERY_CACHE_SECONDS = 15 * 60
 # After a failed query embedding, that account skips semantic search for this
 # long instead of waiting out the timeout on every search.
 FAILURE_COOLDOWN_SECONDS = 5 * 60
-# Best F0.5 in scripts/semantic_search_eval.py (fictional corpus) with nothing
-# shown for the no-match query; override with SEMANTIC_SEARCH_MIN_SIMILARITY.
-DEFAULT_MIN_SIMILARITY = 0.45
-CANDIDATE_LIMIT = 50
-# The "Related" sections show this many at a time and page through the rest
-# (?related_page= on Sessions and Projects). Sessions search (core.search.rank_sessions) and counted related
-# matches (Charts/Insights "Include related", the API's related=true) pass
-# limit=None: every match above the cutoff is kept, so nothing is silently
-# truncated. Optional Best match AI ordering can also admit near misses.
-RELATED_LIMIT = 5
-RRF_K = 60
 # Session vectors are scored this many rows at a time, so a search's memory
 # stays flat however many passages an account's long notes produce.
 SCORE_BATCH_ROWS = 4000
-
 
 # The range a search's own cutoff (?similarity=, the Related slider) or a
 # profile default may take. Below the floor nearly everything is "related";
@@ -90,7 +77,7 @@ SIMILARITY_MARKS = (("Loose", 0.30), ("Moderate", 0.45), ("Strict", 0.55))
 
 
 def server_min_similarity():
-    return float(getattr(settings, "SEMANTIC_SEARCH_MIN_SIMILARITY", DEFAULT_MIN_SIMILARITY))
+    return settings.SEMANTIC_SEARCH_MIN_SIMILARITY
 
 
 def min_similarity(user=None):
@@ -114,13 +101,6 @@ def parse_similarity(value):
     return round(number, 2)
 
 
-def loosen_similarity(best, cutoff):
-    """The slider step that includes ``best``, only when ``cutoff`` excludes it."""
-    if best is None or best >= cutoff:
-        return None
-    return max(SIMILARITY_FLOOR, math.floor(best * 100 + 1e-9) / 100)
-
-
 def semantic_search_available(user):
     """Whether a search could use meaning at all; decides if the toggle shows."""
     profile = getattr(user, "profile", None)
@@ -129,24 +109,16 @@ def semantic_search_available(user):
 
 # ---------------------------------------------------------------- evidence --
 
-def _join(first, names, text):
-    parts = [first or ""]
-    names = ", ".join(sorted({name for name in names if name}))
+def embedding_text(name, subproject_names, text):
+    """What keyword search reads of a session or project, in one bounded string."""
+    parts = [name]
+    names = ", ".join(sorted({name for name in subproject_names if name}))
     if names:
         parts.append(names)
     text = (text or "").strip()
     if text:
         parts.append(text)
     return "\n".join(parts)[:MAX_INPUT_CHARS]
-
-
-def session_text(project_name, subproject_names, note):
-    """The evidence keyword search reads, in one bounded string."""
-    return _join(project_name, subproject_names, note)
-
-
-def project_text(name, subproject_names, description):
-    return _join(name, subproject_names, description)
 
 
 def text_digest(text):
@@ -169,7 +141,7 @@ def session_sources(sessions, *, note_chars=MAX_INPUT_CHARS):
 def session_texts(sessions):
     """Map session id -> embedding text for a queryset of sessions."""
     return {
-        pk: session_text(project_name, names, note)
+        pk: embedding_text(project_name, names, note)
         for pk, (project_name, names, note) in session_sources(sessions).items()
     }
 
@@ -200,7 +172,7 @@ def split_passages(note):
     first starts with the previous one's last sentence, so a thought that
     spans a boundary is still read together somewhere.
     """
-    sentences = _sentences((note or "")[:MAX_PASSAGE_NOTE_CHARS])
+    sentences = _sentences(note[:MAX_PASSAGE_NOTE_CHARS])
     passages, start = [], 0
     while start < len(sentences):
         end, length = start + 1, len(sentences[start])
@@ -217,8 +189,7 @@ def split_passages(note):
 def passage_digest(project_name, subproject_names, note):
     """The digest every passage of a session carries; changes with any part of it."""
     names = ", ".join(sorted({name for name in subproject_names if name}))
-    source = "\n".join([PASSAGE_SCHEME, project_name or "", names, note or ""])
-    return text_digest(source)
+    return text_digest("\n".join([PASSAGE_SCHEME, project_name, names, note]))
 
 
 def passage_sources(sessions):
@@ -234,7 +205,7 @@ def passage_sources(sessions):
         if passages:
             found[pk] = (
                 passage_digest(project_name, names, note),
-                [session_text(project_name, names, passage) for passage in passages],
+                [embedding_text(project_name, names, passage) for passage in passages],
             )
     return found
 
@@ -247,7 +218,7 @@ def project_texts(projects):
     for project_id, name in children.values_list("parent_project_id", "name"):
         subprojects.setdefault(project_id, []).append(name)
     return {
-        pk: project_text(name, subprojects.get(pk, ()), description)
+        pk: embedding_text(name, subprojects.get(pk, ()), description)
         for pk, name, description in rows
     }
 
@@ -287,7 +258,6 @@ class Embedder:
         self.client = OpenAI(api_key=api_key, timeout=timeout, max_retries=max_retries)
 
     def embed(self, texts):
-        texts = list(texts)
         with provider_attempt("openai", MODEL):
             response = self.client.embeddings.create(model=MODEL, input=texts, dimensions=DIMENSIONS)
             capture_usage(getattr(response, "usage", None))
@@ -539,16 +509,6 @@ def _upsert(user, model, unique_field, rows):
 
 # ------------------------------------------------------------------ search --
 
-def reciprocal_rank_fusion(rankings, k=RRF_K):
-    """Fuse ranked id lists; ties keep first-seen order (keyword list first)."""
-    scores, first_seen = {}, {}
-    for ranking in rankings:
-        for rank, item in enumerate(ranking, start=1):
-            scores[item] = scores.get(item, 0.0) + 1.0 / (k + rank)
-            first_seen.setdefault(item, len(first_seen))
-    return sorted(scores, key=lambda item: (-scores[item], first_seen[item]))
-
-
 def _stack(rows):
     """(rows without their vector, matrix) for the rows whose last column is a usable vector."""
     kept, chunks = [], []
@@ -574,11 +534,6 @@ def _stack(rows):
     return kept, matrix
 
 
-def _matrix(rows):
-    kept, matrix = _stack(rows)
-    return [pk for pk, _ in kept], {pk: digest for pk, digest in kept}, matrix
-
-
 def _session_vector_rows(user, sessions, *, passages=True):
     """[(kind, rows)]: the current-model vector rows of the user's ``sessions``."""
     scope = {"session__user": user, "model": MODEL, "session__in": sessions.order_by().values("pk")}
@@ -598,7 +553,6 @@ def _scored_rows(rows, query_vector, cutoff):
 
     Reads SCORE_BATCH_ROWS rows at a time by row id, so memory stays bounded.
     """
-    np = _numpy()
     last = 0
     while True:
         batch = list(
@@ -611,64 +565,29 @@ def _scored_rows(rows, query_vector, cutoff):
         last = batch[-1][0]
         kept, matrix = _stack(batch)
         if matrix is not None:
-            with np.errstate(all="ignore"):
-                scores = matrix @ query_vector
-            for (_, session_id, digest), score in zip(kept, scores):
-                score = float(score)
-                if np.isfinite(score) and score >= cutoff:
+            for (_, session_id, digest), score in zip(kept, (matrix @ query_vector).tolist()):
+                if score >= cutoff:
                     yield session_id, digest, score
         if len(batch) < SCORE_BATCH_ROWS:
             return
 
 
 def load_project_vectors(user, projects):
-    """Current-model vectors for the user's projects within ``projects``."""
-    return _matrix(
+    """({project id: digest}, matrix) of the user's current-model vectors within ``projects``."""
+    kept, matrix = _stack(
         ProjectEmbedding.objects.filter(
             project__user=user, model=MODEL, project__in=projects.order_by().values("pk")
         )
         .order_by("project_id")
         .values_list("project_id", "text_digest", "vector")
     )
-
-
-def semantic_ranking(ids, matrix, query_vector, *, cutoff, limit=CANDIDATE_LIMIT):
-    """[(id, cosine)] at or above ``cutoff``, best first; ``limit=None`` keeps all."""
-    if matrix is None:
-        return []
-    np = _numpy()
-    with np.errstate(all="ignore"):
-        scores = matrix @ query_vector
-    scores = np.where(np.isfinite(scores), scores, -np.inf)
-    ranked = []
-    for index in np.argsort(-scores, kind="stable"):
-        score = float(scores[index])
-        if not score >= cutoff or (limit is not None and len(ranked) >= limit):
-            break
-        ranked.append((ids[index], score))
-    return ranked
+    return dict(kept), matrix
 
 
 def _query_cache_key(user, term):
     return "semantic-search:q:" + hashlib.sha256(
         f"{user.pk}\0{MODEL}\0{DIMENSIONS}\0{term}".encode("utf-8")
     ).hexdigest()
-
-
-def query_vector(user, embedder, term):
-    """Embed the query once per user and wording for a short while."""
-    key = _query_cache_key(user, term)
-    cached = cache.get(key)
-    if cached is not None:
-        return decode_vector(cached)
-    with collect_attempts() as attempts:
-        try:
-            [vector] = embedder.embed([term])
-        finally:
-            _record_usage(user, attempts)
-    data = encode_vector(vector)
-    cache.set(key, data, QUERY_CACHE_SECONDS)
-    return decode_vector(data)
 
 
 def _cooldown_key(user):
@@ -681,8 +600,10 @@ def _query_vector_or_none(user, term):
     A failure starts a short per-account cooldown, so while a key is broken
     or the provider is down, searches don't each wait out the timeout again.
     """
+    term = term[:MAX_QUERY_CHARS]
     try:
-        cached = cache.get(_query_cache_key(user, term))
+        key = _query_cache_key(user, term)
+        cached = cache.get(key)
         if cached is not None:
             return decode_vector(cached)
         if cache.get(_cooldown_key(user)):
@@ -690,7 +611,14 @@ def _query_vector_or_none(user, term):
         embedder = embedder_for(user)
         if embedder is None:
             return None
-        return query_vector(user, embedder, term)
+        with collect_attempts() as attempts:
+            try:
+                [vector] = embedder.embed([term])
+            finally:
+                _record_usage(user, attempts)
+        data = encode_vector(vector)
+        cache.set(key, data, QUERY_CACHE_SECONDS)
+        return decode_vector(data)
     except Exception as exc:
         logger.warning(
             "semantic_search_unavailable user_id=%s error_category=%s", user.pk, type(exc).__name__
@@ -719,7 +647,7 @@ def session_scores(user, sessions, query_vector, *, cutoff, passages=True):
         )
         for pk, (project_name, names, note) in sources.items():
             current = {
-                "whole": text_digest(session_text(project_name, names, note[:MAX_INPUT_CHARS])),
+                "whole": text_digest(embedding_text(project_name, names, note[:MAX_INPUT_CHARS])),
                 "passage": passage_digest(project_name, names, note),
             }
             fresh = [score for (kind, digest), score in hits[pk].items() if digest == current[kind]]
@@ -749,15 +677,13 @@ def matching_passages(user, sessions, vector):
         )
         if matrix is None:
             continue
-        with _numpy().errstate(all="ignore"):
-            scores = matrix @ vector
-        for (position, pk, digest), score in zip(kept, scores):
+        for (position, pk, digest), score in zip(kept, (matrix @ vector).tolist()):
             project, names, note = sources[pk]
-            if not math.isfinite(float(score)) or digest != passage_digest(project, names, note):
+            if digest != passage_digest(project, names, note):
                 continue
             passages = split_passages(note)
             if position < len(passages) and (pk not in best or score > best[pk][0]):
-                best[pk] = (float(score), passages[position])
+                best[pk] = (score, passages[position])
     return {pk: passage for pk, (_, passage) in best.items()}
 
 
@@ -770,26 +696,6 @@ def fresh_project_ids(user, ids, digests):
 def _chunks(ids, size):
     for start in range(0, len(ids), size):
         yield ids[start:start + size]
-
-
-def _select(candidates, keep, limit):
-    """The best-first ``candidates`` that ``keep`` accepts, up to ``limit``.
-
-    Works through the ranking in chunks, so rejected candidates (keyword
-    matches) never use up a preview's slots, and each query's id list stays
-    bounded.
-    """
-    chosen = []
-    for chunk in _chunks(candidates, CANDIDATE_LIMIT if limit is not None else 500):
-        accepted = keep(chunk)
-        chosen.extend(pk for pk in chunk if pk in accepted)
-        if limit is not None and len(chosen) >= limit:
-            return chosen[:limit]
-    return chosen
-
-
-def _clean_term(term):
-    return (term or "").strip()[:MAX_QUERY_CHARS]
 
 
 @dataclass
@@ -832,24 +738,17 @@ class RelatedOutcome:
         return counts
 
 
-def related_session_ids(
-    user, sessions, keyword_sessions, term, *, limit=RELATED_LIMIT, cutoff=None, outcome=None, best=False
-):
+def related_session_ids(user, sessions, keyword_sessions, term, *, outcome, cutoff=None, best=False):
     """Ids of sessions in ``sessions`` that mean ``term`` but keyword search missed.
 
-    ``limit=None`` returns every one at or above the cutoff: ``cutoff``, else
-    the account's default (``min_similarity``).
+    Best match first, every one at or above the cutoff: ``cutoff``, else the
+    account's default (``min_similarity``).
 
     ``sessions`` must already carry the caller's ownership and filters (dates,
     context, tags, project include/exclude); ``keyword_sessions`` is the same
-    set narrowed by the keyword term. Best match first. With no keyword rank,
-    their reciprocal-rank-fusion order is simply their similarity order.
+    set narrowed by the keyword term.
     """
-    term = _clean_term(term)
-    if not term:
-        return []
-    if outcome is not None:
-        outcome.requested = True
+    outcome.requested = True
     if not semantic_search_available(user):
         return []
     # Catch up on writes no edit hook saw (e.g. a CLI import on the server).
@@ -860,87 +759,74 @@ def related_session_ids(
     if vector is None:
         return []
     cutoff = min_similarity(user) if cutoff is None else cutoff
-    if outcome is not None:
-        outcome.included = True
-        outcome.cutoff = cutoff
-        outcome.query_embedding = vector
+    outcome.included = True
+    outcome.cutoff = cutoff
+    outcome.query_embedding = vector
+    floor = _scoring_floor(cutoff, outcome)
     # Best match also scores direct matches below the related cutoff, with
     # this same vector. The AI near-miss pool uses these scores too.
-    floor = -1.0 if best else _scoring_floor(cutoff, outcome)
-    scores = session_scores(user, sessions, vector, cutoff=floor)
-    if best and outcome is not None:
+    scores = session_scores(user, sessions, vector, cutoff=-1.0 if best else floor)
+    if best:
         outcome.session_scores = scores
-    scores = {pk: score for pk, score in scores.items() if score >= _scoring_floor(cutoff, outcome)}
-    ranked = sorted(scores, key=lambda pk: (-scores[pk], pk))
-
-    def keep(chunk):
-        keyword = set(keyword_sessions.filter(pk__in=chunk).values_list("pk", flat=True))
-        return {pk for pk in chunk if pk not in keyword}
-
-    return _cut(ranked, scores, keep, limit=limit, cutoff=cutoff, outcome=outcome)
+        scores = {pk: score for pk, score in scores.items() if score >= floor}
+    return _missed_by_keywords(scores, keyword_sessions, cutoff, outcome)
 
 
 def _scoring_floor(cutoff, outcome):
     """Score down to the slider's floor only when its counts were asked for."""
-    if outcome is not None and outcome.collect_scores:
-        return min(cutoff, SIMILARITY_FLOOR)
-    return cutoff
+    return min(cutoff, SIMILARITY_FLOOR) if outcome.collect_scores else cutoff
 
 
-def _cut(ranked, scores, keep, *, limit, cutoff, outcome):
-    """The ``keep``-accepted ``ranked`` ids at or above ``cutoff``, up to ``limit``.
+def _missed_by_keywords(scores, keyword_matches, cutoff, outcome):
+    """The scored ids at or above ``cutoff`` outside ``keyword_matches``, best first.
 
-    When the slider asked to collect scores, every accepted score is recorded
-    on ``outcome`` before applying its current cutoff.
+    When the slider asked to collect scores, every one of them is recorded on
+    ``outcome`` before applying its current cutoff.
     """
-    if outcome is not None and outcome.collect_scores:
-        related = _select(ranked, keep, None)
+    related = []
+    for chunk in _chunks(sorted(scores, key=lambda pk: (-scores[pk], pk)), 500):
+        keyword = set(keyword_matches.filter(pk__in=chunk).values_list("pk", flat=True))
+        related.extend(pk for pk in chunk if pk not in keyword)
+    if outcome.collect_scores:
         outcome.scores = [scores[pk] for pk in related]
-        kept = [pk for pk in related if scores[pk] >= cutoff]
-        return kept if limit is None else kept[:limit]
-    return _select(ranked, keep, limit)
+    return [pk for pk in related if scores[pk] >= cutoff]
 
 
-def related_project_ids(
-    user, projects, keyword_projects, term, *, limit=RELATED_LIMIT, cutoff=None, outcome=None
-):
+def related_project_ids(user, projects, keyword_projects, term, *, outcome, cutoff=None):
     """Ids of projects in ``projects`` that mean ``term`` but keyword search missed.
 
     A project scores the better of its own vector (name, subprojects,
     description) and its best-matching session, mirroring keyword search,
-    which also matches projects through their session notes. ``limit=None``
-    returns every one at or above the cutoff (``cutoff``, else the account's).
+    which also matches projects through their session notes. Best match first,
+    every one at or above the cutoff (``cutoff``, else the account's).
     """
-    term = _clean_term(term)
-    if not term:
-        return []
-    if outcome is not None:
-        outcome.requested = True
+    outcome.requested = True
     if not semantic_search_available(user):
         return []
     # Catch up on writes no edit hook saw (e.g. a CLI import on the server).
     request_sync(user.pk, recheck=True)
-    project_ids, project_digests, project_matrix = load_project_vectors(user, projects)
+    project_digests, project_matrix = load_project_vectors(user, projects)
     project_sessions = Sessions.objects.filter(
         user=user, end_time__isnull=False, project__in=projects.order_by().values("pk")
     )
-    if not project_ids and not has_session_vectors(user, project_sessions):
+    if not project_digests and not has_session_vectors(user, project_sessions):
         return []
     vector = _query_vector_or_none(user, term)
     if vector is None:
         return []
     cutoff = min_similarity(user) if cutoff is None else cutoff
-    if outcome is not None:
-        outcome.included = True
-        outcome.cutoff = cutoff
+    outcome.included = True
+    outcome.cutoff = cutoff
 
     # Every fresh score is aggregated per project before anything is cut.
     floor = _scoring_floor(cutoff, outcome)
     scores = {}
-    project_hits = dict(semantic_ranking(project_ids, project_matrix, vector, cutoff=floor, limit=None))
-    for chunk in _chunks(list(project_hits), 500):
-        for pk in fresh_project_ids(user, chunk, project_digests):
-            scores[pk] = max(scores.get(pk, project_hits[pk]), project_hits[pk])
+    if project_digests:
+        project_scores = zip(project_digests, (project_matrix @ vector).tolist())
+        project_hits = {pk: score for pk, score in project_scores if score >= floor}
+        for chunk in _chunks(list(project_hits), 500):
+            for pk in fresh_project_ids(user, chunk, project_digests):
+                scores[pk] = project_hits[pk]
     session_hits = session_scores(user, project_sessions, vector, cutoff=floor)
     for chunk in _chunks(list(session_hits), 500):
         for session_id, project_id in Sessions.objects.filter(pk__in=chunk, user=user).values_list(
@@ -948,13 +834,4 @@ def related_project_ids(
         ):
             score = session_hits[session_id]
             scores[project_id] = max(scores.get(project_id, score), score)
-    if not scores:
-        return []
-
-    ranked = sorted(scores, key=lambda pk: (-scores[pk], pk))
-
-    def keep(chunk):
-        keyword = set(keyword_projects.filter(pk__in=chunk).values_list("pk", flat=True))
-        return {pk for pk in chunk if pk not in keyword}
-
-    return _cut(ranked, scores, keep, limit=limit, cutoff=cutoff, outcome=outcome)
+    return _missed_by_keywords(scores, keyword_projects, cutoff, outcome)

@@ -24,25 +24,32 @@ export async function pickProject(page: Page, name: string): Promise<void> {
   await expect(combobox).toHaveValue(name);
 }
 
+/** The CSRF header for a write sent with page.request. */
+export async function csrfHeaders(page: Page) {
+  return { "X-CSRFToken": (await page.context().cookies()).find((c) => c.name === "csrftoken")?.value ?? "" };
+}
+
 /** Stops nothing, saves nothing: removes every running timer through the API. */
 export async function discardTimers(page: Page): Promise<void> {
   if (page.url() === "about:blank") await page.goto("/");
-  const csrf = (await page.context().cookies()).find((c) => c.name === "csrftoken")?.value ?? "";
+  const headers = await csrfHeaders(page);
   const response = await page.request.get("/api/v2/timers/");
   expect(response.ok()).toBeTruthy();
   const body = (await response.json()) as { timers: { id: number }[] };
   for (const timer of body.timers) {
-    const removed = await page.request.delete(`/api/v2/timers/${timer.id}`, { headers: { "X-CSRFToken": csrf } });
+    const removed = await page.request.delete(`/api/v2/timers/${timer.id}`, { headers });
     expect(removed.ok(), `discard timer ${timer.id}`).toBeTruthy();
   }
 }
 
-/** Resolves once the service worker controls the page and has saved every
+/** Reloads the page under the service worker and waits until it has saved every
     file of the build. Going offline earlier leaves pages that cannot load: a
     page's own file may be saved while a shared file it imports is not.
     (expect.poll over page.evaluate, which waits for the async check;
     waitForFunction takes the pending promise itself as a truthy answer.) */
 export async function buildSavedOffline(page: Page) {
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
   await expect
     .poll(
       () =>

@@ -4,27 +4,15 @@ import { Disclose } from "@/components/Disclose";
 import { AppLink, urls } from "@/app/links";
 import { useAllProjects, useContexts, useTags } from "@/api/meta";
 import type { Commitment } from "@/api/types";
+import { periodLabel } from "@/features/commitments/formModel";
+import { CommitmentTarget } from "@/features/commitments/CommitmentTarget";
+import { aggregationLabel } from "@/features/commitments/scope";
+import { pluralize } from "@/lib/format";
 import { useRecentPeriods, useSubprojectNames } from "./api";
-import {
-  commitmentRuleLines,
-  formatNumber,
-  formatSigned,
-  unnamedSubprojectIds,
-  type NameLookup,
-} from "./logic";
+import { commitmentRuleLines, formatSigned, unnamedSubprojectIds, type NameLookup } from "./logic";
+import { formatValue } from "./plan";
 
-const KIND_LABEL = { project: "Project", subproject: "Subproject", context: "Context", tag: "Tag" } as const;
-const PERIOD_LABEL = {
-  daily: "Daily",
-  weekly: "Weekly",
-  fortnightly: "Fortnightly",
-  monthly: "Monthly",
-  quarterly: "Quarterly",
-  yearly: "Yearly",
-} as const;
-
-/* The commitments that apply to a project or subproject
-   (partials/commitments_panel.html). Callers filter; this shows. */
+/* The commitments that apply to a project or subproject. Callers filter; this shows. */
 export function CommitmentsPanel({
   commitments,
   addUrl,
@@ -49,45 +37,6 @@ export function CommitmentsPanel({
     contexts: new Map((contexts.data ?? []).map((c) => [c.id, c.name])),
     subprojects: new Map([...knownSubprojects, ...fetched]),
   };
-  const tagColor = (id: number) => tags.data?.find((t) => t.id === id)?.color;
-
-  const target = (commitment: Commitment) => {
-    const { kind, id, name } = commitment.target;
-    switch (commitment.aggregation_type) {
-      case "project":
-        return (
-          <AppLink className="commit-target text-red" href={urls.updateProject(id)}>
-            {name}
-          </AppLink>
-        );
-      case "subproject":
-        return (
-          <AppLink className="commit-target text-blue" href={urls.updateSubproject(id)}>
-            {name}
-          </AppLink>
-        );
-      case "context":
-        return (
-          <AppLink className="commit-target text-orange" href={urls.updateContext(id)}>
-            {name}
-          </AppLink>
-        );
-      case "tag": {
-        const color = tagColor(id);
-        return (
-          <AppLink
-            className="commit-target tag-chip"
-            href={urls.updateTag(id)}
-            style={color ? ({ "--tag": color } as React.CSSProperties) : undefined}
-          >
-            {name}
-          </AppLink>
-        );
-      }
-      default:
-        return <span className="commit-target">{name || kind}</span>;
-    }
-  };
 
   return (
     <Disclose id="commitments" icon={faBullseye} iconClass="text-cyan" title="Commitments" summary={commitments.length} className="commitment-section">
@@ -102,10 +51,10 @@ export function CommitmentsPanel({
             return (
               <article className="band commit" key={commitment.id}>
                 <header className="commit-head">
-                  {target(commitment)}
-                  <span className="commit-kind">({KIND_LABEL[commitment.aggregation_type]})</span>
+                  <CommitmentTarget c={commitment} tagColor={tags.data?.find((t) => t.id === commitment.target.id)?.color} />
+                  <span className="commit-kind">({aggregationLabel(commitment.aggregation_type)})</span>
                   {!commitment.active ? <span className="badge-paused">paused</span> : null}
-                  <span className="commit-period">{PERIOD_LABEL[commitment.period]}</span>
+                  <span className="commit-period">{periodLabel(commitment.period)}</span>
                 </header>
 
                 {commitment.active ? (
@@ -113,7 +62,7 @@ export function CommitmentsPanel({
                     <p className="commit-figures">
                       <span className="commit-actual">{Math.round(period.accrued)}</span>
                       <span className="commit-goal">
-                        / {formatNumber(period.target)}
+                        / {formatValue(period.target)}
                         {timeBased ? "m" : " sessions"}
                       </span>
                       <span className="commit-pct">{Math.round(period.percentage ?? 0)}%</span>
@@ -170,25 +119,25 @@ export function CommitmentsPanel({
   );
 }
 
-const PERIOD_NOUN: Record<keyof typeof PERIOD_LABEL, [string, string]> = {
-  daily: ["day", "days"],
-  weekly: ["week", "weeks"],
-  fortnightly: ["fortnight", "fortnights"],
-  monthly: ["month", "months"],
-  quarterly: ["quarter", "quarters"],
-  yearly: ["year", "years"],
+const PERIOD_NOUN: Record<Commitment["period"], string> = {
+  daily: "day",
+  weekly: "week",
+  fortnightly: "fortnight",
+  monthly: "month",
+  quarterly: "quarter",
+  yearly: "year",
 };
 
 /* How the commitment has gone lately: "Met 6 of the last 8 weeks", with one
    mark per closed period, oldest on the left. Judged against each period's
    own target, not the bank. Nothing until a period has closed. */
-function CommitmentRecord({ commitmentId, period }: { commitmentId: number; period: keyof typeof PERIOD_LABEL }) {
+function CommitmentRecord({ commitmentId, period }: { commitmentId: number; period: Commitment["period"] }) {
   const periods = useRecentPeriods(commitmentId).data;
   if (!periods?.length) return null;
   const oldestFirst = [...periods].reverse();
   const met = periods.filter((p) => p.met).length;
-  const [one, many] = PERIOD_NOUN[period] ?? ["period", "periods"];
-  const label = periods.length === 1 ? `the last ${one}` : `the last ${periods.length} ${many}`;
+  const noun = PERIOD_NOUN[period];
+  const label = `the last ${periods.length === 1 ? noun : pluralize(periods.length, noun)}`;
   return (
     <div className="commit-record">
       <ol className="commit-record-marks" aria-hidden="true">

@@ -1061,9 +1061,9 @@ paths:
             text/event-stream:
               schema:
                 type: string
-          description: Server-sent events. Emits chat (chat identifiers/URLs), delta
-            (content fragment), done (final content, rendered HTML, sources, usage
-            and model), error, plus keep-alive comment lines.
+          description: Server-sent events. Emits chat (chat ID), delta (content fragment),
+            done (final content, rendered HTML, sources, usage and model), error,
+            plus keep-alive comment lines.
       x-autumn-mcp: exclude
   /api/v2/me/:
     get:
@@ -2124,12 +2124,6 @@ paths:
           type: string
           minLength: 1
       - in: query
-        name: related
-        schema:
-          type: boolean
-        description: Accepted for project-list query parity; this summary always describes
-          related-only matches.
-      - in: query
         name: search
         schema:
           type: string
@@ -2354,34 +2348,6 @@ paths:
                 $ref: '#/components/schemas/TimerSuggestionGroups'
           description: ''
       x-autumn-mcp: include
-  /api/v2/recommendations/usage/:
-    post:
-      operationId: recommendations_usage_create
-      tags:
-      - recommendations
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RecommendationUsageRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/RecommendationUsageRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/RecommendationUsageRequest'
-      security:
-      - basicAuth: []
-      - cookieAuth: []
-      - tokenAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RecommendationUsageResponse'
-          description: ''
-      x-autumn-mcp: exclude
   /api/v2/reports/charts/:
     get:
       operationId: reports_charts_list
@@ -3364,12 +3330,6 @@ paths:
           type: string
           minLength: 1
       - in: query
-        name: related
-        schema:
-          type: boolean
-        description: Accepted for session-list query parity; this summary always describes
-          related-only matches.
-      - in: query
         name: search
         schema:
           type: string
@@ -3753,29 +3713,6 @@ paths:
         '204':
           description: Timer deleted.
       x-autumn-mcp: include
-  /api/v2/timers/{session_id}/reminders/:
-    get:
-      operationId: timers_reminders_retrieve
-      parameters:
-      - in: path
-        name: session_id
-        schema:
-          type: integer
-        required: true
-      tags:
-      - timers
-      security:
-      - basicAuth: []
-      - cookieAuth: []
-      - tokenAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TimerReminderList'
-          description: ''
-      x-autumn-mcp: exclude
   /api/v2/timers/{session_id}/reminders/{reminder_id}:
     delete:
       operationId: timers_reminders_destroy
@@ -5825,26 +5762,6 @@ components:
         chat_id:
           type: string
           format: uuid
-        answer_message_id:
-          type: integer
-          minimum: 1
-          description: Answer this chat's final saved question with its original attachments.
-        message:
-          type: string
-        attachment_ids:
-          type: array
-          items:
-            type: string
-            format: uuid
-          description: Files uploaded with POST /api/v2/insights/attachments/ to send
-            with this message.
-          maxItems: 5
-        provider:
-          type: string
-        model:
-          type: string
-        reasoning_effort:
-          type: string
         search:
           type: string
         related:
@@ -5889,6 +5806,26 @@ components:
           type: array
           items:
             type: integer
+        answer_message_id:
+          type: integer
+          minimum: 1
+          description: Answer this chat's final saved question with its original attachments.
+        message:
+          type: string
+        attachment_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Files uploaded with POST /api/v2/insights/attachments/ to send
+            with this message.
+          maxItems: 5
+        provider:
+          type: string
+        model:
+          type: string
+        reasoning_effort:
+          type: string
       required:
       - message
     InsightUsage:
@@ -6480,11 +6417,7 @@ components:
           type: integer
         name:
           type: string
-        color:
-          type: string
-          nullable: true
       required:
-      - color
       - id
       - name
     PreferencesResponse:
@@ -6540,11 +6473,6 @@ components:
           $ref: '#/components/schemas/Background'
         configured_api_keys:
           $ref: '#/components/schemas/ConfiguredApiKeys'
-        openai_source:
-          nullable: true
-          oneOf:
-          - $ref: '#/components/schemas/OpenaiSourceEnum'
-          - $ref: '#/components/schemas/NullEnum'
         contexts:
           type: array
           items:
@@ -6567,7 +6495,6 @@ components:
       - insights_default_filter_value
       - luna_recommendation_effort
       - nasa_apod_background
-      - openai_source
       - related_similarity
       - related_similarity_default
       - related_similarity_max
@@ -6690,6 +6617,7 @@ components:
       - subprojects
       - tags
       - total_minutes
+      - version
     ProjectHealth:
       type: object
       properties:
@@ -6794,6 +6722,7 @@ components:
       - status
       - tags
       - total_minutes
+      - version
     ProjectListResponse:
       type: object
       properties:
@@ -7044,6 +6973,7 @@ components:
       - status
       - tags
       - total_minutes
+      - version
     ProjectStatusEnum:
       enum:
       - active
@@ -7148,102 +7078,6 @@ components:
           maxLength: 2048
       required:
       - endpoint
-    RecommendationCacheHit:
-      type: object
-      properties:
-        provider:
-          type: string
-        count:
-          type: integer
-      required:
-      - count
-      - provider
-    RecommendationUsageRequest:
-      type: object
-      properties:
-        days:
-          type: integer
-          maximum: 90
-          minimum: 1
-          default: 7
-    RecommendationUsageResponse:
-      type: object
-      properties:
-        days:
-          type: integer
-        summary:
-          type: array
-          items:
-            $ref: '#/components/schemas/RecommendationUsageSummary'
-        cache_hits:
-          type: array
-          items:
-            $ref: '#/components/schemas/RecommendationCacheHit'
-      required:
-      - cache_hits
-      - days
-      - summary
-    RecommendationUsageSummary:
-      type: object
-      properties:
-        provider_label:
-          type: string
-        provider:
-          type: string
-        model:
-          type: string
-          nullable: true
-        effort:
-          type: string
-          nullable: true
-        auth_route:
-          type: string
-          nullable: true
-        calls:
-          type: integer
-        failures:
-          type: integer
-        known_usage:
-          type: integer
-        known_cost:
-          type: integer
-        input_total:
-          type: integer
-          nullable: true
-        cached_total:
-          type: integer
-          nullable: true
-        output_total:
-          type: integer
-          nullable: true
-        reasoning_total:
-          type: integer
-          nullable: true
-        cost_total:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,8}(?:\.\d{0,8})?$
-          nullable: true
-        average_ms:
-          type: number
-          format: double
-          nullable: true
-      required:
-      - auth_route
-      - average_ms
-      - cached_total
-      - calls
-      - cost_total
-      - effort
-      - failures
-      - input_total
-      - known_cost
-      - known_usage
-      - model
-      - output_total
-      - provider
-      - provider_label
-      - reasoning_total
     RelatedEnum:
       enum:
       - included
@@ -7286,10 +7120,6 @@ components:
           type: number
           format: double
           nullable: true
-        loosen_to:
-          type: number
-          format: double
-          nullable: true
       required:
       - available
       - best
@@ -7298,7 +7128,6 @@ components:
       - counts
       - default
       - floor
-      - loosen_to
       - marks
       - similarity
       - step
@@ -8098,6 +7927,7 @@ components:
       - session_count
       - start_date
       - total_minutes
+      - version
     TagListResponse:
       type: object
       properties:
@@ -8429,18 +8259,6 @@ components:
           maxLength: 240
       required:
       - mode
-    TimerReminderList:
-      type: object
-      properties:
-        count:
-          type: integer
-        reminders:
-          type: array
-          items:
-            $ref: '#/components/schemas/TimerReminder'
-      required:
-      - count
-      - reminders
     TimerReminderModeEnum:
       enum:
       - after

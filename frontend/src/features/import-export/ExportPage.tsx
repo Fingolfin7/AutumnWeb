@@ -1,12 +1,14 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { faFileExport } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { OptionPicker } from "@/components/OptionPicker";
 import { AppLink, urls } from "@/app/links";
 import { useToast } from "@/app/toasts";
-import { ApiError, errorMessage, toApiError } from "@/api/errors";
-import { redirectToLogin } from "@/api/client";
+import { errorMessage } from "@/api/errors";
+import { fetchOk } from "@/api/client";
 import { useAllProjects, useContexts, useTags } from "@/api/meta";
+import { parseFormErrors } from "@/features/contexts-tags/formErrors";
+import { DeskHead } from "@/features/contexts-tags/ui";
 import { saveBlob } from "./download";
 import {
   buildExportQuery,
@@ -22,31 +24,10 @@ import "./import.css";
 
 /* GET /api/v2/export/, saved as a file. */
 async function fetchExport(form: ExportForm): Promise<Blob> {
-  const query = buildExportQuery(form).toString();
-  let response: Response;
-  try {
-    response = await fetch(`/api/v2/export/${query ? `?${query}` : ""}`, {
-      credentials: "same-origin",
-      headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
-    });
-  } catch (cause) {
-    throw new ApiError(0, "network", "Can't reach Autumn. Check your connection.", cause);
-  }
-  if (response.status === 401) redirectToLogin();
-  const text = await response.text();
-  if (!response.ok) {
-    let body: unknown;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = undefined;
-    }
-    throw toApiError(response.status, body);
-  }
-  return new Blob([formatExport(text, form.compress)], { type: "application/json" });
+  const response = await fetchOk(`/api/v2/export/?${buildExportQuery(form)}`, { headers: { Accept: "application/json" } });
+  return new Blob([formatExport(await response.text(), form.compress)], { type: "application/json" });
 }
 
-/* Export (core/templates/core/export.html + ExportJSONForm). */
 export default function ExportPage() {
   const toast = useToast();
   const contexts = useContexts();
@@ -58,11 +39,7 @@ export default function ExportPage() {
   const patch = (changes: Partial<ExportForm>) => setForm((current) => ({ ...current, ...changes }));
 
   const allProjects = projects.data ?? [];
-  const offered = useMemo(
-    () => projectsInScope(allProjects, form.context, form.tags, form.projects),
-    [allProjects, form.context, form.tags, form.projects],
-  );
-  const orderedContexts = useMemo(() => orderContexts(contexts.data ?? []), [contexts.data]);
+  const offered = projectsInScope(allProjects, form.context, form.tags, form.projects);
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -80,14 +57,7 @@ export default function ExportPage() {
       saveBlob(blob, filename);
       toast.success(`Exported ${filename}.`);
     } catch (error) {
-      const found: Record<string, string[]> = {};
-      const details = error instanceof ApiError ? error.details : undefined;
-      if (details && typeof details === "object") {
-        for (const [field, value] of Object.entries(details as Record<string, unknown>)) {
-          found[field] = Array.isArray(value) ? value.map(String) : [String(value)];
-        }
-      }
-      setErrors(found);
+      setErrors(parseFormErrors(error).fields);
       toast.error(errorMessage(error));
     } finally {
       setBusy(false);
@@ -105,11 +75,7 @@ export default function ExportPage() {
 
   return (
     <div className="export-page">
-      <div className="desk-head">
-        <div>
-          <h1 className="page-title">Export</h1>
-        </div>
-      </div>
+      <DeskHead title="Export" />
 
       <section id="export_options">
         <form className="fields" onSubmit={onSubmit} noValidate>
@@ -147,7 +113,7 @@ export default function ExportPage() {
                     onChange={(event) => patch({ context: event.target.value })}
                   >
                     <option value="">All Contexts</option>
-                    {orderedContexts.map((context) => (
+                    {orderContexts(contexts.data ?? []).map((context) => (
                       <option key={context.id} value={context.id}>
                         {context.name}
                       </option>

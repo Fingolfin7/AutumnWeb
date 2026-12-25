@@ -6,9 +6,9 @@ import { useToast } from "./toasts";
 import { errorMessage } from "@/api/errors";
 
 /* The active context narrows the dashboard, projects, sessions, timers,
-   charts and Insights. It is kept on the server (session + Profile) so the
-   CLI-free web flows and server-rendered pages agree, and mirrored here so a
-   switch re-scopes every query instantly without a page reload. */
+   charts and Insights. It is kept on the server (session + Profile) so
+   server-rendered pages agree, and mirrored here so a switch re-scopes every
+   query without a page reload. */
 interface ActiveContextValue {
   contextId: number | null;
   contexts: { id: number; name: string }[];

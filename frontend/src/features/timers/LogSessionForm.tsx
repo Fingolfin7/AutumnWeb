@@ -3,7 +3,8 @@ import { faCheck } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { LocalTimeNotice, useLocalTime, type LocalTimeField } from "@/components/LocalTimeNotice";
 import { NoteEditor } from "@/components/NoteEditor";
-import { ReadingField, readingValue } from "@/features/projects/ReadingField";
+import { parseNumber } from "@/features/projects/plan";
+import { ReadingField } from "@/features/projects/ReadingField";
 import { AllocationEditor } from "@/components/AllocationEditor";
 import { urls } from "@/app/links";
 import { BackLink, useFinishForm } from "@/app/PageHistory";
@@ -31,7 +32,7 @@ export interface LogPrefill {
 /** The instant to send. While a prefilled field still shows its original
  *  second (and occurrence, in a repeated DST hour) the original string goes
  *  as it came, sub-second part and all; an edit sends the field's instant. */
-export function exactInstant(field: LocalTimeField, original: string | undefined): string | null {
+function exactInstant(field: LocalTimeField, original: string | undefined): string | null {
   if (!field.instant || !original) return field.instant;
   const second = (iso: string) => Math.floor(Date.parse(iso) / 1000);
   return second(field.instant) === second(original) ? original : field.instant;
@@ -41,7 +42,7 @@ export function exactInstant(field: LocalTimeField, original: string | undefined
    minute) and the start to an hour before, so "an hour, just now" is one
    tap; the length buttons move the start and keep the end. A prefill opens
    it on an exact stretch instead, to the second. */
-export function LogSessionForm({ pick, autoFocus, prefill = null }: { pick: ProjectPick; autoFocus: boolean; prefill?: LogPrefill | null }) {
+export function LogSessionForm({ pick, autoFocus, prefill }: { pick: ProjectPick; autoFocus: boolean; prefill?: LogPrefill | null }) {
   const finish = useFinishForm();
   const toast = useToast();
   const log = useLogSession();
@@ -77,7 +78,7 @@ export function LogSessionForm({ pick, autoFocus, prefill = null }: { pick: Proj
     if (!endAt) fields.end = [endTime.error ?? "Enter when it ended."];
     else if (Date.parse(endAt) > Date.now()) fields.end = ["The end can't be in the future."];
     else if (minutes !== null && minutes <= 0) fields.end = ["The end must be after the start."];
-    const readingNumber = readingValue(reading);
+    const readingNumber = parseNumber(reading);
     if (Number.isNaN(readingNumber)) fields.reading = ["Enter a number, or leave it blank."];
     setErrors({ fields, general: [] });
     if (!project || !startAt || !endAt || Object.keys(fields).length) return;

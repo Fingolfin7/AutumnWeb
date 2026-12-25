@@ -4,11 +4,10 @@ import type { components } from "@/api/schema";
 import type { Schedule, ScheduleWrite } from "./scheduleForm";
 
 export type NotificationPreference = components["schemas"]["NotificationPreference"];
-export type PreferencePatch = components["schemas"]["PatchedNotificationPreferencePatch"];
+type PreferencePatch = components["schemas"]["PatchedNotificationPreferencePatch"];
 export type SnoozeChoice = components["schemas"]["ChoiceEnum"];
 
 const nxKeys = {
-  all: ["notifications"] as const,
   preferences: () => ["notifications", "preferences"] as const,
   schedules: () => ["notifications", "schedules"] as const,
 };
@@ -40,6 +39,8 @@ export function useSavePreferences() {
   });
 }
 
+/* After a refusal too: a stale form usually means someone changed the list
+   elsewhere. */
 function useRefreshSchedules() {
   const client = useQueryClient();
   return () => client.invalidateQueries({ queryKey: nxKeys.schedules() });
@@ -49,9 +50,7 @@ export function useCreateSchedule() {
   const refresh = useRefreshSchedules();
   return useMutation({
     mutationFn: (body: ScheduleWrite): Promise<Schedule> => unwrap(api.POST("/api/v2/notifications/schedules/", { body })),
-    onSuccess: refresh,
-    /* A stale form usually means someone changed the list elsewhere. */
-    onError: refresh,
+    onSettled: refresh,
   });
 }
 
@@ -60,8 +59,7 @@ export function useUpdateSchedule(id: number) {
   return useMutation({
     mutationFn: (body: ScheduleWrite): Promise<Schedule> =>
       unwrap(api.PATCH("/api/v2/notifications/schedules/{schedule_id}", { params: { path: { schedule_id: id } }, body })),
-    onSuccess: refresh,
-    onError: refresh,
+    onSettled: refresh,
   });
 }
 
@@ -75,8 +73,7 @@ export function useSnoozeSchedule() {
           body: { choice, version },
         }),
       ),
-    onSuccess: refresh,
-    onError: refresh,
+    onSettled: refresh,
   });
 }
 
@@ -91,7 +88,6 @@ export function useCancelSchedule() {
           body: { version },
         }),
       ),
-    onSuccess: refresh,
-    onError: refresh,
+    onSettled: refresh,
   });
 }

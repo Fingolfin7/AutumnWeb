@@ -30,7 +30,6 @@ class SessionServiceFlooringTests(TestCase):
             start_time=start,
             end_time=end,
             auto_stop_at=auto_stop_at,
-            is_active=False,
         )
 
         for value, original in (
@@ -46,7 +45,6 @@ class SessionServiceFlooringTests(TestCase):
             user=self.user,
             project=self.project,
             start_time=timezone.now() - timedelta(hours=2),
-            is_active=True,
         )
         tz = dt_timezone(timedelta(hours=-4))
         start = datetime(2026, 7, 15, 9, 0, 0, 123456, tzinfo=tz)
@@ -59,7 +57,6 @@ class SessionServiceFlooringTests(TestCase):
             start_time=start,
             end_time=end,
             auto_stop_at=auto_stop_at,
-            is_active=False,
         )
 
         self.assertEqual(session.start_time.microsecond, 0)

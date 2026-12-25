@@ -1,34 +1,31 @@
-from .base import *
-def _named_count_payload(target):
-    payload = {
-        "id": target.id,
-        "name": target.name,
-        "project_count": target.project_count,
-        "session_count": target.session_count,
-        "total_minutes": round(target.total_minutes, 2),
-        "avg_session_minutes": round(
-            target.total_minutes / target.session_count, 2
-        )
-        if target.session_count
-        else 0.0,
-    }
-    if isinstance(target, Context):
-        payload["description"] = target.description
-    else:
-        payload["color"] = target.color
-    return payload
+from django.db.models import Count, FloatField, Q, Sum, Value
+from django.db.models.functions import Coalesce
+from drf_spectacular.utils import OpenApiResponse, extend_schema
+from rest_framework import status
+from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from core.api_v2.exceptions import V2APIView
+from core.api_v2.serializers import (
+    ContextListResponseSerializer,
+    ContextResourceSerializer,
+    ContextWriteRequestSerializer,
+    TagListResponseSerializer,
+    TagResourceSerializer,
+    TagWriteRequestSerializer,
+)
+from core.models import Context, Tag
+from core.services import DestructiveMutationService, DestructiveOperationError
+from core.totals import rounded_session_minutes
+
+from .base import _conflict, _delete_target_or_none
 
 
-def _apply_named_write(target, validated, *, extra_field):
-    """Set name and the model-specific extra field from validated data."""
-    update_fields = []
-    if "name" in validated:
-        target.name = validated["name"]
-        update_fields.append("name")
-    if extra_field in validated:
-        setattr(target, extra_field, validated[extra_field])
-        update_fields.append(extra_field)
-    target.save(update_fields=update_fields)
+def _apply_named_write(target, validated):
+    for field, value in validated.items():
+        setattr(target, field, value)
+    target.save(update_fields=list(validated))
 
 
 def _named_count_queryset(model, user):
@@ -100,11 +97,7 @@ class ContextsView(V2APIView):
         if not name:
             raise ValidationError({"name": ["This field is required."]})
         if Context.objects.filter(user=request.user, name__iexact=name).exists():
-            return _conflict(
-                DestructiveOperationError(
-                    "You already have a context with this name."
-                )
-            )
+            return _conflict("You already have a context with this name.")
         context = Context.objects.create(
             user=request.user,
             name=name,
@@ -144,15 +137,9 @@ class ContextDetailView(V2APIView):
             .exclude(pk=context.pk)
             .exists()
         ):
-            return _conflict(
-                DestructiveOperationError(
-                    "You already have a context with this name."
-                )
-            )
-        _apply_named_write(
-            context, serializer.validated_data, extra_field="description"
-        )
-        return Response(_named_count_payload(context))
+            return _conflict("You already have a context with this name.")
+        _apply_named_write(context, serializer.validated_data)
+        return Response(ContextResourceSerializer(context).data)
 
     @extend_schema(
         operation_id="contexts_destroy",
@@ -202,9 +189,7 @@ class TagsView(V2APIView):
         if not name:
             raise ValidationError({"name": ["This field is required."]})
         if Tag.objects.filter(user=request.user, name__iexact=name).exists():
-            return _conflict(
-                DestructiveOperationError("You already have a tag with this name.")
-            )
+            return _conflict("You already have a tag with this name.")
         tag = Tag.objects.create(
             user=request.user,
             name=name,
@@ -242,11 +227,9 @@ class TagDetailView(V2APIView):
             .exclude(pk=tag.pk)
             .exists()
         ):
-            return _conflict(
-                DestructiveOperationError("You already have a tag with this name.")
-            )
-        _apply_named_write(tag, serializer.validated_data, extra_field="color")
-        return Response(_named_count_payload(tag))
+            return _conflict("You already have a tag with this name.")
+        _apply_named_write(tag, serializer.validated_data)
+        return Response(TagResourceSerializer(tag).data)
 
     @extend_schema(
         operation_id="tags_destroy",

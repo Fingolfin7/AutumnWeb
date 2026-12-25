@@ -94,7 +94,7 @@ export default function SessionsPage() {
     start_date: applied.start_date,
     end_date: applied.end_date,
     note_snippet: applied.note_snippet,
-    context_ids: applied.context && applied.context !== "all" ? applied.context : applied.context === "all" ? undefined : contextIdsParam,
+    context_ids: applied.context === "all" ? undefined : applied.context || contextIdsParam,
     tag_ids: applied.tags.join(","),
     ...(applied.projectMode === "include"
       ? { project_ids: applied.projects.join(",") }
@@ -106,7 +106,7 @@ export default function SessionsPage() {
   const summary = useRelatedSummary("sessions", relatedQuery, !!applied.search && semanticSearchAvailable());
   const relatedSummary = summary.data?.available ? summary.data : null;
 
-  const depth = bootstrap().profile.search_ranker ?? "off";
+  const depth = bootstrap().profile.search_ranker;
   const aiOrder = useBestMatchOrder(apiFilters, depth, best && depth !== "off" && list.isSuccess);
   const ordered = best && aiOrder.data?.reranked ? aiOrder.data : null;
   const all = mergeSessionPages(list.data?.pages ?? [], ordered?.sessions);
@@ -177,7 +177,6 @@ export default function SessionsPage() {
             filename="autumn-sessions.md"
             load={loadMarkdown}
             disabled={aiOrder.isPending && best && depth !== "off"}
-            showDownload
           />
         ) : null}
         {all.length || waiting.length ? <JournalDensityControl /> : null}
@@ -366,7 +365,7 @@ export default function SessionsPage() {
         </section>
       ) : !related.length ? (
         <section className="slab">
-          {pills.length || applied.search ? (
+          {filtered ? (
             <Empty>No sessions match these filters.</Empty>
           ) : (
             <Empty>

@@ -1,17 +1,15 @@
 import type { AttachmentView } from "./attachments";
 import type { Source, Usage } from "./types";
 
-/* One question being answered. The event names and payloads are exactly the
-   ones the old stream_insights view emitted (insights_stream.js):
+/* One question being answered, from the events llm_insights/services/streaming.py
+   sends:
 
-     chat   {chat_id, chat_url, stream_url}        the chat exists now
+     chat   {chat_id}                              the chat exists now
      delta  {content}                              a fragment of the answer
-     done   {content, html, sources, usage, model, chat_title, error?}
+     done   {chat_id, content, html, sources, usage, model, error?}
      error  {message}                              the stream itself broke
 
    `done` with an `error` field is a failed answer the server did save. */
-export type RunStatus = "streaming" | "done" | "error" | "stopped";
-
 export interface Run {
   id: number;
   /** null until the first `chat` event on a new chat. */
@@ -23,18 +21,19 @@ export interface Run {
   text: string;
   /** Server-rendered markdown of the final answer. */
   html: string | null;
-  status: RunStatus;
+  status: "streaming" | "done" | "error" | "stopped";
   model: string;
   sources: Source[];
   usage: Usage | null;
   /** Visible messages the chat had when this run started; the run is hidden
       once the chat holds more, i.e. once the saved copy has arrived. */
   baseCount: number;
-  answeringSaved?: boolean;
+  /** It answers a question the chat already holds, so only the answer is drawn. */
+  answeringSaved: boolean;
 }
 
-export function startRunState(args: { id: number; chatId: string | null; prompt: string; attachments?: AttachmentView[]; model: string; baseCount: number; answeringSaved?: boolean }): Run {
-  return { ...args, attachments: args.attachments ?? [], text: "", html: null, status: "streaming", sources: [], usage: null };
+export function startRunState(question: Omit<Run, "text" | "html" | "status" | "sources" | "usage">): Run {
+  return { ...question, text: "", html: null, status: "streaming", sources: [], usage: null };
 }
 
 function str(value: unknown): string {

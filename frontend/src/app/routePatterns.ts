@@ -1,15 +1,12 @@
 import type { ComponentType } from "react";
 
-/* Every page the React router serves. Add an entry when a page moves into
-   the app AND point its Django route at core.spa.spa (keeping the URL name,
-   so server-rendered pages can still {% url %} it). Loaders are dynamic
-   imports, so this table can be imported anywhere (links check it) without
-   pulling pages in. Paths match the old server URLs so bookmarks keep
-   working. */
-export interface PageEntry {
+/* Every page the React router serves. Each also needs a Django route to
+   core.spa.spa under the same path. Loaders are dynamic imports, so this
+   table can be imported anywhere (links check it) without pulling pages in. */
+interface PageEntry {
   path: string;
   load: () => Promise<{ default: ComponentType }>;
-  /** Browser tab title; pages may refine it with useTitle. */
+  /** Browser tab title. */
   title: string;
 }
 

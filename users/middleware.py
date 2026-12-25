@@ -1,8 +1,6 @@
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-from django.conf import settings
-from django.core.exceptions import ObjectDoesNotExist
 from django.utils import timezone
+
+from core.utils import user_timezone
 
 
 class UserTimezoneMiddleware:
@@ -13,10 +11,7 @@ class UserTimezoneMiddleware:
         timezone.deactivate()
         try:
             if request.user.is_authenticated:
-                try:
-                    timezone.activate(ZoneInfo(request.user.profile.timezone))
-                except (AttributeError, KeyError, ObjectDoesNotExist, ZoneInfoNotFoundError):
-                    timezone.activate(ZoneInfo(settings.TIME_ZONE))
+                timezone.activate(user_timezone(request.user))
             return self.get_response(request)
         finally:
             timezone.deactivate()

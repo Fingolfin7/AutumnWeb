@@ -33,11 +33,6 @@ const sections = [
 /* Settings > Data: the account backup, then the CLI-compatible JSON import
    and export it sits beside. */
 const DATA_SECTIONS = ["backup", "import", "export"];
-const DATA_LINKS = [
-  { id: "backup", title: "Backup & restore" },
-  { id: "import", title: "Import" },
-  { id: "export", title: "Export" },
-];
 
 const navigation = [
   { id: "account", title: "Account", icon: faUserCircle },
@@ -80,8 +75,8 @@ export default function SettingsPage() {
         </AppLink>)}
       </nav>
       <div className="settings-content" key={id ?? "index"}>
-        {DATA_SECTIONS.includes(id ?? "") ? <nav className="settings-data-links" aria-label="Data">{DATA_LINKS.map((link) => <AppLink key={link.id} className="text-link" aria-current={id === link.id ? "page" : undefined} href={`/settings/${link.id}/`}>{link.title}</AppLink>)}</nav> : null}
-        {["account", "appearance", "defaults", "search"].includes(id ?? "") ? <ProfilePage section={id as "account" | "appearance" | "defaults" | "search"} /> : id === "ai" ? <ProfilePage section="ai" /> : id === "contexts" ? <ContextsPage /> : id === "tags" ? <TagsPage /> : id === "notifications" ? <NotificationsPage /> : id === "import" ? <ImportPage /> : id === "export" ? <ExportPage /> : id === "backup" ? <BackupPage /> :<section className="settings-overview slab slab-pad"><h2>Your workspace</h2><dl><div><dt>Signed in as</dt><dd>{account.data?.username ?? bootstrap().user.username}</dd></div><div><dt>Timezone</dt><dd>{prefs.data?.timezone ?? bootstrap().profile.timezone}</dd></div><div><dt>Backdrop</dt><dd>{prefs.data?.automatic_background ? "A new photo every day" : prefs.data?.background.image_url ? "Your uploaded photo" : "Night Ledger"}</dd></div><div><dt>Reporting range</dt><dd>{prefs.data ? prefs.data.default_filter_unit.endsWith("_to_date") ? prefs.data.default_filter_unit.replaceAll("_", " ") : `${prefs.data.default_filter_value} ${prefs.data.default_filter_value === 1 ? prefs.data.default_filter_unit.slice(0, -1) : prefs.data.default_filter_unit}` : "Loading…"}</dd></div></dl><AppLink className="btn btn--secondary" href="/settings/account/">Edit account</AppLink></section>}
+        {DATA_SECTIONS.includes(id ?? "") ? <nav className="settings-data-links" aria-label="Data">{DATA_SECTIONS.map((dataId) => <AppLink key={dataId} className="text-link" aria-current={id === dataId ? "page" : undefined} href={`/settings/${dataId}/`}>{sections.find((item) => item.id === dataId)?.title}</AppLink>)}</nav> : null}
+        {["account", "appearance", "defaults", "search", "ai"].includes(id ?? "") ? <ProfilePage section={id as "account" | "appearance" | "defaults" | "search" | "ai"} /> : id === "contexts" ? <ContextsPage /> : id === "tags" ? <TagsPage /> : id === "notifications" ? <NotificationsPage /> : id === "import" ? <ImportPage /> : id === "export" ? <ExportPage /> : id === "backup" ? <BackupPage /> :<section className="settings-overview slab slab-pad"><h2>Your workspace</h2><dl><div><dt>Signed in as</dt><dd>{account.data?.username ?? bootstrap().user.username}</dd></div><div><dt>Timezone</dt><dd>{prefs.data?.timezone ?? bootstrap().profile.timezone}</dd></div><div><dt>Backdrop</dt><dd>{prefs.data?.automatic_background ? "A new photo every day" : prefs.data?.background.image_url ? "Your uploaded photo" : "Night Ledger"}</dd></div><div><dt>Reporting range</dt><dd>{prefs.data ? prefs.data.default_filter_unit.endsWith("_to_date") ? prefs.data.default_filter_unit.replaceAll("_", " ") : `${prefs.data.default_filter_value} ${prefs.data.default_filter_value === 1 ? prefs.data.default_filter_unit.slice(0, -1) : prefs.data.default_filter_unit}` : "Loading…"}</dd></div></dl><AppLink className="btn" href="/settings/account/">Edit account</AppLink></section>}
       </div>
     </div>
     {location.pathname === "/settings/" ? <form className="settings-logout" method="POST" action="/logout/" onSubmit={clearPersistedQueries}><input type="hidden" name="csrfmiddlewaretoken" value={csrfToken()} /><button className="btn btn--quiet" type="submit">Log out</button></form> : null}

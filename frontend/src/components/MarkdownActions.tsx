@@ -17,12 +17,11 @@ function copyText(text: Promise<string>) {
   return text.then((value) => navigator.clipboard.writeText(value));
 }
 
-export function MarkdownActions({ copyLabel, filename, load, disabled, showDownload }: {
+export function MarkdownActions({ copyLabel, filename, load, disabled }: {
   copyLabel: string;
   filename: string;
   load: (signal: AbortSignal) => Promise<string>;
   disabled?: boolean;
-  showDownload?: boolean;
 }) {
   const toast = useToast();
   const operation = useRef<AbortController | null>(null);
@@ -37,7 +36,7 @@ export function MarkdownActions({ copyLabel, filename, load, disabled, showDownl
     operation.current = controller;
     const { signal } = controller;
     setBusy(action);
-    const text = Promise.resolve().then(() => load(signal)).then((value) => {
+    const text = load(signal).then((value) => {
       signal.throwIfAborted();
       return value;
     });
@@ -77,11 +76,9 @@ export function MarkdownActions({ copyLabel, filename, load, disabled, showDownl
       <button className="btn btn--quiet" type="button" aria-disabled={disabled || !!busy} onClick={() => void run("copy")}>
         {busy === "copy" ? "Preparing…" : copyLabel}
       </button>
-      {showDownload ? (
-        <button className="btn btn--quiet" type="button" aria-disabled={disabled || !!busy} onClick={() => void run("download")}>
-          {busy === "download" ? "Preparing…" : "Download .md"}
-        </button>
-      ) : null}
+      <button className="btn btn--quiet" type="button" aria-disabled={disabled || !!busy} onClick={() => void run("download")}>
+        {busy === "download" ? "Preparing…" : "Download .md"}
+      </button>
       <Dialog open={manualCopy !== null} onClose={() => setManualCopy(null)} title="Copy Markdown" wide>
         {copyFailed ? <p role="status">Clipboard access is unavailable. Select the text to copy it manually, or download the file.</p> : null}
         <textarea className="markdown-copy-text" aria-label="Markdown" data-autofocus readOnly rows={12} value={manualCopy ?? ""} onFocus={(event) => event.currentTarget.select()} />

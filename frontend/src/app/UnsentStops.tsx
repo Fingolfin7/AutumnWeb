@@ -10,7 +10,7 @@ import { useToast } from "./toasts";
 /* Add a kept stop's note and reading to its session. The note joins the
    session's own (never replaces it). The reading goes on the session when it
    has none, else it is logged on the project at the session's end. */
-export async function recoverUnsentStop(item: UnsentStop): Promise<void> {
+async function recoverUnsentStop(item: UnsentStop): Promise<void> {
   if (item.sessionId === null) throw new Error("That session no longer exists. Copy the note instead.");
   const session = await unwrap(api.GET("/api/v2/sessions/{session_id}", { params: { path: { session_id: item.sessionId } } }));
   const body: { note?: string; reading?: number } = {};

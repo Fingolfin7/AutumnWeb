@@ -10,11 +10,6 @@ afterAll(() => {
   else process.env.TZ = previousZone;
 });
 
-it("runs in Europe/Prague", () => {
-  expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe("Europe/Prague");
-  expect(new Date("2026-10-25T02:30:00").getTimezoneOffset()).toBe(-120);
-});
-
 describe("useLocalTime", () => {
   it("submits an ordinary time as is", () => {
     const { result } = renderHook(() => useLocalTime("2026-10-14T09:30:05"));

@@ -25,10 +25,14 @@ python manage.py runserver
 cd frontend && npm ci
 npm run dev        # Vite on :5173; run Django with VITE_DEV_SERVER=http://localhost:5173 for hot reload
 npm run build      # Writes core/static/app/ (gitignored); Django serves it when VITE_DEV_SERVER is unset
-npm run gen:api    # Regenerate src/api/schema.d.ts after changing openapi-v2.yaml
+npm run gen:api    # Regenerate src/api/schema.d.ts after changing openapi-v2.yaml (CI checks it)
 npm run typecheck && npm test
 npm run e2e         # Playwright suite (Chromium; first `npx playwright install chromium`): builds the app, serves it from Django on a throwaway SQLite db seeded by seed_demo; needs Python, set PYTHON to the venv interpreter
 npm run screenshots # README screenshots into docs/screenshots/ from the same throwaway server plus fictional plans (screenshots/)
+
+# After an API change: refresh the schema, then gen:api above, then the MCP tools
+python manage.py spectacular --file openapi-v2.yaml  # CI checks it
+(cd integrations/mcp && npm run build)  # Writes src/operations.json, which core/mcp.py serves
 
 # Database migrations
 python manage.py makemigrations
@@ -45,11 +49,12 @@ python manage.py test core.test_timeline
 
 # Custom management commands
 python manage.py export <username> --output_file=<path>
-python manage.py import <username> --input_file=<path>
+python manage.py import <username> <path> [--merge | --force]
 python manage.py clear --username=<user>  # Delete all project data (omit --username for all users)
 python manage.py seed_demo [--username=demo --password=demo-pass-123] [--reset [--force]]  # Fictional demo account (used by e2e); --reset needs DEBUG or --force
 python manage.py clear_temp_uploads --older-than-hours=24 [--dry-run]  # Sweep abandoned import uploads from MEDIA_ROOT/temp
 python manage.py embed_sessions [--username=<user>] [--dry-run] [--limit=N]  # Embed new/changed sessions and projects for semantic search (backfill/repair; web processes do it after edits)
+python manage.py weekly_email <username> [--week YYYY-MM-DD] [--no-ai] [--html PATH] [--send]  # Preview the weekly review email
 python scripts/semantic_search_eval.py [--keyword-only]  # Keyword vs hybrid search on fictional records; needs OPENAI_API_KEY
 ```
 
@@ -57,19 +62,19 @@ python scripts/semantic_search_eval.py [--keyword-only]  # Keyword vs hybrid sea
 
 ### Web UI (frontend/)
 
-The browser UI is a React 19 + TypeScript single-page app in `frontend/` (Vite, react-router, TanStack Query, openapi-fetch). It talks only to `/api/v2/`; its client types are generated from `openapi-v2.yaml` (`npm run gen:api`), so API changes go through the schema first.
+The browser UI is a React 19 + TypeScript single-page app in `frontend/` (Vite, react-router, TanStack Query, openapi-fetch). It talks only to `/api/v2/`; its client types are generated from `openapi-v2.yaml`, so API changes go through the schema first.
 
-- Django still owns every URL: each page route in `core/urls.py` (and `profile/`, `insights/`) points at `core.spa.spa`, which renders `core/templates/core/spa.html` with the Vite bundle from `core/static/app/manifest.json` and a JSON bootstrap blob (`bootstrap_payload`: user, profile defaults, contexts, CSRF token, flash messages). Unknown paths are real 404s, and auth pages (login, register, password reset, OAuth) stay server-rendered.
-- Adding a page means an entry in `frontend/src/app/routePatterns.ts` and a Django route to `spa` under the same path, keeping the old URL name.
-- Pages live in `frontend/src/features/<area>/`; shared shell, toasts, command palette and offline sync in `frontend/src/app/`. The Night Ledger look comes from `core/static/core/css/focus_desk.css`, loaded by `spa.html`; `frontend/src/styles/app.css` only adds what the app introduces.
-- Offline: TanStack Query's cache is persisted to localStorage, timer start/stop made offline are queued (`frontend/src/lib/offlineQueue.ts`) and replayed when the server is reachable, a note typed on a running timer is kept on the device from the first keystroke until the server has it (`frontend/src/lib/noteDrafts.ts`: the open editor saves it, anything left behind is sent in the background, and text is joined with, never dropped for, a change made elsewhere), and the service worker (`core/static/core/pwa/service-worker.js`) keeps the app shell and built assets. A refresh that can't reach the server keeps the query's data and its saved copy (`frontend/src/app/savedData.ts`, which also saves Home, the project lists and the latest sessions in the background after each load), and on a hanging connection the service worker shows the saved shell after 4 s for the pages the app is opened on. A page whose code can't be fetched (offline before it was saved, or replaced by a deploy) shows `frontend/src/app/PageError.tsx` inside the shell and reloads once by itself when Autumn is reachable.
-- Polling (running timers every 15 s, the Home timeline every 5 min) pauses while the tab is hidden or after 3 minutes without input (`frontend/src/app/attention.ts` drives TanStack Query's `focusManager`), so a tab left open lets the database (Neon) suspend; the next input refetches what went stale.
-- Render builds with `bash scripts/render-build.sh` (pip install, `npm ci && npm run build`, collectstatic).
+- Django still owns every URL: each page route in `core/urls.py` (and `profile/`, `insights/`) points at `core.spa.spa`, which renders `core/templates/core/spa.html` with the built bundle and a JSON bootstrap blob (`bootstrap_payload`). Unknown paths are real 404s, and auth pages (login, register, password reset, OAuth, MCP consent) stay server-rendered.
+- Adding a page means an entry in `frontend/src/app/routePatterns.ts` and a Django route to `spa` under the same path.
+- Pages live in `frontend/src/features/<area>/`; shared shell, toasts, command palette and offline sync in `frontend/src/app/`. The Night Ledger look comes from `core/static/core/css/focus_desk.css`, shared with the server-rendered pages; `frontend/src/styles/app.css` only adds what the app introduces.
+- Offline: TanStack Query's cache is persisted to localStorage. Timer starts and stops made offline are queued and replayed (`frontend/src/lib/offlineQueue.ts`). A note typed on a running timer stays on the device until the server has it, and is joined with, never dropped for, a change made elsewhere (`frontend/src/lib/noteDrafts.ts`). Stop content the server didn't take is kept until the user adds or discards it (`frontend/src/lib/unsentStops.ts`). A refresh that can't reach the server keeps the data it had (`frontend/src/app/savedData.ts`). The service worker (`core/static/core/pwa/service-worker.js`) keeps the app shell and built assets.
+- Polling (running timers every 15 s, the Home timeline every 5 min) pauses while the tab is hidden or after 3 minutes without input (`frontend/src/app/attention.ts`), so a tab left open lets the database (Neon) suspend.
+- Render builds with `bash scripts/render-build.sh`.
 
 ### Django Apps
 
-- **core/** - Main app: Projects, SubProjects, Sessions, timers, charts, data visualization
-- **users/** - Authentication, user profiles, encrypted API key storage
+- **core/** - Main app: projects, sessions, timers, commitments, reminders, search, reports, API, MCP
+- **users/** - Authentication, user profiles, encrypted API key storage, account email
 - **llm_insights/** - LLM chat integration (Gemini, OpenAI, Claude)
 
 ### Data Model Hierarchy
@@ -83,44 +88,36 @@ User → Context → Projects → SubProjects → Sessions
 - **SubProjects**: Child tasks within projects
 - **Sessions**: Time records with start/end times, notes, and subproject references
 - Sessions have many-to-many relationships with both Projects and SubProjects
-- A project's optional plan: `due_date`, `estimate_minutes` (time budget) and one metric (`metric_*` fields; "latest" readings like a weight, or "total" readings that add up like pages) with `ProjectReading` rows (`/api/v2/projects/{id}/readings/`; a timer stop, a logged session and a session PATCH also take `reading`, saved against that session at its end and shown on its row); format-2 export/import and account backups carry the plan, readings and `completed_at` (import only fills plan parts a project lacks and skips readings it already has). Subprojects can be finished (`completed_at`). The Projects page shows full cards only for active projects worked on in the last 30 days (`isQuiet` in `frontend/src/features/projects/logic.ts`); quiet, paused and past ones are compact rows, and the weekly review tidies quiet ones up in bulk
+- A project's optional plan: `due_date`, `estimate_minutes` (time budget) and one metric (`metric_*` fields; "latest" readings like a weight, or "total" readings that add up like pages) with `ProjectReading` rows. Export format 2 and account backups carry it; an import only fills plan parts a project lacks and skips readings it already has. A deleted session's readings remember it (`detached_session_uuid`) and relink on Undo
 
 ### API Structure (core/api_v2/)
 
-The only API is `/api/v2/` (the legacy `/api/` surface is gone); `POST /api/v2/import/` shares its import logic with the streaming web import flow.
+The only API is `/api/v2/`, documented in `openapi-v2.yaml` and also called by the Autumn CLI and MCP clients. All endpoints require authentication (session or token) except `GET /healthz/`, a root health check used to probe or wake sleeping deployments. Durations are in **minutes** (float).
 
-All API endpoints require authentication (session or token) except `GET /healthz/`, an unauthenticated root health check used to probe or wake sleeping deployments. Durations are in **minutes** (float). It is documented in `openapi-v2.yaml`.
+### LLM Handlers (llm_insights/)
 
-### LLM Handler Pattern (llm_insights/)
-
-Pluggable handler architecture with a base class:
-- `base_handler.py` - Abstract base
-- `gemini_handler.py` - Google Gemini (uses the user's profile key)
-- `openai_handler.py` - OpenAI (user-provided key only)
-- `claude_handler.py` - Anthropic Claude (user-provided key only)
-
+One handler per provider (`gemini_handler.py`, `openai_handler.py`, `claude_handler.py`) on `base_handler.py`, always with the user's own key or ChatGPT login.
 User API keys are encrypted with Fernet (derived from `SECRET_KEY`) and stored in the Profile model as BinaryFields.
 Rotating `SECRET_KEY` will invalidate existing encrypted keys unless you migrate/re-encrypt them.
 
 ### Key Files
 
-- `core/views/` - the few Django views that remain: `switch_context` (the context form on server-rendered pages) and the `recommendation_usage` page. Every other page is the React app (`core/spa.py`) and every action goes through `core/api_v2/`
-- `core/api_v2/` - versioned REST API package (`views`, `serializers`, `reports`, `commitments`, `contexts_tags`, `filters`, `import_export`); `openapi-v2.yaml` is the checked-in schema artifact
-- `llm_insights/attachments.py` - files attached to Insights questions (`LLMAttachment`, stored under `insights/attachments/` in the default storage, S3 in production): images re-encoded, PDFs sent natively, .docx/transcript/text files extracted to text once at upload so every provider (and a chat that switches provider) can read them; each turn resends the chat's files newest first within a 12 MB budget; the stored file goes with its row (chat or account deletion), unsent uploads after a day. Upload/serve/delete via `/api/v2/insights/attachments/`, sent with `attachment_ids` on the stream request
-- `core/importer.py` - Shared `iter_import` generator and `run_import` wrapper used by web and API imports
-- `core/temp_uploads.py` - Staging of import uploads under `MEDIA_ROOT/temp` between `POST /api/v2/import/uploads/` and its stream GET, plus their cleanup
-- `core/services/semantic_search.py` - meaning-based search: OpenAI `text-embedding-3-small` (512 dims) vectors in `SessionEmbedding`/`ProjectEmbedding`, written with each user's own OpenAI key while `ai_features_enabled`, by `core/services/embedding_sync.py` (a daemon thread in each web process re-embeds an account ~10 s after edits, requested via `core/signals.py` and `request_sync_on_commit` on `update()` paths that bypass signals; related searches also recheck an account every 10 min) and by `embed_sessions` for backfills; a search embeds just the query and falls back to keyword results on any failure. A vector is stale when its stored text digest no longer matches the record's current text (project/subproject names plus the note or description). Notes longer than one ~240-character passage also get per-passage vectors (`SessionPassageEmbedding`, replaced together under one digest of the session's text), and a session scores the better of its whole vector and its best passage. Sessions search is one ranked list shared by the Sessions page (React, via API v2) and MCP (`core.search.rank_sessions`: direct keyword matches newest first, then every related match above the cutoff best first; the API's default `ordering=relevance` returns that order with a per-row `match`, and the page lists related matches in their own "Related" section). `ordering=best` sorts all matches by similarity using the same single query embedding (unembedded direct matches follow newest first; unavailable semantic search falls back to relevance). The Sessions page remembers Newest/Best match via `order` in the URL and a device default. Optional `Profile.search_ranker` (`off` by default, `top`, `near`) uses gpt-6-luna Decisions to order the first 30 through web-only `GET /api/v2/sessions/best-match-order/`; `near` also scores up to 20 unmatched sessions below the cutoff but at or above 0.25 and adds those scoring at least 2.0/3 as related. It never removes an existing match. Decisions has no reasoning-effort parameter; pool depth is the only quality/cost setting. Attempts, including failures, are logged as `luna-search` with depth and Decisions-specific input/cache pricing (output is free) in RecommendationUsage. Projects lists every related project after the keyword matches (API v2 `related=true`); Charts and Insights count related sessions only with the "Include related sessions" toggle (`related=on`); API v2 sessions/reports/projects take `search` + `related=true` and answer with an `X-Autumn-Related: included|unavailable` header (the React Charts and Insights pages flip their "Including related" pill from it). A failed query embedding starts a 5-minute per-account cooldown (`FAILURE_COOLDOWN_SECONDS`). `core.search.search_sessions(..., user=, related=)` applies it and must run after every other filter, since related matches are drawn from what the filters left. The similarity cutoff is per search (`?similarity=` on pages and API v2, 0.25-0.60, echoed in `X-Autumn-Related-Similarity`), else the account's `Profile.related_similarity`, else `SEMANTIC_SEARCH_MIN_SIMILARITY`; the Related slider (`frontend/src/features/search/SimilaritySlider.tsx`) sets it; `RelatedOutcome(collect_scores=True)` scores down to the 0.25 floor so the slider can show live counts (`GET /api/v2/sessions/related-summary/` and `/projects/related-summary/`, web-only, not MCP tools). Keyword search (`core.search.search_words`) needs every word, in any order and field, drops common words, and keeps "quoted phrases" whole
-- `core/services/project_health.py` - plan pace shared by Home's Project health (overdue or due within 14 days, budget used up, number falling behind, in the current context), the weekly review's tracked numbers (`weekly_metric_progress`, local week in the profile timezone) and the weekly email
-- `core/error_alerts.py` - emails the owner about errors logged at ERROR (unhandled 500s, dispatcher failures, and page crashes the React app reports to `POST /api/v2/client-errors/`): once per kind of error per 24 h, at most 10 server and 3 browser alerts a day, tracebacks but never request bodies or query strings. On when `EMAIL_HOST` is set and DEBUG is off. Log failures Autumn already recovers from as warnings
-- `core/services/destructive.py` - merges: `project_merge_preview` (`GET /api/v2/projects/merge/preview/`) lists what moves and what blocks; incompatible metrics or a commitment block a merge, a context or plan conflict needs `context_id`/`plan_source_id`, tags are unioned
-- `frontend/src/lib/unsentStops.ts` - stop content the server didn't take (a 409 `already_stopped` with `details.unsaved`, a gone session or a rejected queued stop), kept per account until added from `frontend/src/app/UnsentStops.tsx` or discarded. A deleted session's readings remember it (`ProjectReading.detached_session_uuid`) and relink on Undo
-- `frontend/src/features/search/savedViews.ts` - named filter views on the device per account, shared by Sessions, Charts and Insights. Session split is `POST /api/v2/sessions/{id}/split/` (`SessionMutationService.split_session`)
-- `core/urls.py` - URL routing, including `/healthz/`
-- `core/mcp.py`, `core/mcp_oauth.py` - the remote MCP server at `/mcp` and its OAuth consent
-- `core/utils.py` - Helper functions, date parsing, data formatting
-- `users/models.py` - Profile model with encrypted API key get/set methods
-- `users/emails.py`, `users/throttle.py` - account email: sign-up stays inactive (`Profile.awaiting_email_confirmation`) until its emailed link is followed, and an unconfirmed sign-up gives up its email to the next sign-up with it (its username after 3 days); security notices (password reset, email change, Google/GitHub linked or removed, MCP authorized) and a new-account notice to superusers. Templates extend `users/templates/users/email/base.html`. Sign-ups are capped per IP (5/h) and site-wide (20/h, counted in the database); reset and resend requests per address
-- `core/services/weekly_email.py` - the opt-in weekly review email (`NotificationPreference.weekly_review_email`, under the weekly review switch): what changed against the previous 4 weeks, where you left off (a recap of the week's notes by the account's chosen OpenAI model and effort, `weekly_recap_model`/`weekly_recap_effort`, default gpt-6-luna at medium, through the account's ChatGPT login first, its OpenAI key second, logged as `weekly-email` in RecommendationUsage; otherwise the end of each top project's latest note), commitments and plans coming up, and quiet projects. The weekly review event gets `email_due_at`; `run_dispatch_pass` sends it and retries up to 3 times. Preview with `python manage.py weekly_email <username> [--week YYYY-MM-DD] [--no-ai] [--html PATH] [--send]`
+- `core/importer.py` (format 1 and the shared entry points) and `core/importer2.py` (format 2) - used by the API, the streaming import page and the `import` command. `core/temp_uploads.py` stages the page's upload between its POST and the stream GET
+- `core/services/account_backup.py` - account backup ZIPs. Changing a backed-up model needs a migration step; follow `docs/account-backups.md`
+- `core/services/semantic_search.py` - meaning-based search on OpenAI embeddings, written with each user's own key while `ai_features_enabled`
+  - `core/services/embedding_sync.py` re-embeds an account shortly after edits, asked by `core/signals.py`; an `update()` that bypasses signals must call `request_sync_on_commit`
+  - A search embeds only the query and falls back to keyword results on any failure
+  - Related matches are never capped silently: every one above the cutoff is listed or counted. The cutoff is `?similarity=`, else `Profile.related_similarity`, else `SEMANTIC_SEARCH_MIN_SIMILARITY`
+  - The Sessions page and MCP share one ranked list (`core.search.rank_sessions`). `core.search.search_sessions(..., related=)` must run after every other filter, since related matches are drawn from what the filters left
+  - Charts and Insights count related sessions only with their "Include related sessions" toggle; API responses say what happened in `X-Autumn-Related: included|unavailable`
+  - The optional AI ordering (`Profile.search_ranker`, `core/services/rerank.py`) may add near misses but never removes a match
+- `llm_insights/attachments.py` - files attached to Insights questions, extracted to text once at upload so every provider can read them; the stored file goes with its row, unsent uploads after a day
+- `core/services/project_health.py` - plan pace shared by Home, the weekly review and the weekly email
+- `core/services/weekly_email.py` - the opt-in weekly review email, sent by the reminder dispatcher; its recap uses the account's ChatGPT login first, its OpenAI key second, else quotes notes
+- `core/services/destructive.py` - merges and deletes; incompatible metrics or a commitment block a merge, a context or plan conflict needs `context_id`/`plan_source_id`
+- `core/error_alerts.py` - emails the owner about anything logged at ERROR and page crashes the React app reports, so log failures Autumn already recovers from as warnings. Never put request bodies or query strings in an alert
+- `core/mcp.py`, `core/mcp_oauth.py` - the remote MCP server at `/mcp` and its OAuth consent (`docs/mcp-clients.md`)
+- `users/emails.py`, `users/throttle.py` - account email and its limits: a sign-up stays inactive until its emailed link is followed, and an unconfirmed one gives up its email to the next sign-up with it. Templates extend `users/templates/users/email/base.html`
 
 ## Environment Variables
 
@@ -166,38 +163,16 @@ PUSH_RETRY_BASE_SECONDS=30  # Exponential-backoff base for transient failures
 ```
 
 Google and GitHub buttons are enabled independently when both credentials for
-that provider are set. See `docs/social-auth.md` for provider setup and callback
-URLs. Run `python manage.py migrate` after installing or updating dependencies.
+that provider are set. See `docs/social-auth.md`.
 
-Timer reminder delivery is optional and has two modes, both running the shared
-`run_dispatch_pass` in `core/services/reminder_dispatcher.py` under the same
-best-effort cache lock:
-
-- the bounded `python manage.py dispatch_timer_reminders --once` cron command
-  (or `--loop --max-seconds 30` locally); and
-- an opt-in daemon thread enabled by `RUN_REMINDER_DISPATCHER=TRUE`.
-  `CoreConfig.ready()` starts it for runserver/uvicorn/daphne; Gunicorn uses
-  `post_worker_init` so the thread starts after the worker fork. It scans
-  persisted deadlines at startup,
-  sleeps until work is due, wakes on relevant local commits, and performs an
-  infrequent safety rescan (default 900 seconds, minimum 300) for external or
-  bulk writes. `should_start_dispatcher` gates it to web processes only
-  (`runserver` autoreload child or
-  `--noreload`, plus uvicorn/daphne; Gunicorn is gated by its worker hook); no
-  management command,
-  `test`/`migrate`/`check` included, ever starts it.
-
-The VAPID private key remains server-only; browser test notifications are
-queued for the dispatcher rather than sent from a request.
-
-Each dispatch writes an INFO `notification_dispatch` record through the
-`core.services.push` logger. It includes event/user identity, scheduled time,
-overall status, targeted/delivered/pending/failed/expired/unavailable device
-counts, attempts, and `provider_accepted_at`. Provider/device failures also
-write `notification_device_failure` WARNING records. Render captures these
-console logs; filter by logger name or search for `notification_dispatch`.
-Provider acceptance confirms that the push service accepted the request, not
-that the operating system displayed it.
+Reminders, the weekly review email and other due work are sent by
+`run_dispatch_pass` in `core/services/reminder_dispatcher.py`, run either by the
+`python manage.py dispatch_timer_reminders --once` cron command or by a daemon
+thread in the web process (`RUN_REMINDER_DISPATCHER=TRUE`). The thread sleeps
+until persisted work is due, so an idle database can suspend; Gunicorn starts it
+from `post_worker_init`, after the fork, and management commands never start it.
+Browser test notifications are queued for the dispatcher, not sent from a
+request. The README covers setup and the `notification_dispatch` logs.
 
 ## Database Notes
 

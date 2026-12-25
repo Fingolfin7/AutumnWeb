@@ -1,6 +1,7 @@
 import { addDays } from "date-fns";
-import { dayKey, otherColor, paletteColor, parseDay, type Range } from "./data";
+import { dayKey, otherColor, parseDay, type ChartOptions } from "./data";
 import type { ScatterRow } from "./payloads";
+import { paletteColor } from "./theme";
 
 /* "Rings": every day of the range as one turn of a 24-hour clock, the first
    day at the centre, like the cross-section of a tree. It reuses the scatter
@@ -35,7 +36,7 @@ export interface RingsModel {
 
 function hoursBySeries(rows: ScatterRow[]): [string, number][] {
   const hours = new Map<string, number>();
-  for (const row of rows) hours.set(row.series, (hours.get(row.series) ?? 0) + Number(row.y));
+  for (const row of rows) hours.set(row.series, (hours.get(row.series) ?? 0) + row.y);
   return [...hours].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
@@ -52,8 +53,7 @@ function arcsByDay(rows: ScatterRow[]): Map<string, Arc[]> {
   };
   for (const row of rows) {
     const end = new Date(row.x);
-    let start = new Date(end.getTime() - Number(row.y) * 3_600_000);
-    if (Number.isNaN(start.getTime())) continue;
+    let start = new Date(end.getTime() - row.y * 3_600_000);
     while (dayKey(start) !== dayKey(end)) {
       add(dayKey(start), minuteOf(start), DAY, row.series);
       start = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
@@ -65,7 +65,7 @@ function arcsByDay(rows: ScatterRow[]): Map<string, Arc[]> {
 
 /** `order` is the ranking to colour by, so two periods side by side give a
     project the same colour; by default, this period's own. */
-export function buildRings(rows: ScatterRow[], { range, order = rankSeries(rows) }: { range?: Range; order?: string[] }): RingsModel | null {
+export function buildRings(rows: ScatterRow[], { range, order = [] }: Pick<ChartOptions, "range" | "order">): RingsModel | null {
   const arcs = arcsByDay(rows);
   const worked = [...arcs.keys()].sort();
   if (!worked.length) return null;

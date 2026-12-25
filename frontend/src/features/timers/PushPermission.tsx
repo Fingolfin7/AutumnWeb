@@ -40,8 +40,8 @@ export function PushPermission() {
     try {
       if (state === "granted") {
         setStatus("Sending a test...");
-        const result = await sendTestPush();
-        setStatus(result.queued ? "Test notification queued." : `${result.sent ?? 0} test notification sent.`);
+        await sendTestPush();
+        setStatus("Test notification queued.");
       } else {
         setStatus("Asking the browser...");
         await enablePush();

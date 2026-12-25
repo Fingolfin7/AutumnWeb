@@ -49,7 +49,6 @@ class CommitmentRevisionServiceTests(TestCase):
             project=project,
             start_time=start,
             end_time=end,
-            is_active=False,
         )
 
     @freeze_time("2026-01-01 12:00:00+00:00")
@@ -114,7 +113,7 @@ class CommitmentRevisionServiceTests(TestCase):
                 effective_at=datetime(2026, 1, 2, 12, 30, tzinfo=UTC),
             )
             CommitmentEditService.restart(
-                keep.pk, user=self.user, keep_balance=True, changes=None
+                keep.pk, user=self.user, keep_balance=True, changes={}
             )
 
         keep.refresh_from_db()
@@ -129,18 +128,17 @@ class CommitmentRevisionServiceTests(TestCase):
         self.assertEqual((new_keep_row.carryover_in, new_keep_row.balance_out), (77, 17))
 
         reset_project = self.project("Reset")
-        with freeze_time("2026-01-01 12:00:00+00:00"):
-            reset = self.create_commitment(reset_project)
-            self.session(
-                reset_project,
-                datetime(2026, 1, 1, 13, tzinfo=UTC),
-                datetime(2026, 1, 1, 15, tzinfo=UTC),
-            )
+        reset = self.create_commitment(reset_project)
+        self.session(
+            reset_project,
+            datetime(2026, 1, 1, 13, tzinfo=UTC),
+            datetime(2026, 1, 1, 15, tzinfo=UTC),
+        )
         with freeze_time("2026-01-02 12:00:00+00:00"):
             recompute_commitment(reset)
         with freeze_time("2026-01-02 13:00:00+00:00"):
             CommitmentEditService.restart(
-                reset.pk, user=self.user, keep_balance=False, changes=None
+                reset.pk, user=self.user, keep_balance=False, changes={}
             )
         self.assertFalse(
             reset.adjustments.filter(
@@ -157,13 +155,12 @@ class CommitmentRevisionServiceTests(TestCase):
     def test_cadence_restart_uses_new_local_date_and_keeps_old_rows(self):
         project = self.project("Cadence")
         commitment = self.create_commitment(project, period="weekly")
+        first_generation = commitment.period_rows.filter(generation=1).values_list(
+            "period_start", "period_end", "balance_out"
+        )
         with freeze_time("2026-01-12 12:00:00+00:00"):
             recompute_commitment(commitment)
-            old_rows = list(
-                commitment.period_rows.filter(generation=1).values_list(
-                    "period_start", "period_end", "balance_out"
-                )
-            )
+            old_rows = list(first_generation.all())
             CommitmentEditService.restart(
                 commitment.pk,
                 user=self.user,
@@ -180,14 +177,7 @@ class CommitmentRevisionServiceTests(TestCase):
             new_row.period_start.astimezone(ZoneInfo("Europe/Prague")).date(),
             date(2026, 1, 12),
         )
-        self.assertEqual(
-            list(
-                commitment.period_rows.filter(generation=1).values_list(
-                    "period_start", "period_end", "balance_out"
-                )
-            ),
-            old_rows,
-        )
+        self.assertEqual(list(first_generation.all()), old_rows)
 
     @freeze_time("2026-01-01 12:00:00+00:00")
     def test_timezone_restart_controls_boundary_derivation(self):

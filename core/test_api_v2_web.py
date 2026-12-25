@@ -30,7 +30,6 @@ class ApiV2WebTests(TestCase):
             project=self.work_project,
             start_time=now - timedelta(minutes=20),
             end_time=None,
-            is_active=True,
             note="**Working** <script>alert(1)</script>",
         )
         self.personal_timer = Sessions.objects.create(
@@ -38,14 +37,12 @@ class ApiV2WebTests(TestCase):
             project=self.personal_project,
             start_time=now - timedelta(minutes=10),
             end_time=None,
-            is_active=True,
         )
         self.completed = Sessions.objects.create(
             user=self.user,
             project=self.work_project,
             start_time=now - timedelta(hours=2),
             end_time=now - timedelta(hours=1),
-            is_active=False,
             note="Hello **world** <script>bad()</script>",
         )
         self.client.force_login(self.user)
@@ -116,7 +113,6 @@ class ApiV2WebTests(TestCase):
             project=self.personal_project,
             start_time=timezone.now(),
             end_time=None,
-            is_active=True,
         )
         again = self.client.get(
             "/api/v2/timers/",

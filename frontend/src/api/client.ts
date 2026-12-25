@@ -44,40 +44,49 @@ export async function unwrap<T>(
   return data as T;
 }
 
-/* For endpoints that are not (yet) in the OpenAPI schema. */
-export async function requestJson<T>(
-  method: string,
+/* A plain fetch with the session. No answer, or one that isn't OK, is thrown as
+   an ApiError; an expired session also goes to the login page. */
+export async function fetchOk(
   url: string,
-  body?: unknown,
-  init: RequestInit = {},
-): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set("X-Requested-With", "XMLHttpRequest");
-  headers.set("Accept", "application/json");
-  if (body !== undefined && !(body instanceof FormData)) headers.set("Content-Type", "application/json");
-  if (UNSAFE.has(method)) headers.set("X-CSRFToken", csrfToken());
+  { headers, ...init }: RequestInit & { headers?: Record<string, string> } = {},
+): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(url, {
       ...init,
-      method,
-      headers,
       credentials: "same-origin",
-      body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
+      headers: { "X-Requested-With": "XMLHttpRequest", ...headers },
     });
   } catch (cause) {
     throw new ApiError(0, "network", "Can't reach Autumn. Check your connection.", cause);
   }
   if (response.status === 401) redirectToLogin();
+  if (!response.ok) throw toApiError(response.status, await response.json().catch(() => undefined));
+  return response;
+}
+
+/* Outside the typed client, which has no FormData bodies (file uploads). */
+export async function requestJson<T>(
+  method: string,
+  url: string,
+  body?: unknown,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined && !(body instanceof FormData)) headers["Content-Type"] = "application/json";
+  if (UNSAFE.has(method)) headers["X-CSRFToken"] = csrfToken();
+  const response = await fetchOk(url, {
+    method,
+    headers,
+    signal,
+    body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
+  });
   const text = await response.text();
-  let parsed: unknown = undefined;
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = undefined;
-    }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    /* empty, or not JSON */
   }
-  if (!response.ok) throw toApiError(response.status, parsed);
   return parsed as T;
 }

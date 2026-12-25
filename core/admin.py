@@ -1,8 +1,8 @@
 from django.contrib import admin, messages
-from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count
 
+from .commitments import current_balance
 from .models import (
     Commitment,
     Context,
@@ -17,6 +17,7 @@ from .services import (
     DestructiveMutationService,
     SessionMutationService,
 )
+from .services.reminders import cancel_timer_reminders
 from .services.sessions import (
     _floor_instant,
     _mark_commitments_dirty,
@@ -77,11 +78,7 @@ class ProjectsAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         if not change:
             return super().save_model(request, obj, form, change)
-        update_fields = [
-            field
-            for field in form.changed_data
-            if field not in {"tags", "last_updated"}
-        ]
+        update_fields = [field for field in form.changed_data if field != "tags"]
         if update_fields:
             obj.save(update_fields=update_fields)
 
@@ -93,7 +90,7 @@ class ProjectsAdmin(admin.ModelAdmin):
 
     @admin.display(description="Total time", ordering="derived_total_time")
     def derived_total_time(self, obj):
-        return round(obj.derived_total_time or 0, 4)
+        return round(obj.derived_total_time, 4)
 
     @admin.display(description="Last updated", ordering="derived_last_updated")
     def derived_last_updated(self, obj):
@@ -101,11 +98,11 @@ class ProjectsAdmin(admin.ModelAdmin):
 
     @admin.display(description="User project count", ordering="_user_project_count")
     def user_project_count(self, obj):
-        return obj._user_project_count or 0
+        return obj._user_project_count
 
     @admin.display(description="User total project minutes", ordering="derived_user_total_time")
     def user_total_project_minutes(self, obj):
-        return round(obj.derived_user_total_time or 0, 2)
+        return round(obj.derived_user_total_time, 2)
 
     def delete_model(self, request, obj):
         try:
@@ -151,13 +148,8 @@ class SubProjectsAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         if not change:
             return super().save_model(request, obj, form, change)
-        update_fields = [
-            field
-            for field in form.changed_data
-            if field not in {"total_time", "last_updated"}
-        ]
-        if update_fields:
-            obj.save(update_fields=update_fields)
+        if form.changed_data:
+            obj.save(update_fields=form.changed_data)
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request).select_related("user", "parent_project").annotate(
@@ -167,7 +159,7 @@ class SubProjectsAdmin(admin.ModelAdmin):
 
     @admin.display(description="Total time", ordering="derived_total_time")
     def derived_total_time(self, obj):
-        return round(obj.derived_total_time or 0, 4)
+        return round(obj.derived_total_time, 4)
 
     @admin.display(description="Last updated", ordering="derived_last_updated")
     def derived_last_updated(self, obj):
@@ -175,7 +167,7 @@ class SubProjectsAdmin(admin.ModelAdmin):
 
     @admin.display(description="User subproject count", ordering="_user_subproject_count")
     def user_subproject_count(self, obj):
-        return obj._user_subproject_count or 0
+        return obj._user_subproject_count
 
     def delete_model(self, request, obj):
         try:
@@ -234,36 +226,29 @@ class SessionsAdmin(admin.ModelAdmin):
         # guarantees: floor instants to whole seconds, version the row, and mark
         # the user's commitments for recompute.
         prior_end_time = None
-        if change and obj.pk:
+        if change:
             prior_end_time = Sessions.objects.filter(pk=obj.pk).values_list(
                 "end_time", flat=True
             ).first()
         obj.start_time = _floor_instant(obj.start_time)
         obj.end_time = _floor_instant(obj.end_time)
         obj.auto_stop_at = _floor_instant(obj.auto_stop_at)
-        obj.version = (obj.version or 1) + 1
+        obj.version += 1
         super().save_model(request, obj, form, change)
         _mark_commitments_dirty(obj.user_id)
         if prior_end_time is None and obj.end_time is not None:
             # An admin edit can stop a timer without going through the normal
             # mutation service. Keep reminder lifecycle semantics consistent.
-            from .services.reminders import cancel_timer_reminders
-
             cancel_timer_reminders(obj, cancelled_at=obj.end_time)
 
     def save_formset(self, request, form, formset, change):
         super().save_formset(request, form, formset, change)
         if formset.model is not SessionSubproject:
             return
-        formset_changed = bool(
-            formset.new_objects
-            or formset.changed_objects
-            or formset.deleted_objects
-        )
-        if not formset_changed:
+        if not (formset.new_objects or formset.changed_objects or formset.deleted_objects):
             return
         session = form.instance
-        session.version = (session.version or 1) + 1
+        session.version += 1
         session.save(update_fields=["version"])
         _mark_commitments_dirty(session.user_id)
         # Validate the resulting allocation set; raising rolls back the whole
@@ -287,7 +272,7 @@ class SessionsAdmin(admin.ModelAdmin):
 
     @admin.display(description="User session count", ordering="_user_session_count")
     def user_session_count(self, obj):
-        return obj._user_session_count or 0
+        return obj._user_session_count
 
 
 @admin.register(Commitment)
@@ -351,13 +336,9 @@ class CommitmentAdmin(admin.ModelAdmin):
         "generation",
         "version",
     )
-    list_editable = ()
-    actions = ()
 
     @admin.display(description="Balance")
     def balance(self, obj):
-        from core.commitments import current_balance
-
         return current_balance(obj)
 
     def has_add_permission(self, request):
@@ -376,7 +357,7 @@ class ContextAdmin(admin.ModelAdmin):
 
     @admin.display(description="Projects", ordering="_project_count")
     def project_count(self, obj):
-        return obj._project_count or 0
+        return obj._project_count
 
     def delete_model(self, request, obj):
         try:
@@ -409,7 +390,7 @@ class TagAdmin(admin.ModelAdmin):
 
     @admin.display(description="Projects", ordering="_project_count")
     def project_count(self, obj):
-        return obj._project_count or 0
+        return obj._project_count
 
     def delete_model(self, request, obj):
         try:

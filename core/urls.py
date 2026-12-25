@@ -1,15 +1,14 @@
-# urls.py
 from django.urls import path, re_path
 from django.http import JsonResponse
-from core.views.recommendation_usage import recommendation_usage
+from core.settings_pages import settings_redirect
+from core.spa import reminder_action, spa
 from core.views.contexts_tags import switch_context
+from core.views.recommendation_usage import recommendation_usage
 
 
 def healthz(request):
     return JsonResponse({"status": "ok"})
 
-from core.spa import reminder_action, spa
-from core.settings_pages import settings_redirect
 
 urlpatterns = [
     path("healthz/", healthz, name="healthz"),
@@ -53,9 +52,6 @@ urlpatterns = [
         {"action": "cancel"},
         name="cancel_scheduled_reminder",
     ),
-    # Was served at "create_subproject/" — a copy-paste slip. Only the URL name
-    # is ever used to build links, so nothing referenced the wrong path, but it
-    # made the address bar lie on the create-project page.
     path("create_project/", spa, name="create_project"),
     # A project created offline has a negative id until it syncs.
     re_path(r"^create_subproject/(?P<pk>-?\d+)/$", spa, name="create_subproject"),

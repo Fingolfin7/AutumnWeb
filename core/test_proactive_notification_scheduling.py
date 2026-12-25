@@ -5,7 +5,6 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from freezegun import freeze_time
 
-
 from core.models import (
     NotificationEvent,
     NotificationPreference,
@@ -134,27 +133,7 @@ class CommitmentAndReviewClaimTests(TestCase):
         self.user.profile.save(update_fields=["timezone"])
         self.project = Projects.objects.create(user=self.user, name="Exercise")
 
-    def create_daily_commitment(self, project):
-        commitment = CommitmentEditService.create(
-            self.user,
-            {
-                "aggregation_type": "project",
-                "project": project,
-                "commitment_type": "sessions",
-                "period": "daily",
-                "start_date": date(2026, 1, 1),
-                "target": 1,
-                "banking_enabled": False,
-                "max_balance": 0,
-                "min_balance": 0,
-            },
-        )
-        commitment.notifications_enabled = True
-        commitment.save(update_fields=["notifications_enabled"])
-        return commitment
-
-    @freeze_time("2026-01-01 12:00:00+00:00")
-    def test_due_commitment_check_uses_canonical_remaining_and_deadline(self):
+    def create_daily_commitment(self, target=1):
         commitment = CommitmentEditService.create(
             self.user,
             {
@@ -163,7 +142,7 @@ class CommitmentAndReviewClaimTests(TestCase):
                 "commitment_type": "sessions",
                 "period": "daily",
                 "start_date": date(2026, 1, 1),
-                "target": 2,
+                "target": target,
                 "banking_enabled": False,
                 "max_balance": 0,
                 "min_balance": 0,
@@ -171,12 +150,15 @@ class CommitmentAndReviewClaimTests(TestCase):
         )
         commitment.notifications_enabled = True
         commitment.save(update_fields=["notifications_enabled"])
+
+    @freeze_time("2026-01-01 12:00:00+00:00")
+    def test_due_commitment_check_uses_canonical_remaining_and_deadline(self):
+        self.create_daily_commitment(target=2)
         SessionMutationService.create_session(
             user=self.user,
             project=self.project,
             start_time=datetime(2026, 1, 1, 15, tzinfo=UTC),
             end_time=datetime(2026, 1, 1, 16, tzinfo=UTC),
-            is_active=False,
         )
         preference = NotificationPreference.objects.create(
             user=self.user,
@@ -198,10 +180,9 @@ class CommitmentAndReviewClaimTests(TestCase):
             datetime(2026, 1, 2, 18, tzinfo=UTC),
         )
 
-
     @freeze_time("2026-01-02 00:30:00+00:00")
     def test_delayed_commitment_check_skips_period_that_already_closed(self):
-        self.create_daily_commitment(self.project)
+        self.create_daily_commitment()
         preference = NotificationPreference.objects.create(
             user=self.user,
             commitment_checks_enabled=True,
@@ -225,7 +206,7 @@ class CommitmentAndReviewClaimTests(TestCase):
 
     @freeze_time("2026-01-01 12:00:00+00:00")
     def test_combined_claimer_gives_each_due_category_a_turn(self):
-        self.create_daily_commitment(self.project)
+        self.create_daily_commitment()
         occurrence = datetime(2026, 1, 1, 18, tzinfo=UTC)
         reminder = create_scheduled_reminder(
             user=self.user,
@@ -246,7 +227,6 @@ class CommitmentAndReviewClaimTests(TestCase):
 
         events = claim_due_proactive_notifications(now=occurrence, limit=3)
 
-        self.assertEqual(len(events), 3)
         self.assertEqual(
             [event.event_type for event in events],
             ["scheduled_reminder", "commitment_check", "weekly_review"],
@@ -265,7 +245,6 @@ class CommitmentAndReviewClaimTests(TestCase):
             project=self.project,
             start_time=datetime(2026, 1, 8, 10, tzinfo=UTC),
             end_time=datetime(2026, 1, 8, 11, 15, tzinfo=UTC),
-            is_active=False,
         )
         preference = NotificationPreference.objects.create(
             user=self.user,

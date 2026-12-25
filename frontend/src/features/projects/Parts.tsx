@@ -6,24 +6,9 @@ import { Skeleton, ErrorState } from "@/components/states";
 import { AppLink, urls } from "@/app/links";
 import { useContexts, useTags } from "@/api/meta";
 import type { ProjectStatus } from "@/api/types";
-
 import type { SplitErrors } from "./forms";
 import { STATUS_ORDER, type ProjectValues } from "./logic";
 
-/* The page heading block every project form page opens with
-   (.desk-head: optional eyebrow link above the title). */
-export function PageHead({ eyebrow, title, titleClass }: { eyebrow?: ReactNode; title: ReactNode; titleClass?: string }) {
-  return (
-    <div className="desk-head">
-      <div>
-        {eyebrow ? <p className="page-eyebrow">{eyebrow}</p> : null}
-        <h1 className={`page-title${titleClass ? " " + titleClass : ""}`}>{title}</h1>
-      </div>
-    </div>
-  );
-}
-
-/** Django's {{ field.errors }}. */
 export function FieldError({ message }: { message?: string }) {
   return message ? (
     <ul className="errorlist" role="alert">
@@ -32,7 +17,7 @@ export function FieldError({ message }: { message?: string }) {
   ) : null;
 }
 
-/** Errors that belong to no single field (Django's non_field_errors). */
+/** Errors that belong to no single field. */
 export function FormErrors({ errors }: { errors: SplitErrors }) {
   if (!errors.general.length) return null;
   return (
@@ -45,8 +30,8 @@ export function FormErrors({ errors }: { errors: SplitErrors }) {
 
 /* The 409 version_conflict notice, worded like the session edit page's: the
    record was changed (another tab, the CLI, an assistant) after this page
-   opened it. `outcome` says what did not happen; the buttons are for edit
-   pages ("Save mine anyway" only when the server named the current version). */
+   opened it. `outcome` says what did not happen; "Save mine anyway" is only
+   for an edit whose current version the server named. */
 export function ConflictBanner({
   noun,
   outcome,
@@ -56,7 +41,7 @@ export function ConflictBanner({
 }: {
   noun: string;
   outcome?: string;
-  onLoadLatest?: () => void;
+  onLoadLatest: () => void;
   onSaveAnyway?: () => void;
   busy?: boolean;
 }) {
@@ -67,11 +52,9 @@ export function ConflictBanner({
         This {noun} was changed somewhere else (another tab, the CLI or an assistant) after you opened it.
         {outcome ? ` ${outcome}` : ""}
       </span>
-      {onLoadLatest ? (
-        <button type="button" className="toast-action" onClick={onLoadLatest}>
-          Load latest
-        </button>
-      ) : null}
+      <button type="button" className="toast-action" onClick={onLoadLatest}>
+        Load latest
+      </button>
       {onSaveAnyway ? (
         <button type="button" className="toast-action" disabled={busy} onClick={onSaveAnyway}>
           Save mine anyway
@@ -91,11 +74,10 @@ export function LoadState({ query, children }: { query: { isPending: boolean; is
     );
   }
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  return <>{children}</>;
+  return children;
 }
 
-/* Name, (status,) description, context and tags: the fields create and update
-   share, in the order both old forms listed them. */
+/* Name, (status,) description, context and tags: the fields create and update share. */
 export function ProjectFields({
   values,
   onChange,

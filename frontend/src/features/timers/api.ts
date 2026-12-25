@@ -5,9 +5,9 @@ import { ApiError, errorMessage, toApiError } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { useInvalidate } from "@/api/sync";
 import type { Timer } from "@/api/types";
-import { csrfToken } from "@/lib/csrf";
+import type { AllocationWrite } from "@/lib/allocation";
 import { toOffsetIso } from "@/lib/format";
-import { discard, enqueue, isNetworkFailure, overlayTimers, resolveRefs, type QueuedStart } from "@/lib/offlineQueue";
+import { discard, enqueue, isNetworkFailure, overlayTimers, request, resolveRefs, type QueuedStart } from "@/lib/offlineQueue";
 import { alreadyStoppedUnsaved, keepUnsentStop } from "@/lib/unsentStops";
 import { useActiveContext } from "@/app/context";
 
@@ -16,18 +16,18 @@ import { useActiveContext } from "@/app/context";
    visible. The server answers an unchanged list with 304 via ETag, so a quiet
    poll costs almost nothing; hidden tabs don't poll at all, and a refocus,
    reconnect or any local mutation refreshes immediately. */
-export const TIMER_POLL_MS = 15_000;
+const TIMER_POLL_MS = 15_000;
 
 /* Last ETag and body per URL (one per context scope). */
 const etagCache = new Map<string, { etag: string; result: TimerList }>();
 
-export interface TimerList {
+interface TimerList {
   timers: Timer[];
   /** Running timers the context filter hides (0 for all contexts). */
   outsideContextCount: number;
 }
 
-export async function fetchTimers(context?: string): Promise<TimerList> {
+async function fetchTimers(context?: string): Promise<TimerList> {
   /* Reminders ride along (and are covered by the ETag), so the cards need no
      request of their own. */
   const url = `/api/v2/timers/?include=reminders${context ? `&context=${encodeURIComponent(context)}` : ""}`;
@@ -99,16 +99,15 @@ export function useNow(intervalMs = 1000): number {
 export interface StartTimerInput {
   project_id: number;
   subproject_ids?: number[];
-  note?: string | null;
   stop_after_minutes?: number;
   notify_on_auto_stop?: boolean;
   reminder?: { mode: "after" | "interval" | "at"; amount?: number; unit?: "minutes" | "hours"; at?: string; message?: string };
   /** Shown on the optimistic card until the server answers. */
-  optimistic?: { projectName: string; subprojects: { id: number; name: string }[] };
+  optimistic: { projectName: string; subprojects: { id: number; name: string }[] };
 }
 
 /* A timer the server hasn't seen yet, drawn from the offline queue. */
-export function pendingTimer(op: QueuedStart): Timer {
+function pendingTimer(op: QueuedStart): Timer {
   const subs = op.display.subprojects;
   return {
     id: -Date.parse(op.queuedAt) || -1,
@@ -118,7 +117,7 @@ export function pendingTimer(op: QueuedStart): Timer {
     subproject_allocations: subs.map((sub) => ({
       subproject_id: sub.id,
       name: sub.name,
-      allocation_bp: Math.floor(10000 / Math.max(1, subs.length)),
+      allocation_bp: Math.floor(10000 / subs.length),
     })),
     start: op.body.start,
     end: null,
@@ -151,7 +150,7 @@ export function useStartTimer() {
       /* On a project or subproject not synced yet: queued behind it. */
       const { body, waiting } = resolveRefs({ ...rest, start: toOffsetIso(new Date()), uuid: crypto.randomUUID() });
       const queue = () =>
-        pendingTimer(enqueue({ kind: "start", uuid: body.uuid, body, display: optimistic ?? { projectName: "Project", subprojects: [] } }));
+        pendingTimer(enqueue({ kind: "start", uuid: body.uuid, body, display: optimistic }));
       if (waiting) return queue();
       try {
         return await unwrap(api.POST("/api/v2/timers/", { body }));
@@ -163,37 +162,35 @@ export function useStartTimer() {
     onMutate: async (input) => {
       await client.cancelQueries({ queryKey: keys.timers() });
       const previous = client.getQueriesData<Timer[]>({ queryKey: keys.timers() });
-      const placeholderId = -Date.now();
-      if (input.optimistic) {
-        const placeholder: Timer = {
-          id: placeholderId,
-          uuid: null,
-          version: 0,
-          project: { id: input.project_id, name: input.optimistic.projectName },
-          subproject_allocations: input.optimistic.subprojects.map((sub) => ({
-            subproject_id: sub.id,
-            name: sub.name,
-            allocation_bp: Math.floor(10000 / Math.max(1, input.optimistic!.subprojects.length)),
-          })),
-          start: new Date().toISOString(),
-          end: null,
-          active: true,
-          auto_stop_at: input.stop_after_minutes ? new Date(Date.now() + input.stop_after_minutes * 60000).toISOString() : null,
-          duration_minutes: null,
-          elapsed_minutes: 0,
-          reading: null,
-          note: input.note ?? null,
-          notify_on_auto_stop: input.notify_on_auto_stop ?? false,
-        };
-        client.setQueriesData<Timer[]>({ queryKey: keys.timers() }, (list) => [...(list ?? []), placeholder]);
-      }
-      return { previous, placeholderId };
+      const { projectName, subprojects } = input.optimistic;
+      const placeholder: Timer = {
+        id: -Date.now(),
+        uuid: null,
+        version: 0,
+        project: { id: input.project_id, name: projectName },
+        subproject_allocations: subprojects.map((sub) => ({
+          subproject_id: sub.id,
+          name: sub.name,
+          allocation_bp: Math.floor(10000 / subprojects.length),
+        })),
+        start: new Date().toISOString(),
+        end: null,
+        active: true,
+        auto_stop_at: input.stop_after_minutes ? new Date(Date.now() + input.stop_after_minutes * 60000).toISOString() : null,
+        duration_minutes: null,
+        elapsed_minutes: 0,
+        reading: null,
+        note: null,
+        notify_on_auto_stop: input.notify_on_auto_stop ?? false,
+      };
+      client.setQueriesData<Timer[]>({ queryKey: keys.timers() }, (list) => [...(list ?? []), placeholder]);
+      return { previous, placeholderId: placeholder.id };
     },
     onSuccess: (timer, _input, context) => {
       /* Swap the placeholder for the real (or queued) timer, so an offline
          start keeps its card even though the refetch below can't run. */
       client.setQueriesData<Timer[]>({ queryKey: keys.timers() }, (list) => [
-        ...(list ?? []).filter((t) => t.id !== context?.placeholderId && t.id !== timer.id),
+        ...(list ?? []).filter((t) => t.id !== context.placeholderId && t.id !== timer.id),
         timer,
       ]);
     },
@@ -204,12 +201,12 @@ export function useStartTimer() {
   });
 }
 
-export interface StopTimerInput {
+interface StopTimerInput {
   timer: Timer;
-  note?: string | null;
-  allocations?: { subproject_id: number; allocation_bp: number }[];
-  /** ISO instant; defaults to now. */
-  end?: string;
+  note: string;
+  allocations?: AllocationWrite[];
+  /** ISO instant. */
+  end: string;
   /** A reading of the project's tracked number, logged with the session. */
   reading?: number;
 }
@@ -220,19 +217,15 @@ export function useStopTimer() {
   return useMutation({
     networkMode: "always",
     mutationFn: async ({ timer, note, allocations, end, reading }: StopTimerInput): Promise<Timer> => {
-      const at = end ?? toOffsetIso(new Date());
-      const extra = reading !== undefined ? { reading } : {};
+      const body = {
+        end,
+        note,
+        ...(allocations ? { subproject_allocations: allocations } : {}),
+        ...(reading !== undefined ? { reading } : {}),
+      };
       const queue = (target: { id: number } | { uuid: string }): Timer => {
-        enqueue({
-          kind: "stop",
-          target,
-          end: at,
-          ...(note !== undefined ? { note } : {}),
-          ...(allocations ? { subproject_allocations: allocations } : {}),
-          ...extra,
-          display: { projectName: timer.project.name },
-        });
-        return { ...timer, end: at, active: false, pending_sync: true };
+        enqueue({ kind: "stop", target, ...body, display: { projectName: timer.project.name } });
+        return { ...timer, end, active: false, pending_sync: true };
       };
       /* Started offline: stop it in the queue, right behind its start. */
       if (timer.pending_sync && timer.uuid) return queue({ uuid: timer.uuid });
@@ -240,12 +233,7 @@ export function useStopTimer() {
         return await unwrap(
           api.POST("/api/v2/timers/{session_id}/stop/", {
             params: { path: { session_id: timer.id }, header: { "If-Match": timer.version } },
-            body: {
-              end: at,
-              ...(note !== undefined ? { note } : {}),
-              ...(allocations ? { subproject_allocations: allocations } : {}),
-              ...extra,
-            },
+            body,
           }),
         );
       } catch (error) {
@@ -257,7 +245,7 @@ export function useStopTimer() {
             keepUnsentStop({
               sessionId: unsaved ? timer.id : null,
               project: timer.project.name,
-              note: unsaved ? unsaved.note : (note ?? undefined),
+              note: unsaved ? unsaved.note : note,
               reading: unsaved ? unsaved.reading : reading,
               reason: errorMessage(error),
             });
@@ -326,20 +314,7 @@ export function useDeleteTimer() {
 /* Note autosave. Sends If-Match so an edit from the CLI (`autumn note`) in
    the meantime is reported instead of silently overwritten. */
 export async function saveTimerNote(timer: Pick<Timer, "id" | "version">, note: string): Promise<Timer> {
-  const response = await fetch(`/api/v2/timers/${timer.id}`, {
-    method: "PATCH",
-    credentials: "same-origin",
-    headers: {
-      "Content-Type": "application/json",
-      "X-CSRFToken": csrfToken(),
-      "X-Requested-With": "XMLHttpRequest",
-      "If-Match": String(timer.version),
-    },
-    body: JSON.stringify({ note }),
-  }).catch(() => {
-    throw toApiError(0, undefined);
-  });
-  const body = await response.json().catch(() => undefined);
-  if (!response.ok) throw toApiError(response.status, body);
-  return body as Timer;
+  const { status, data } = await request("PATCH", `/api/v2/timers/${timer.id}`, { note }, timer.version);
+  if (status < 200 || status >= 300) throw toApiError(status, data);
+  return data as Timer;
 }

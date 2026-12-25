@@ -28,5 +28,4 @@ describe("parseFormErrors", () => {
     expect(parseFormErrors(new ApiError(500, "http_500", "Server error")).general).toEqual(["Server error"]);
     expect(parseFormErrors(new Error("boom")).general).toEqual(["boom"]);
   });
-
-  });
+});

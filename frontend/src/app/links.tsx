@@ -1,10 +1,10 @@
-import { forwardRef, type AnchorHTMLAttributes } from "react";
+import type { AnchorHTMLAttributes } from "react";
 import { Link, matchRoutes } from "react-router";
 import { appRoutePatterns } from "./routePatterns";
 
-/* Paths the React router owns. Everything else (server-rendered pages that
-   have not moved yet, login, admin, the MCP OAuth screens) must be a real
-   page load, so <AppLink> falls back to a plain anchor for those. */
+/* Paths the React router owns. Everything else (login, admin, the MCP OAuth
+   screens) must be a real page load, so <AppLink> falls back to a plain
+   anchor for those. */
 export function isAppPath(href: string): boolean {
   if (!href.startsWith("/") || href.startsWith("//")) return false;
   const path = href.split(/[?#]/)[0] ?? href;
@@ -13,13 +13,11 @@ export function isAppPath(href: string): boolean {
 
 type Props = AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; replace?: boolean };
 
-export const AppLink = forwardRef<HTMLAnchorElement, Props>(function AppLink({ href, replace, ...rest }, ref) {
-  if (isAppPath(href)) return <Link ref={ref} to={href} replace={replace} {...rest} />;
-  return <a ref={ref} href={href} {...rest} />;
-});
+export function AppLink({ href, replace, ...rest }: Props) {
+  if (isAppPath(href)) return <Link to={href} replace={replace} {...rest} />;
+  return <a href={href} {...rest} />;
+}
 
-/* Server URLs the app links to. One place, so a page moving into the app
-   only changes the router, not every link. */
 export const urls = {
   home: () => "/",
   projects: () => "/projects/",
@@ -39,7 +37,6 @@ export const urls = {
   stopTimer: (id: number) => `/stop_timer/${id}/`,
   sessions: () => "/sessions/",
   updateSession: (id: number) => `/update_session/${id}/`,
-  deleteSession: (id: number) => `/delete_session/${id}/`,
   updateProject: (id: number) => `/update_project/${id}/`,
   updateSubproject: (id: number) => `/update_subproject/${id}/`,
   createProject: () => "/create_project/",
@@ -61,7 +58,6 @@ export const urls = {
   deleteCommitment: (id: number) => `/delete_commitment/${id}/`,
   import: () => "/settings/import/",
   export: () => "/settings/export/",
-  backup: () => "/settings/backup/",
   profile: () => "/settings/account/",
   settings: (section = "") => `/settings/${section && `${section}/`}`,
   mcpConnections: () => "/mcp/connections/",

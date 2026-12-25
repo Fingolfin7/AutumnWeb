@@ -1,17 +1,16 @@
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, requestJson, unwrap } from "@/api/client";
-import { ApiError, toApiError } from "@/api/errors";
+import { api, fetchOk, requestJson, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { filenameFromDisposition, saveBlob } from "@/features/import-export/download";
 import type { components } from "@/api/schema";
 import type { Account, AccountPatch, KeyProvider, Prefs, PrefsPatch } from "./model";
 
 type S = components["schemas"];
-export type ChatGPTLogin = S["ChatGPTLogin"];
+type ChatGPTLogin = S["ChatGPTLogin"];
 export type SocialAccount = S["SocialAccount"];
 export type SocialAccounts = S["SocialAccounts"];
-export type MediaStatus = S["MediaStatus"];
+type MediaStatus = S["MediaStatus"];
 
 export const meKeys = {
   account: () => ["me", "account"] as const,
@@ -48,10 +47,9 @@ export function useSocialAccounts() {
 
 /* Codex (ChatGPT) device login. While a code is waiting, asking again polls
    OpenAI for the result, so poll at the interval the server suggests. */
-export function useChatGPTLogin(enabled: boolean) {
+export function useChatGPTLogin() {
   return useQuery({
     queryKey: meKeys.chatgpt(),
-    enabled,
     queryFn: (): Promise<ChatGPTLogin> => unwrap(api.GET("/api/v2/me/chatgpt-login/")),
     staleTime: 0,
     retry: false,
@@ -98,26 +96,8 @@ export const disconnectSocial = async (provider: string): Promise<void> => {
 /* The download endpoint answers with the file, or with a JSON error when
    there is nothing to download, so fetch it rather than navigate to it. */
 export async function downloadBackground(): Promise<void> {
-  let response: Response;
-  try {
-    response = await fetch("/api/v2/me/background/download/", {
-      credentials: "same-origin",
-      headers: { "X-Requested-With": "XMLHttpRequest" },
-    });
-  } catch (cause) {
-    throw new ApiError(0, "network", "Can't reach Autumn. Check your connection.", cause);
-  }
-  if (!response.ok) {
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      body = undefined;
-    }
-    throw toApiError(response.status, body);
-  }
-  const blob = await response.blob();
-  saveBlob(blob, filenameFromDisposition(response.headers.get("Content-Disposition")) ?? "background");
+  const response = await fetchOk("/api/v2/me/background/download/");
+  saveBlob(await response.blob(), filenameFromDisposition(response.headers.get("Content-Disposition")) ?? "background");
 }
 
 /* Fire once when a pending Codex login turns into a connected one. */

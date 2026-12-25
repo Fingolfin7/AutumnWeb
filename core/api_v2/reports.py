@@ -1,8 +1,7 @@
-from __future__ import annotations
-
 from dataclasses import replace
 
-from django.db.models import Count, DurationField, ExpressionWrapper, F, Sum
+from django.db.models import Count, Min, Sum
+from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiParameter,
@@ -13,7 +12,6 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from core.api_helpers import _apply_exclude_filters, _apply_tag_filters
 from core.api_v2.exceptions import V2APIView, related_outcome
 from core.api_v2.filters import SessionFilterSpec
 from core.api_v2.serializers import (
@@ -36,19 +34,15 @@ from core.api_v2.serializers import (
     ReportTotalsSerializer,
 )
 from core.attribution import BASIS_POINTS, hierarchy_child_credit, report_attribution
-from core.chart_reports import SUPPORTED_CHARTS, build_chart_payload
+from core.chart_reports import SUPPORTED_CHARTS, build_chart_payload, duration_expression
 from core.models import Context, Projects, Sessions
 from core.search import search_sessions
 from core.totals import annotate_project_totals, rounded_session_minutes
-from core.utils import filter_by_active_context, filter_sessions_by_params
+from core.utils import filter_by_context, filter_sessions_by_params, get_active_context
 
-# Chart types the web page renders from legacy-shaped tallies/hierarchies.
-# They moved under this endpoint when the v1 API was removed (S12); the
-# payload shapes intentionally match the old v1 endpoints the chart JS
-# already consumes.
-LEGACY_TALLY_CHARTS = {"pie", "bar", "context", "status", "bubble"}
-LEGACY_TREE_CHARTS = {"treemap", "radar"}
-ALL_CHART_TYPES = SUPPORTED_CHARTS | LEGACY_TALLY_CHARTS | LEGACY_TREE_CHARTS
+# Built here; core.chart_reports builds the rest.
+TALLY_CHARTS = {"pie", "bar", "context", "status", "bubble"}
+ALL_CHART_TYPES = SUPPORTED_CHARTS | TALLY_CHARTS | {"treemap", "radar"}
 
 CHART_RESPONSE_SCHEMA = PolymorphicProxySerializer(
     component_name="ChartResponse",
@@ -115,12 +109,6 @@ FILTER_PARAMETERS = [
 ]
 
 
-def _duration_expression():
-    return ExpressionWrapper(
-        F("end_time") - F("start_time"), output_field=DurationField()
-    )
-
-
 def _minutes(duration):
     if not duration:
         return 0.0
@@ -163,7 +151,7 @@ class ReportTotalsView(V2APIView):
     @extend_schema(parameters=FILTER_PARAMETERS, responses=ReportTotalsSerializer)
     def get(self, request):
         aggregate = _filtered_completed_sessions(request).aggregate(
-            total=Sum(_duration_expression()),
+            total=Sum(duration_expression()),
             session_count=Count("pk"),
         )
         return Response(
@@ -248,7 +236,7 @@ class ReportTalliesView(V2APIView):
         if id_field:
             value_fields.insert(0, id_field)
         rows = source.values(*value_fields).annotate(
-            total=Sum(_duration_expression()),
+            total=Sum(duration_expression()),
             session_count=Count("pk"),
         )
         entries = []
@@ -300,7 +288,6 @@ class ReportHierarchyView(V2APIView):
                         ),
                     }
                 )
-            children = _ordered(children)
             projects.append(
                 {
                     "id": project["id"],
@@ -308,11 +295,10 @@ class ReportHierarchyView(V2APIView):
                     "total_minutes": _numerator_minutes(
                         project["total_numerator"]
                     ),
-                    "children": children,
+                    "children": _ordered(children),
                 }
             )
-        projects = _ordered(projects)
-        return Response({"projects": projects})
+        return Response({"projects": _ordered(projects)})
 
 
 class ReportChartsView(V2APIView):
@@ -371,39 +357,20 @@ class ReportChartsView(V2APIView):
             end_time__isnull=False,
         )
         # The whole spec is validated (related must be true/false here too),
-        # but its search runs last, after the legacy filters below, because
+        # but its search runs last, after the web page's filters below, because
         # related matches are drawn from what every other filter left.
         spec = _session_filter(request)
         sessions = replace(spec, search=None).apply(sessions)
 
-        # The web page still selects projects by name and uses its established
-        # context/tag/exclusion controls. Dates are deliberately omitted here:
-        # SessionFilterSpec above is their sole parser and applies user-TZ days.
-        legacy_params = request.query_params.copy()
-        for key in ("start_date", "end_date", "search", "related", "similarity"):
-            legacy_params.pop(key, None)
-        sessions = filter_by_active_context(
-            sessions,
-            request,
-            override_context_id=request.query_params.get("context"),
-        )
-        sessions = _apply_tag_filters(
-            request.query_params,
-            sessions,
-            kind="sessions",
-            user=request.user,
-        )
-        sessions = _apply_exclude_filters(
-            request.query_params,
-            sessions,
-            kind="sessions",
-            user=request.user,
-        )
-        sessions = filter_sessions_by_params(
-            request,
-            sessions,
-            params_override=legacy_params,
-        )
+        # The web page's project name, context, tag and project pickers. Dates
+        # are deliberately omitted here: SessionFilterSpec above is their sole
+        # parser and applies user-TZ days.
+        page_params = request.query_params.copy()
+        for key in ("start_date", "end_date", "search"):
+            page_params.pop(key, None)
+        context, _ = get_active_context(request, request.query_params.get("context"))
+        sessions = filter_by_context(sessions, context)
+        sessions = filter_sessions_by_params(sessions, page_params, user=request.user)
         if spec.search is not None:
             sessions = search_sessions(
                 sessions,
@@ -420,37 +387,31 @@ class ReportChartsView(V2APIView):
         want_subprojects = bool(
             (request.query_params.get("project_name") or "").strip()
         )
-        if chart_type in LEGACY_TALLY_CHARTS:
+        if chart_type in TALLY_CHARTS:
             return Response(
-                self._legacy_tally_payload(
+                self._tally_payload(
                     chart_type, sessions, want_subprojects, request.user,
-                    search_active=bool((request.query_params.get("search") or "").strip()),
+                    search_active=spec.search is not None,
                 )
             )
         if chart_type == "treemap":
-            return Response(self._legacy_hierarchy_payload(request, sessions))
+            return Response(self._hierarchy_payload(request.user, sessions))
         if chart_type == "radar":
-            return Response(self._legacy_radar_payload(request, sessions))
+            return Response(self._radar_payload(request, sessions))
 
         payload = build_chart_payload(
             chart_type,
             sessions,
             use_subprojects=want_subprojects,
-            aggregate_heatmap=(
-                chart_type == "heatmap"
-                and request.query_params.get("aggregate", "").lower() == "true"
-            ),
+            aggregate_heatmap=request.query_params.get("aggregate", "").lower() == "true",
         )
         return Response(payload)
 
     @staticmethod
-    def _legacy_tally_payload(
-        chart_type, sessions, want_subprojects, user, *, search_active=False
-    ):
-        """[{"name", "total_time"}] rows exactly as the removed v1 tallies."""
+    def _tally_payload(chart_type, sessions, want_subprojects, user, *, search_active):
         if chart_type in ("pie", "bar") and want_subprojects:
             entries = ReportTalliesView._subproject_entries(sessions)
-            buckets: dict[str, float] = {}
+            buckets = {}
             for entry in entries:
                 name = entry["name"] if entry["kind"] != "residual" else "no subproject"
                 buckets[name] = buckets.get(name, 0.0) + entry["total_minutes"]
@@ -459,9 +420,6 @@ class ReportChartsView(V2APIView):
                 for name, total in buckets.items()
             ]
         if chart_type == "status":
-            # v1 shape: per-status project counts plus session time.
-            from django.db.models import Min
-
             projects = Projects.objects.filter(user=user)
             if search_active:
                 projects = projects.filter(
@@ -477,7 +435,7 @@ class ReportChartsView(V2APIView):
             status_times = {
                 row["project__status"]: _minutes(row["total"])
                 for row in sessions.values("project__status").annotate(
-                    total=Sum(_duration_expression())
+                    total=Sum(duration_expression())
                 )
             }
             return [
@@ -489,7 +447,6 @@ class ReportChartsView(V2APIView):
                 for row in status_counts
             ]
         if chart_type == "bubble":
-            # v1 shape: tag rows with project counts and colors.
             return [
                 {
                     "name": row["project__tags__name"],
@@ -505,12 +462,12 @@ class ReportChartsView(V2APIView):
                     "project__tags__color",
                 )
                 .annotate(
-                    total=Sum(_duration_expression()),
+                    total=Sum(duration_expression()),
                     project_count=Count("project_id", distinct=True),
                 )
                 .order_by("project__tags__name")
             ]
-        kind = {"pie": "project", "bar": "project", "context": "context"}[chart_type]
+        kind = "context" if chart_type == "context" else "project"
         entries = ReportTalliesView._full_duration_entries(sessions, kind)
         return [
             {"name": entry["name"], "total_time": entry["total_minutes"]}
@@ -518,13 +475,11 @@ class ReportChartsView(V2APIView):
         ]
 
     @staticmethod
-    def _legacy_hierarchy_payload(request, sessions):
-        """The removed v1 hierarchy shape consumed by the treemap chart."""
-        user = request.user
+    def _hierarchy_payload(user, sessions):
         project_times = {
             row["project_id"]: _minutes(row["total"])
             for row in sessions.values("project_id").annotate(
-                total=Sum(_duration_expression())
+                total=Sum(duration_expression())
             )
         }
         subproject_times = {
@@ -532,16 +487,8 @@ class ReportChartsView(V2APIView):
             for row in hierarchy_child_credit(sessions)
         }
 
-        projects = Projects.objects.filter(user=user)
-        include_ids = request.query_params.getlist("include_projects")
-        if include_ids:
-            projects = projects.filter(id__in=include_ids)
-        exclude_ids = request.query_params.getlist("exclude_projects")
-        if exclude_ids:
-            projects = projects.exclude(id__in=exclude_ids)
-
-        projects_by_context: dict = {}
-        for project in projects.prefetch_related("subprojects"):
+        projects_by_context = {}
+        for project in Projects.objects.filter(user=user).prefetch_related("subprojects"):
             projects_by_context.setdefault(project.context_id, []).append(project)
 
         hierarchy = {"name": "All", "children": []}
@@ -580,12 +527,8 @@ class ReportChartsView(V2APIView):
         return hierarchy
 
     @staticmethod
-    def _legacy_radar_payload(request, sessions):
-        """The removed v1 projects_with_stats rows the radar chart reads."""
-        from django.utils import timezone as dj_timezone
-
-        user = request.user
-        projects = Projects.objects.filter(user=user)
+    def _radar_payload(request, sessions):
+        projects = Projects.objects.filter(user=request.user)
         include_ids = request.query_params.getlist("include_projects")
         if include_ids:
             projects = projects.filter(id__in=include_ids)
@@ -608,21 +551,17 @@ class ReportChartsView(V2APIView):
             )
         }
 
-        now = dj_timezone.now()
+        now = timezone.now()
         payload = []
         for p in projects:
             stats = project_stats.get(p.id, {"total_time": 0, "session_count": 0})
-            latest_activity = p.derived_last_updated
-            days_since_update = (
-                (now - latest_activity).days if latest_activity else 999
-            )
             payload.append(
                 {
                     "name": p.name,
                     "total_time": stats["total_time"],
                     "session_count": stats["session_count"],
                     "subproject_count": p.aggregated_subproject_count,
-                    "days_since_update": days_since_update,
+                    "days_since_update": (now - p.derived_last_updated).days,
                     "status": p.status,
                 }
             )

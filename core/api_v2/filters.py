@@ -33,6 +33,7 @@ class SessionFilterSpec:
     def from_query_params(cls, qp, user):
         errors = {}
         id_fields = {
+            "ids": Sessions,
             "project_ids": Projects,
             "subproject_ids": SubProjects,
             "context_ids": Context,
@@ -42,115 +43,61 @@ class SessionFilterSpec:
             "exclude_tag_ids": Tag,
         }
         values = {}
-
-        raw_session_ids = qp.get("ids")
-        if raw_session_ids in (None, ""):
-            values["ids"] = None
-        else:
-            try:
-                parts = raw_session_ids.split(",")
-                if any(not part.strip() for part in parts):
-                    raise ValueError
-                session_ids = frozenset(int(part.strip()) for part in parts)
-                if any(value <= 0 for value in session_ids):
-                    raise ValueError
-            except (AttributeError, TypeError, ValueError):
-                errors["ids"] = ["Enter comma-separated positive integer IDs."]
-            else:
-                owned_session_ids = frozenset(
-                    Sessions.objects.filter(
-                        user=user, id__in=session_ids
-                    ).values_list("id", flat=True)
-                )
-                if owned_session_ids != session_ids:
-                    errors["ids"] = ["One or more IDs do not belong to this user."]
-                values["ids"] = session_ids
-
-        parsed_id_fields = {}
-        fields_by_model = {}
+        requested_ids = {}
         for field_name, model in id_fields.items():
             raw_value = qp.get(field_name)
-            if raw_value in (None, ""):
-                values[field_name] = None
+            if not raw_value:
                 continue
             try:
-                parts = raw_value.split(",")
-                if any(not part.strip() for part in parts):
-                    raise ValueError
-                ids = frozenset(int(part.strip()) for part in parts)
+                ids = frozenset(int(part) for part in raw_value.split(","))
                 if any(value <= 0 for value in ids):
                     raise ValueError
-            except (AttributeError, TypeError, ValueError):
+            except ValueError:
                 errors[field_name] = ["Enter comma-separated positive integer IDs."]
                 continue
-
-            parsed_id_fields[field_name] = (model, ids)
-            fields_by_model.setdefault(model, []).append(field_name)
-
-        # Include and exclude filters often target the same model. Validate
-        # all IDs for that model in one ownership query, while retaining the
-        # original per-field errors and parsed values.
-        owned_ids_by_model = {}
-        for model, field_names in fields_by_model.items():
-            requested_ids = set().union(
-                *(parsed_id_fields[field_name][1] for field_name in field_names)
-            )
-            owned_ids_by_model[model] = frozenset(
-                model.objects.filter(user=user, id__in=requested_ids).values_list(
-                    "id", flat=True
-                )
-            )
-
-        for field_name, (model, ids) in parsed_id_fields.items():
-            owned_ids = owned_ids_by_model[model]
-            if not ids.issubset(owned_ids):
-                errors[field_name] = ["One or more IDs do not belong to this user."]
             values[field_name] = ids
+            requested_ids.setdefault(model, set()).update(ids)
+
+        # Include and exclude filters often target the same model, so each
+        # model's IDs are checked in one ownership query.
+        owned_ids = {
+            model: set(
+                model.objects.filter(user=user, id__in=ids).values_list("id", flat=True)
+            )
+            for model, ids in requested_ids.items()
+        }
+        for field_name, ids in values.items():
+            if not ids <= owned_ids[id_fields[field_name]]:
+                errors[field_name] = ["One or more IDs do not belong to this user."]
 
         for field_name in ("start_date", "end_date"):
             raw_value = qp.get(field_name)
-            if raw_value in (None, ""):
-                values[field_name] = None
+            if not raw_value:
                 continue
             try:
                 values[field_name] = datetime.strptime(raw_value, "%Y-%m-%d").date()
-            except (TypeError, ValueError):
+            except ValueError:
                 errors[field_name] = ["Enter a date in YYYY-MM-DD format."]
 
-        raw_active = qp.get("active")
-        if raw_active in (None, ""):
-            values["active"] = None
-        elif str(raw_active).lower() == "true":
-            values["active"] = True
-        elif str(raw_active).lower() == "false":
-            values["active"] = False
-        else:
-            errors["active"] = ["Enter true or false."]
+        for field_name in ("active", "related"):
+            raw_value = qp.get(field_name, "").lower()
+            if raw_value in ("true", "false"):
+                values[field_name] = raw_value == "true"
+            elif raw_value:
+                errors[field_name] = ["Enter true or false."]
 
-        raw_note = qp.get("note_snippet")
-        values["note_snippet"] = raw_note if raw_note not in (None, "") else None
-
-        values["search"] = (qp.get("search") or "").strip() or None
-        raw_related = qp.get("related")
-        if raw_related in (None, "") or str(raw_related).lower() == "false":
-            values["related"] = False
-        elif str(raw_related).lower() == "true":
-            values["related"] = True
-        else:
-            errors["related"] = ["Enter true or false."]
+        values["note_snippet"] = qp.get("note_snippet") or None
+        values["search"] = qp.get("search", "").strip() or None
 
         try:
             values["similarity"] = parse_similarity(qp.get("similarity"))
-        except (TypeError, ValueError):
+        except ValueError:
             errors["similarity"] = ["Enter a number from 0.25 to 0.60."]
 
-        raw_uuid = qp.get("uuid")
-        if raw_uuid in (None, ""):
-            values["uuid"] = None
-        else:
+        if qp.get("uuid"):
             try:
-                values["uuid"] = UUID(str(raw_uuid))
-            except (TypeError, ValueError):
+                values["uuid"] = UUID(qp["uuid"])
+            except ValueError:
                 errors["uuid"] = ["Enter a valid UUID."]
 
         if (
@@ -179,7 +126,7 @@ class SessionFilterSpec:
             )
         return queryset
 
-    def rank(self, queryset, *, user=None, outcome=None, related=None, best=False):
+    def rank(self, queryset, *, user, outcome, related=None, best=False):
         """The core.search.SessionSearch of these filters and ``search``."""
         return rank_sessions(
             self._filter(queryset),
@@ -210,8 +157,6 @@ class SessionFilterSpec:
         if self.exclude_tag_ids is not None:
             queryset = queryset.exclude(project__tags__id__in=self.exclude_tag_ids)
         if self.active is not None:
-            # is_active became a derived property in S12; end_time is the
-            # database truth (active == no end_time yet).
             queryset = queryset.filter(end_time__isnull=self.active)
         if self.note_snippet is not None:
             queryset = queryset.filter(note__icontains=self.note_snippet)

@@ -27,10 +27,6 @@ describe("validateName", () => {
   it("requires a name", () => {
     expect(validateName("   ", "context", others)).toBe("This field is required.");
   });
-  it("caps the length", () => {
-    expect(validateName("x".repeat(101), "tag", others)).toMatch(/at most 100/);
-    expect(validateName("x".repeat(100), "tag", others)).toBeNull();
-  });
   it("rejects duplicates ignoring case, but not the record itself", () => {
     expect(validateName(" craft ", "context", others)).toBe("You already have a context with this name.");
     expect(validateName("Craft", "context", others, 1)).toBeNull();

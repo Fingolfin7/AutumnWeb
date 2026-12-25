@@ -1,6 +1,6 @@
 # Luna timer recommendations
 
-Luna is the sole external recommendation provider, using `gpt-6-luna`.
+Luna suggests what to start next, using `gpt-6-luna`.
 The timer Suggestions panel offers Low, Medium, High, Extra high or Max reasoning
 beside Apply & refresh. The choice is saved per account, defaults to Extra high,
 and does not affect Insights.
@@ -29,22 +29,18 @@ Commitment Push, Usually Now and Recent Presets remain collapsed fallbacks.
 
 ## Evidence sent to Luna
 
-`timer_recommendation_context.py` builds account-scoped evidence;
-`recommendation_state.py` normalizes it directly for Luna. No TypeSafe SDK,
-per-candidate Jev questions or Jev request envelope is constructed.
-Evidence remains unchanged: current local date/day/time, selected context,
-commitment progress and banking, running timers, complete recent session notes
-(30 days), relevant project/subproject descriptions, older latest sessions for
-continuity, and year-to-date activity summaries. History is account-wide;
-candidate eligibility respects the selected context and excludes running work.
-Candidates include active eligible project combinations and `no_activity`.
+`timer_recommendation_context.py` builds account-scoped evidence and
+`recommendation_state.py` normalizes it. The evidence is the current local
+date/day/time, selected context, commitment progress and banking, running timers,
+complete recent session notes (30 days), relevant project/subproject descriptions,
+older latest sessions for continuity, and year-to-date activity summaries. History
+is account-wide; candidate eligibility respects the selected context and excludes
+running work. Candidates include active eligible project combinations and
+`no_activity`.
 
-The existing 64,000-byte serialized evidence ceiling and 120-candidate bound
-are preserved. When needed, whole oldest continuity/history records are omitted,
-not notes silently truncated; coverage records the omission. Credentials never
-enter evidence. Refactoring removes local scoring-question work and obsolete
-Jev limit metadata. There is no substantial input-token reduction: Jev questions
-were never sent to Luna.
+Evidence is capped at 64,000 serialized bytes and 120 candidates. When needed,
+whole oldest continuity/history records are omitted, not notes silently
+truncated; coverage records the omission. Credentials never enter evidence.
 
 ## Caching and measurement
 
@@ -54,14 +50,11 @@ exact time/elapsed counters do not invalidate on every visit. One seven-minute
 lease deduplicates in-flight generation; pending pages retry every five seconds.
 Failures have a 15-second cooldown. There is no background regeneration.
 
-The account-only usage page and CSV retain historical Jev and GPT-5.6 records.
-Attempts record model, selected effort, auth route, duration, status/category,
-reported input/output/cached/cache-write/reasoning tokens and a pricing snapshot.
+The account-only usage page and CSV also keep records from retired providers
+and models. Attempts record model, selected effort, auth route, duration,
+status/category, reported input/output/cached/cache-write/reasoning tokens and a
+pricing snapshot.
 Cache hits are separate. Missing usage remains unknown. Reasoning is within
 output, never added twice. OAuth cost is API-equivalent, not an actual bill or
 subscription quota calculation. Logs/ledger contain no prompts, notes, raw
 responses, credentials or exception text.
-
-Jev's endpoint, panel, key-entry controls and SDK dependency have been removed.
-Its historical usage and dormant encrypted-key database column remain intact;
-no runtime path reads that key or calls Jev.

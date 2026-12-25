@@ -1,189 +1,57 @@
-# Byte-compiled / optimized / DLL files
+# Python
 __pycache__/
 *.py[cod]
-*$py.class
-
-# C extensions
-*.so
-
-# Distribution / packaging
-.Python
 build/
-develop-eggs/
 dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
 *.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
-
-# PyInstaller
-#  Usually these files are written by a python script from a template
-#  before PyInstaller builds the exe, so as to inject date/other infos into it.
-*.manifest
-*.spec
-
-# Installer logs
-pip-log.txt
-pip-delete-this-directory.txt
-
-# Unit test / coverage reports
-htmlcov/
-.tox/
-.nox/
 .coverage
 .coverage.*
-.cache
-nosetests.xml
-coverage.xml
-*.cover
-*.py,cover
-.hypothesis/
+htmlcov/
 .pytest_cache/
-cover/
+.mypy_cache/
 
-# Translations
-*.mo
-*.pot
-
-# Django stuff:
-*.log
-local_settings.py
-db.sqlite3
-db.sqlite3-journal
-db.sqlite3-wal
-db.sqlite3-shm
-
-# Flask stuff:
-instance/
-.webassets-cache
-
-# Scrapy stuff:
-.scrapy
-
-# Sphinx documentation
-docs/_build/
-
-# PyBuilder
-.pybuilder/
-target/
-
-# Jupyter Notebook
-.ipynb_checkpoints
-
-# IPython
-profile_default/
-ipython_config.py
-
-# pyenv
-#   For a library or package, you might want to ignore these files since the code is
-#   intended to run in multiple environments; otherwise, check them in:
-# .python-version
-
-# pipenv
-#   According to pypa/pipenv#598, it is recommended to include Pipfile.lock in version control.
-#   However, in case of collaboration, if having platform-specific dependencies or dependencies
-#   having no cross-platform support, pipenv may install dependencies that don't work, or not
-#   install all needed dependencies.
-#Pipfile.lock
-
-# PEP 582; used by e.g. github.com/David-OConnor/pyflow
-__pypackages__/
-
-# Celery stuff
-celerybeat-schedule
-celerybeat.pid
-
-# SageMath parsed files
-*.sage.py
-
-# Environments
+# Environments and secrets
 .env
 .venv
 env/
 venv/
-ENV/
-env.bak/
-venv.bak/
 
-# Spyder project settings
-.spyderproject
-.spyproject
-
-# Rope project settings
-.ropeproject
-
-# mkdocs documentation
-/site
-
-# mypy
-.mypy_cache/
-.dmypy.json
-dmypy.json
-
-# Pyre type checker
-.pyre/
-
-
-# Local Codex and design workspaces
-/.claude/
-/design_concepts/
-# pytype static type analyzer
-.pytype/
-
-# Cython debug symbols
-cython_debug/
-
-# General
-*.xml
-*.iml
-/.idea
-/.vs
+# Django
 /static
 /staticfiles
-.sqlite3
-*.sqlite3
 /media/profile_pics/
+/media/background_pics
 /media/temp/
+/media/insights/
 /Exports/
 /Logs/
-/.vscode
-*.rar
-/media/background_pics
+*.log
+*.pem
 
-# Local recovery artifacts
-recovered_json_data/
-
-# Pre-migration database backups
+# SQLite databases, their backups and WAL sidecar files
+*.sqlite3
 db.sqlite3.bak-*
-
-# Retired characterization harness; local copies may hold a clone of the personal database.
-/characterization/
-
-# SQLite sidecar files (WAL mode)
+*-journal
 *-wal
 *-shm
-.claude/settings.local.json
-/resource-snapshots/
 
-/.autumn-mcp-*.log
-
-# ts-react frontend
-!frontend/src/lib/
+# Frontend
 frontend/node_modules/
-frontend/test-results/
-frontend/playwright-report/
 core/static/app/
-
-frontend/e2e/.auth/
 test-results/
 playwright-report/
+frontend/e2e/.auth/
+
+# Editors
+/.idea
+/.vs
+/.vscode
+
+# Local workspaces, recovered data and snapshots; some hold personal data
+/.claude/
+/design_concepts/
+/characterization/
+/resource-snapshots/
+recovered_json_data/
+*.xml
+*.rar

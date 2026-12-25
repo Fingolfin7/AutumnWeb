@@ -71,7 +71,7 @@ def stored_bytes(user):
 
 def create_attachment(user, upload):
     """Validate an uploaded file, extract what the models need and store it."""
-    name = clean_name(getattr(upload, "name", ""))
+    name = clean_name(upload.name)
     if upload.size > MAX_FILE_BYTES:
         raise AttachmentError(f"{name} is larger than 10 MB.")
     if stored_bytes(user) + upload.size > MAX_STORED_BYTES_PER_USER:
@@ -82,7 +82,7 @@ def create_attachment(user, upload):
     ext = os.path.splitext(name)[1]
     text = ""
 
-    if ext in IMAGE_EXTENSIONS or (getattr(upload, "content_type", "") or "").startswith("image/"):
+    if ext in IMAGE_EXTENSIONS or (upload.content_type or "").startswith("image/"):
         kind = LLMAttachment.KIND_IMAGE
         raw, mime, ext = process_image(raw, name)
         name = os.path.splitext(name)[0] + ext
@@ -343,7 +343,7 @@ def _split(prompt, attachments):
         if attachment.get("data") is None:
             label = attachment["name"].replace('"', "'")
             blocks.append(
-                f'<attached_file name="{label}">\n{attachment.get("text", "")}\n</attached_file>'
+                f'<attached_file name="{label}">\n{attachment["text"]}\n</attached_file>'
             )
     if files:
         blocks.append("Attached images and PDFs, in order: " + ", ".join(a["name"] for a in files))

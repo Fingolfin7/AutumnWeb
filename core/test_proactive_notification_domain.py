@@ -108,7 +108,7 @@ class ProactiveNotificationDomainTests(TestCase):
         reference = datetime(2026, 1, 5, 19, 0, tzinfo=UTC)
         with freeze_time("2026-01-05 20:00:00+00:00"):
             evaluation = get_commitment_evaluation(commitment, reference)
-            actionability = commitment_actionability(evaluation, reference)
+            actionability = commitment_actionability(commitment, reference)
 
         self.assertEqual(evaluation["balance"], 60)
         self.assertEqual(evaluation["remaining"], 0)

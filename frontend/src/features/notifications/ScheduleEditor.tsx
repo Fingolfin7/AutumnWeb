@@ -22,8 +22,8 @@ import {
   type Target,
 } from "./scheduleForm";
 
-/* New or edit reminder (the "schedule editor" slab). Mounted with a key per
-   schedule, so each starts from its own values. */
+/* New or edit reminder. Mounted with a key per schedule, so each starts from
+   its own values. */
 export function ScheduleEditor({ schedule, onSaved }: { schedule?: Schedule; onSaved: () => void }) {
   const toast = useToast();
   const timezone = bootstrap().profile.timezone;
@@ -88,30 +88,19 @@ export function ScheduleEditor({ schedule, onSaved }: { schedule?: Schedule; onS
     setErrors(NO_ERRORS);
     const callbacks = {
       onError: (error: unknown) => setErrors(parseFormErrors(error)),
+      onSuccess: () => {
+        toast.success(schedule ? "Schedule updated." : "Schedule added.");
+        onSaved();
+      },
     };
-    if (schedule) {
-      update.mutate(toPayload(form, schedule.version), {
-        ...callbacks,
-        onSuccess: () => {
-          toast.success("Schedule updated.");
-          onSaved();
-        },
-      });
-    } else {
-      create.mutate(toPayload(form), {
-        ...callbacks,
-        onSuccess: () => {
-          toast.success("Schedule added.");
-          onSaved();
-        },
-      });
-    }
+    if (schedule) update.mutate(toPayload(form, schedule.version), callbacks);
+    else create.mutate(toPayload(form), callbacks);
   };
 
   const fieldError = (name: string) => errors.fields[name];
 
   return (
-    <section className="slab slab-pad nx-schedule-editor" aria-labelledby="schedule-title" id="schedule-editor">
+    <section className="slab slab-pad" aria-labelledby="schedule-title">
       <div className="nx-section-head">
         <h2 className="nx-title" id="schedule-title">
           {schedule ? "Edit reminder" : "New reminder"}

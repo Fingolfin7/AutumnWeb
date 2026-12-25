@@ -9,7 +9,7 @@ import {
   toDateTimeLocal,
 } from "./format";
 
-describe("formatDuration mirrors the duration_formatter filter", () => {
+describe("formatDuration", () => {
   it.each([
     [0, "00m 00s"],
     [0.5, "00m 30s"],

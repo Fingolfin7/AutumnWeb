@@ -20,18 +20,10 @@ from django.utils import timezone
 from core.attribution import subproject_daily_series, subproject_session_points
 
 
-SESSION_POINT_CHARTS = {"scatter"}
-DAILY_SERIES_CHARTS = {"line", "stacked_area"}
-DAILY_TOTAL_CHARTS = {"calendar", "cumulative"}
-INTERVAL_CHARTS = {"heatmap"}
-SUMMARY_CHARTS = {"histogram", "wordcloud"}
-SUPPORTED_CHARTS = (
-    SESSION_POINT_CHARTS
-    | DAILY_SERIES_CHARTS
-    | DAILY_TOTAL_CHARTS
-    | INTERVAL_CHARTS
-    | SUMMARY_CHARTS
-)
+SUPPORTED_CHARTS = {
+    "scatter", "line", "stacked_area", "calendar", "cumulative",
+    "heatmap", "histogram", "wordcloud",
+}
 
 HISTOGRAM_LABELS = ["0-15m", "15-30m", "30-60m", "1-2h", "2-4h", "4-8h", "8h+"]
 
@@ -57,7 +49,7 @@ WORD_RE = re.compile(r"\b[a-z]+\b")
 WORDCLOUD_NOTE_BATCH_SIZE = 1_000
 
 
-def _duration_expression():
+def duration_expression():
     return ExpressionWrapper(
         F("end_time") - F("start_time"), output_field=DurationField()
     )
@@ -70,23 +62,15 @@ def _duration_hours(duration):
 def _session_points(sessions, use_subprojects):
     if use_subprojects:
         rows = subproject_session_points(sessions)
-        return [
-            {
-                "x": row["end_time"],
-                "y": _duration_hours(row["duration_value"]),
-                "series": row["series"],
-            }
-            for row in rows
-        ]
-
-    rows = (
-        sessions.annotate(
-            series=F("project__name"),
-            duration_value=_duration_expression(),
+    else:
+        rows = (
+            sessions.annotate(
+                series=F("project__name"),
+                duration_value=duration_expression(),
+            )
+            .values("end_time", "series", "duration_value")
+            .order_by("-end_time", "series")
         )
-        .values("end_time", "series", "duration_value")
-        .order_by("-end_time", "series")
-    )
     return [
         {
             "x": row["end_time"],
@@ -100,24 +84,16 @@ def _session_points(sessions, use_subprojects):
 def _daily_series(sessions, use_subprojects):
     if use_subprojects:
         rows = subproject_daily_series(sessions)
-        return [
-            {
-                "date": row["date"],
-                "series": row["series"],
-                "hours": _duration_hours(row["total"]),
-            }
-            for row in rows
-        ]
-
-    rows = (
-        sessions.annotate(
-            date=TruncDate("start_time", tzinfo=datetime_timezone.utc),
-            series=F("project__name"),
+    else:
+        rows = (
+            sessions.annotate(
+                date=TruncDate("start_time", tzinfo=datetime_timezone.utc),
+                series=F("project__name"),
+            )
+            .values("date", "series")
+            .annotate(total=Sum(duration_expression()))
+            .order_by("date", "series")
         )
-        .values("date", "series")
-        .annotate(total=Sum(_duration_expression()))
-        .order_by("date", "series")
-    )
     return [
         {
             "date": row["date"],
@@ -132,7 +108,7 @@ def _daily_totals(sessions):
     rows = (
         sessions.annotate(date=TruncDate("start_time", tzinfo=datetime_timezone.utc))
         .values("date")
-        .annotate(total=Sum(_duration_expression()))
+        .annotate(total=Sum(duration_expression()))
         .order_by("date")
     )
     return [
@@ -195,7 +171,7 @@ def _intervals(sessions):
 
 def _histogram(sessions):
     rows = (
-        sessions.annotate(duration_value=_duration_expression())
+        sessions.annotate(duration_value=duration_expression())
         .annotate(
             bucket=Case(
                 When(duration_value__lt=timedelta(minutes=15), then=Value(0)),
@@ -256,22 +232,16 @@ def _wordcloud(sessions):
     ]
 
 
-def build_chart_payload(
-    chart_type,
-    sessions,
-    *,
-    use_subprojects=False,
-    aggregate_heatmap=False,
-):
+def build_chart_payload(chart_type, sessions, *, use_subprojects, aggregate_heatmap):
     """Build the legacy web-chart payload shape for an already filtered set."""
-    if chart_type in SESSION_POINT_CHARTS:
+    if chart_type == "scatter":
         return _session_points(sessions, use_subprojects)
-    elif chart_type in DAILY_SERIES_CHARTS:
+    if chart_type in {"line", "stacked_area"}:
         return _daily_series(sessions, use_subprojects)
-    elif chart_type in DAILY_TOTAL_CHARTS:
+    if chart_type in {"calendar", "cumulative"}:
         return _daily_totals(sessions)
-    elif chart_type in INTERVAL_CHARTS:
+    if chart_type == "heatmap":
         return _heatmap(sessions) if aggregate_heatmap else _intervals(sessions)
-    elif chart_type == "histogram":
+    if chart_type == "histogram":
         return _histogram(sessions)
     return _wordcloud(sessions)

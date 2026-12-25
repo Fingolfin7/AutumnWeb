@@ -1,7 +1,6 @@
 """Account-scoped rich context assembly for timer Luna recommendations."""
 
-from __future__ import annotations
-
+import copy
 import hashlib
 import json
 from datetime import datetime, timedelta
@@ -10,37 +9,34 @@ from django.db.models import F, Prefetch, Subquery, Window
 from django.db.models.functions import RowNumber
 from django.utils import timezone
 
-from core.commitments import get_commitment_evaluation
+from core.commitments import _SCOPE_RULES, _snapshot_ids, get_commitment_evaluation
 from core.models import Commitment, Projects, Sessions, SubProjects
-from core.utils import filter_by_active_context, get_active_context
+from core.utils import filter_by_context
 
 from .recommendation_state import MAX_CANDIDATES
 
 
 def _iso(value):
-    return timezone.localtime(value).isoformat() if value else None
+    return timezone.localtime(value).isoformat()
 
 
 def _duration_minutes(session):
-    if not session.start_time or not session.end_time:
-        return None
     return round(max((session.end_time - session.start_time).total_seconds(), 0) / 60, 2)
 
 
-def _safe_subprojects(session, subs):
+def _safe_subprojects(session):
     return [
         sub
-        for sub in subs
+        for sub in session.subprojects.all()
         if sub.user_id == session.user_id and sub.parent_project_id == session.project_id
     ]
 
 
 def _session_row(session):
-    subs = _safe_subprojects(session, session.subprojects.all())
     return {
         "id": session.id,
         "project_id": session.project_id,
-        "subproject_ids": [sub.id for sub in subs],
+        "subproject_ids": [sub.id for sub in _safe_subprojects(session)],
         "started_at": _iso(session.start_time),
         "ended_at": _iso(session.end_time),
         "duration_minutes": _duration_minutes(session),
@@ -49,8 +45,8 @@ def _session_row(session):
 
 
 def _timer_row(session, now):
-    subs = _safe_subprojects(session, session.subprojects.all())
-    elapsed = max((now - session.start_time).total_seconds(), 0) if session.start_time else 0
+    subs = _safe_subprojects(session)
+    elapsed = max((now - session.start_time).total_seconds(), 0)
     return {
         "id": session.id,
         "project_id": session.project_id,
@@ -63,57 +59,27 @@ def _timer_row(session, now):
     }
 
 
-def _snapshot_ids(snapshot, field):
-    return {
-        value.get("id") if isinstance(value, dict) else value
-        for value in (snapshot or {}).get(field, [])
-    }
-
-
 def revision_matches_candidate(revision, project, subproject_ids):
     """Mirror ``_revision_sessions_queryset`` for candidate eligibility."""
-    if revision is None:
-        return False
-    target_id = revision.target_id
-    aggregation = revision.aggregation_type
-    subproject_ids = set(subproject_ids)
-    if aggregation == "project" and project.id != target_id:
-        return False
-    if aggregation == "subproject" and target_id not in subproject_ids:
-        return False
-    if aggregation == "context" and project.context_id != target_id:
-        return False
-    project_tag_ids = {tag.id for tag in project.tags.all()}
-    if aggregation == "tag" and target_id not in project_tag_ids:
-        return False
-
-    allowed = {
-        "context": {"tag", "project", "subproject"},
-        "tag": {"project", "subproject"},
-        "project": {"subproject"},
-        "subproject": set(),
-    }.get(aggregation, set())
-    dimensions = {
-        "projects": ({project.id}, "project"),
-        "subprojects": (subproject_ids, "subproject"),
-        "contexts": ({project.context_id}, "context"),
-        "tags": (project_tag_ids, "tag"),
+    actual = {
+        "context": {project.context_id},
+        "tag": {tag.id for tag in project.tags.all()},
+        "project": {project.id},
+        "subproject": set(subproject_ids),
     }
-    for plural, (actual, singular) in dimensions.items():
-        if singular not in allowed:
-            continue
-        includes = _snapshot_ids(revision.filters_snapshot, f"include_{plural}")
-        excludes = _snapshot_ids(revision.filters_snapshot, f"exclude_{plural}")
-        if includes and not actual.intersection(includes):
+    if revision.target_id not in actual[revision.aggregation_type]:
+        return False
+    for rule in _SCOPE_RULES[revision.aggregation_type]:
+        includes = _snapshot_ids(revision, f"include_{rule}s")
+        excludes = _snapshot_ids(revision, f"exclude_{rule}s")
+        if includes and actual[rule].isdisjoint(includes):
             return False
-        if excludes and actual.intersection(excludes):
+        if not actual[rule].isdisjoint(excludes):
             return False
     return True
 
 
 def _ytd_totals(user, project_ids, now):
-    if not project_ids:
-        return {}
     local_now = timezone.localtime(now)
     year_start = timezone.make_aware(
         datetime.combine(local_now.date().replace(month=1, day=1), datetime.min.time()),
@@ -138,6 +104,7 @@ def _ytd_totals(user, project_ids, now):
             month, {"session_count": 0, "duration_minutes": 0}
         )
         item["session_count"] += 1
+        # An int 0 for zero-length sessions: 0.0 would change the cache key.
         item["duration_minutes"] += _duration_minutes(session) or 0
     return {
         project_id: [{"month": month, **values} for month, values in sorted(months.items())]
@@ -146,7 +113,6 @@ def _ytd_totals(user, project_ids, now):
 
 
 def _project_row(project, ytd):
-    tags = list(project.tags.all())
     return {
         "id": project.id,
         "name": project.name,
@@ -155,37 +121,37 @@ def _project_row(project, ytd):
         "context": (
             {
                 "id": project.context_id,
-                "name": project.context.name if project.context else "",
-                "description": project.context.description if project.context else "",
+                "name": project.context.name,
+                "description": project.context.description,
             }
-            if project.context_id
+            if project.context
             else None
         ),
-        "tags": [{"id": tag.id, "name": tag.name} for tag in tags],
+        "tags": [{"id": tag.id, "name": tag.name} for tag in project.tags.all()],
         "subprojects": [
             {"id": sub.id, "name": sub.name, "description": sub.description or ""}
             for sub in project.subprojects.all()
-            if sub.user_id == project.user_id and sub.parent_project_id == project.id
+            if sub.user_id == project.user_id
         ],
         "ytd_monthly_totals": ytd.get(project.id, []),
     }
 
 
 def _commitment_row(commitment, evaluation, candidates, projects_by_id, now):
-    revision = evaluation.get("revision")
+    revision = evaluation["revision"]
     eligible = []
     for candidate in candidates:
         project = projects_by_id.get(candidate["project_id"])
         if project and revision_matches_candidate(
-            revision, project, candidate.get("subproject_ids", [])
+            revision, project, candidate["subproject_ids"]
         ):
             eligible.append(candidate["id"])
     remaining_seconds = max((evaluation["period_end"] - now).total_seconds(), 0)
     return {
         "id": commitment.id,
         "name": commitment.target_name,
-        "aggregation_type": revision.aggregation_type if revision else commitment.aggregation_type,
-        "target_name": revision.target_name if revision else commitment.target_name,
+        "aggregation_type": revision.aggregation_type,
+        "target_name": revision.target_name,
         "commitment_type": evaluation["commitment_type"],
         "period": evaluation["period"],
         "target": evaluation["target"],
@@ -195,7 +161,7 @@ def _commitment_row(commitment, evaluation, candidates, projects_by_id, now):
         "period_start": _iso(evaluation["period_start"]),
         "effective_period_start": _iso(evaluation["effective_period_start"]),
         "period_end": _iso(evaluation["period_end"]),
-        "timezone": evaluation.get("timezone"),
+        "timezone": evaluation["timezone"],
         "time_remaining_seconds": round(remaining_seconds, 2),
         "time_remaining_minutes": round(remaining_seconds / 60, 2),
         "banking": {
@@ -207,117 +173,95 @@ def _commitment_row(commitment, evaluation, candidates, projects_by_id, now):
             "remaining": evaluation["remaining"],
         },
         "eligible_candidate_ids": eligible,
-        "canonical_revision": (
-            {
-                "generation": revision.generation,
-                "effective_from": _iso(revision.effective_from_instant),
-                "aggregation_type": revision.aggregation_type,
-                "target_id": revision.target_id,
-                "filters_snapshot": revision.filters_snapshot,
-            }
-            if revision
-            else None
-        ),
+        "canonical_revision": {
+            "generation": revision.generation,
+            "effective_from": _iso(revision.effective_from_instant),
+            "aggregation_type": revision.aggregation_type,
+            "target_id": revision.target_id,
+            "filters_snapshot": revision.filters_snapshot,
+        },
     }
 
 
-def build_recommendation_candidates(user, request):
+def build_recommendation_candidates(user, selected_context):
     """Return active, selected-context candidates excluding all running projects."""
     from core.services.timer_suggestions import (
         build_timer_suggestions,
         recommendation_candidate_id,
-        session_combo_key,
-        timer_combo_key,
     )
 
-    active_projects = list(
-        filter_by_active_context(
+    active_projects = {
+        project.id: project
+        for project in filter_by_context(
             Projects.objects.filter(user=user, status="active")
             .select_related("context")
             .prefetch_related("tags", "subprojects"),
-            request,
+            selected_context,
         )
-    )
-    active_project_ids = {project.id for project in active_projects}
-    active_timers = list(
+    }
+    running_projects = set(
         Sessions.objects.filter(user=user, project__user=user, end_time__isnull=True)
-        .select_related("project")
-        .prefetch_related("subprojects")
+        .values_list("project_id", flat=True)
     )
-    running_projects = {timer.project_id for timer in active_timers}
-    active_keys = {session_combo_key(timer) for timer in active_timers}
-    suggestions = build_timer_suggestions(user, request)
-    candidates, by_key = [], {}
+    by_id = {}
 
-    def add_combo(project, subs, *, signal=None, reason=""):
-        key = timer_combo_key(project, subs)
-        if key in active_keys or project.id in running_projects or key in by_key:
-            if key in by_key and signal:
-                if signal not in by_key[key]["signals"]:
-                    by_key[key]["signals"].append(signal)
+    def add_combo(project, subs, *, signal, reason=""):
+        if project.id in running_projects:
             return
-        candidate = {
-            "id": recommendation_candidate_id(project, subs),
+        candidate_id = recommendation_candidate_id(project, subs)
+        if candidate_id in by_id:
+            signals = by_id[candidate_id]["signals"]
+            if signal not in signals:
+                signals.append(signal)
+            return
+        by_id[candidate_id] = {
+            "id": candidate_id,
             "project_id": project.id,
             "project_name": project.name,
             "subproject_ids": [sub.id for sub in subs],
             "subprojects": [{"id": sub.id, "name": sub.name} for sub in subs],
             "context_reason": reason,
             "reason": reason,
-            "signals": [signal] if signal else [],
+            "signals": [signal],
         }
-        candidates.append(candidate)
-        by_key[key] = candidate
+
+    suggestions = build_timer_suggestions(user, selected_context)
     for group_name in ("commitments", "habits", "recent"):
         for suggestion in suggestions[group_name]:
             project = suggestion["project"]
-            if project.id not in active_project_ids or project.id in running_projects:
+            if project.id not in active_projects:
                 continue
             subs = [
                 sub
-                for sub in (suggestion.get("subprojects") or [])
+                for sub in suggestion["subprojects"]
                 if sub.user_id == user.id and sub.parent_project_id == project.id
             ]
-            key = timer_combo_key(project, subs)
-            if key in active_keys:
-                continue
-            signal = {
-                "kind": suggestion["kind"],
-                "detail": suggestion.get("recommendation_detail") or suggestion.get("detail") or "",
-                "metric": suggestion.get("metric"),
-            }
-            if key in by_key:
-                by_key[key]["signals"].append(signal)
-                continue
             # The UI habit label contains HH:MM; use its stable evidence text.
             # The model already receives the actual current time separately.
-            reason = suggestion.get("recommendation_detail") or suggestion.get("detail") or ""
-            candidate = {
-                "id": recommendation_candidate_id(project, subs),
-                "project_id": project.id,
-                "project_name": project.name,
-                "subproject_ids": [sub.id for sub in subs],
-                "subprojects": [{"id": sub.id, "name": sub.name} for sub in subs],
-                "context_reason": reason,
-                "reason": reason,
-                "signals": [signal],
-            }
-            candidates.append(candidate)
-            by_key[key] = candidate
+            detail = suggestion["recommendation_detail"]
+            add_combo(
+                project,
+                subs,
+                signal={
+                    "kind": suggestion["kind"],
+                    "detail": detail,
+                    "metric": suggestion["metric"],
+                },
+                reason=detail,
+            )
 
     # Deterministic sections are intentionally small for the ordinary timer
     # page. Luna's candidate pool also considers every recent combo so a useful
     # subproject is not lost merely because it fell outside those UI limits.
-    recent_start = timezone.now() - timedelta(days=30)
-    active_by_id = {project.id: project for project in active_projects}
+    now = timezone.now()
     for session in (
-        filter_by_active_context(
+        filter_by_context(
             Sessions.objects.filter(
                 user=user,
                 project__user=user,
                 end_time__isnull=False,
-                end_time__gte=recent_start,
-                end_time__lt=timezone.now(),
+                end_time__gte=now - timedelta(days=30),
+                end_time__lt=now,
             )
             .only("id", "user_id", "project_id")
             .prefetch_related(Prefetch(
@@ -327,16 +271,15 @@ def build_recommendation_candidates(user, request):
                 ),
             ))
             .order_by("-end_time", "-id"),
-            request,
+            selected_context,
         )
     ):
-        project = active_by_id.get(session.project_id)
+        project = active_projects.get(session.project_id)
         if project is None:
             continue
-        subs = _safe_subprojects(session, session.subprojects.all())
         add_combo(
             project,
-            subs,
+            _safe_subprojects(session),
             signal={"kind": "history", "detail": "Completed in the last 30 days", "metric": None},
         )
 
@@ -346,28 +289,14 @@ def build_recommendation_candidates(user, request):
         "project", "subproject", "context", "tag"
     )
     for commitment in commitments:
-        evaluation = get_commitment_evaluation(commitment)
-        revision = evaluation.get("revision")
-        if revision is None:
-            continue
-        for project in active_projects:
-            if revision_matches_candidate(revision, project, []):
-                add_combo(
-                    project,
-                    [],
-                    signal={
-                        "kind": "commitment",
-                        "detail": "Eligible for a tracked commitment",
-                        "metric": None,
-                    },
-                )
-            for sub in project.subprojects.all():
-                if sub.user_id != user.id or sub.parent_project_id != project.id:
-                    continue
-                if revision_matches_candidate(revision, project, [sub.id]):
+        revision = get_commitment_evaluation(commitment)["revision"]
+        for project in active_projects.values():
+            own_subs = [sub for sub in project.subprojects.all() if sub.user_id == user.id]
+            for subs in [[], *([sub] for sub in own_subs)]:
+                if revision_matches_candidate(revision, project, [sub.id for sub in subs]):
                     add_combo(
                         project,
-                        [sub],
+                        subs,
                         signal={
                             "kind": "commitment",
                             "detail": "Eligible for a tracked commitment",
@@ -375,32 +304,20 @@ def build_recommendation_candidates(user, request):
                         },
                     )
 
-    for project in active_projects:
-        if project.id in running_projects:
-            continue
-        key = timer_combo_key(project, [])
-        if key in active_keys or key in by_key:
-            continue
-        candidate = {
-            "id": recommendation_candidate_id(project, []),
-            "project_id": project.id,
-            "project_name": project.name,
-            "subproject_ids": [],
-            "subprojects": [],
-            "context_reason": "",
-            "reason": "",
-            "signals": [{"kind": "active", "detail": "Active project", "metric": None}],
-        }
-        candidates.append(candidate)
-        by_key[key] = candidate
-    return candidates
+    for project in active_projects.values():
+        if recommendation_candidate_id(project, []) not in by_id:
+            add_combo(
+                project,
+                [],
+                signal={"kind": "active", "detail": "Active project", "metric": None},
+            )
+    return list(by_id.values())
 
 
-def build_recommendation_context(user, request, candidates):
+def build_recommendation_context(user, selected_context, candidates):
     """Build the account-wide rich state used to score selected-context candidates."""
     now = timezone.now()
     local_now = timezone.localtime(now)
-    selected_context, mode = get_active_context(request)
     recent_start = now - timedelta(days=30)
     recent = list(
         Sessions.objects.filter(
@@ -410,13 +327,10 @@ def build_recommendation_context(user, request, candidates):
             end_time__gte=recent_start,
             end_time__lte=now,
         )
-        .select_related("project__context")
-        .prefetch_related("project__tags", "subprojects")
+        .prefetch_related("subprojects")
         .order_by("-end_time", "-id")
     )
-    recent_duration_minutes = round(
-        sum(_duration_minutes(session) or 0 for session in recent), 2
-    )
+    recent_duration_minutes = round(sum(_duration_minutes(session) or 0 for session in recent), 2)
     candidate_project_ids = {candidate["project_id"] for candidate in candidates}
     recent_project_ids = {session.project_id for session in recent}
     missing = candidate_project_ids - recent_project_ids
@@ -444,25 +358,20 @@ def build_recommendation_context(user, request, candidates):
         )
         older = list(
             Sessions.objects.filter(pk__in=Subquery(latest_older_ids))
-            .select_related("project__context")
-            .prefetch_related("project__tags", "subprojects")
+            .prefetch_related("subprojects")
             .order_by("-end_time", "-id")
         )
 
     running = list(
         Sessions.objects.filter(user=user, project__user=user, end_time__isnull=True)
-        .select_related("project__context")
-        .prefetch_related("project__tags", "subprojects")
+        .select_related("project")
+        .prefetch_related("subprojects")
         .order_by("start_time", "id")
     )
     commitments = []
     target_ids = set()
     for commitment in Commitment.objects.filter(user=user, active=True).select_related(
         "project", "subproject", "context", "tag"
-    ).prefetch_related(
-        "include_projects", "exclude_projects", "include_subprojects",
-        "exclude_subprojects", "include_contexts", "exclude_contexts",
-        "include_tags", "exclude_tags",
     ).order_by("id"):
         evaluation = get_commitment_evaluation(commitment, now)
         commitments.append((commitment, evaluation))
@@ -490,9 +399,9 @@ def build_recommendation_context(user, request, candidates):
     links = {candidate["id"]: [] for candidate in candidates}
     for row in commitment_rows:
         for candidate_id in row["eligible_candidate_ids"]:
-            links.setdefault(candidate_id, []).append(row["id"])
+            links[candidate_id].append(row["id"])
     for candidate in candidates:
-        candidate["commitment_ids"] = links.get(candidate["id"], [])
+        candidate["commitment_ids"] = links[candidate["id"]]
 
     coverage = {
         "candidate_count_before_cap": len(candidates) + 1,
@@ -503,11 +412,7 @@ def build_recommendation_context(user, request, candidates):
     omitted_count = max(len(candidates) - activity_limit, 0)
     if omitted_count:
         candidates.sort(
-            key=lambda candidate: (
-                not bool(candidate.get("commitment_ids")),
-                not bool(candidate.get("signals")),
-                candidate["id"],
-            )
+            key=lambda candidate: (not candidate["commitment_ids"], candidate["id"])
         )
         coverage["omitted_candidate_ids"] = [
             candidate["id"] for candidate in candidates[activity_limit:]
@@ -540,12 +445,11 @@ def build_recommendation_context(user, request, candidates):
             "local_time": local_now.strftime("%H:%M:%S"),
             "weekday": local_now.strftime("%A"),
             "timezone": str(local_now.tzinfo),
-            "cache_bucket": int(local_now.timestamp() // 600),
         },
         "active_context": {
             "id": selected_context.id if selected_context else None,
             "name": selected_context.name if selected_context else "all",
-            "mode": mode,
+            "mode": "single" if selected_context else "all",
         },
         "history_coverage": {
             "requested_days": 30,
@@ -566,29 +470,20 @@ def build_recommendation_context(user, request, candidates):
     }
 
 
-def recommendation_cache_key(user, request, candidates, context):
+def recommendation_cache_key(user, candidates, context):
     """Fingerprint evidence; the persistent cache controls the 30-minute age.
 
     Exact clock, sliding query boundaries and elapsed counters must not turn
     every page load into a fresh provider call. Local date is still included.
     """
-    cache_context = json.loads(
-        json.dumps(context, ensure_ascii=False, separators=(",", ":"), default=str)
-    )
-    now_data = cache_context.get("now", {})
-    now_data.pop("local_datetime", None)
-    now_data.pop("local_time", None)
-    now_data.pop("cache_bucket", None)
-    history = cache_context.get("history_coverage", {})
-    history.pop("from_inclusive", None)
-    history.pop("to_exclusive", None)
-    for timer in cache_context.get("running_timers", []):
-        if "elapsed_minutes" in timer:
-            timer.pop("elapsed_minutes", None)
-    for commitment in cache_context.get("commitments", []):
-        commitment.pop("time_remaining_seconds", None)
-        if "time_remaining_minutes" in commitment:
-            commitment.pop("time_remaining_minutes", None)
+    cache_context = copy.deepcopy(context)
+    del cache_context["now"]["local_datetime"], cache_context["now"]["local_time"]
+    history = cache_context["history_coverage"]
+    del history["from_inclusive"], history["to_exclusive"]
+    for timer in cache_context["running_timers"]:
+        del timer["elapsed_minutes"]
+    for commitment in cache_context["commitments"]:
+        del commitment["time_remaining_seconds"], commitment["time_remaining_minutes"]
     digest = hashlib.sha256(
         json.dumps(
             {"candidates": candidates, "context": cache_context},
@@ -598,8 +493,5 @@ def recommendation_cache_key(user, request, candidates, context):
             default=str,
         ).encode("utf-8")
     ).hexdigest()
-    selected = context.get("active_context") or {}
-    return (
-        f"luna-timers:v3:{user.id}:{selected.get('mode', 'all')}:"
-        f"{selected.get('id') or 'all'}:{digest}"
-    )
+    selected = context["active_context"]
+    return f"luna-timers:v3:{user.id}:{selected['mode']}:{selected['id'] or 'all'}:{digest}"

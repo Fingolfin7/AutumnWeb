@@ -1,5 +1,6 @@
 import type { Commitment, Project, ProjectListQuery, ProjectStatus } from "@/api/types";
 import { fixed2, parseSimilarity, similarityScale } from "@/features/search/similarity";
+import { deadline } from "./plan";
 
 /* ---------------------------------------------------------------- filters */
 
@@ -111,14 +112,11 @@ export function daysIdle(project: Pick<Project, "last_activity" | "start_date">,
 }
 
 /** A deadline this close (or already passed) keeps a project in play. */
-export const DUE_WITHIN_DAYS = 14;
+const DUE_WITHIN_DAYS = 14;
 
 /** Due within DUE_WITHIN_DAYS days, or overdue. */
-export function isDueSoon(project: Pick<Project, "due_date">, today = new Date()): boolean {
-  if (!project.due_date) return false;
-  const [y = 1970, m = 1, d = 1] = project.due_date.split("-").map(Number);
-  const now = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  return (Date.UTC(y, m - 1, d) - now) / 86_400_000 <= DUE_WITHIN_DAYS;
+function isDueSoon(project: Project, today: Date): boolean {
+  return !!project.due_date && deadline(project.due_date, today).days <= DUE_WITHIN_DAYS;
 }
 
 /* An active project nobody has touched in QUIET_AFTER_DAYS. A project with its
@@ -224,8 +222,7 @@ export interface NameLookup {
   contexts: Map<number, string>;
 }
 
-/* "Include Tags: a, b" lines (core.commitments.build_commitment_rule_lines).
-   Empty when the whole scope counts. */
+/* "Include Tags: a, b" lines. Empty when the whole scope counts. */
 export function commitmentRuleLines(commitment: Commitment, names: NameLookup): string[] {
   const f = commitment.filters;
   const label = (map: Map<number, string>, ids: number[], fallback: string) =>
@@ -255,15 +252,10 @@ export function unnamedSubprojectIds(commitments: Commitment[], known: Map<numbe
   return [...ids].sort((a, b) => a - b);
 }
 
-/** 3, 3.5, 180 (never "180.0"). */
-export function formatNumber(value: number): string {
-  return String(Math.round(value * 100) / 100);
-}
-
 /** "+12m" / "-180m" / "+3" for bank figures. */
 export function formatSigned(value: number, timeBased: boolean): string {
   const rounded = Math.round(value * 100) / 100;
-  return `${rounded >= 0 ? "+" : ""}${formatNumber(rounded)}${timeBased ? "m" : ""}`;
+  return `${rounded >= 0 ? "+" : ""}${rounded}${timeBased ? "m" : ""}`;
 }
 
 /* ------------------------------------------------------------------ edits */
@@ -276,7 +268,7 @@ export interface ProjectValues {
   tag_ids: number[];
 }
 
-/* Only what changed goes to the server, like the old form's changed_data. */
+/* Only what changed goes to the server. */
 export function changedFields(original: ProjectValues, next: ProjectValues): Partial<ProjectValues> {
   const patch: Partial<ProjectValues> = {};
   if (next.name !== original.name) patch.name = next.name;

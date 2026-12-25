@@ -3,14 +3,18 @@ from __future__ import annotations
 from copy import deepcopy
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
 from core.commitments import (
+    FILTER_FIELDS,
+    _active_revisions,
     _ensure_ledger_initialized,
+    _revision_period_bounds,
+    _snapshot_ids,
     current_balance,
+    recompute_commitment,
     snapshot_commitment_definition,
 )
 from core.models import (
@@ -19,19 +23,9 @@ from core.models import (
     CommitmentRevision,
 )
 from core.services.sessions import StaleVersionError
-from core.utils import get_period_bounds
+from core.utils import user_timezone
 
 
-FILTER_FIELDS = (
-    "include_projects",
-    "exclude_projects",
-    "include_subprojects",
-    "exclude_subprojects",
-    "include_contexts",
-    "exclude_contexts",
-    "include_tags",
-    "exclude_tags",
-)
 TARGET_FIELDS = ("project", "subproject", "context", "tag")
 RESTART_FIELDS = {
     "aggregation_type",
@@ -50,50 +44,25 @@ NEXT_BOUNDARY_FIELDS = {
 }
 IMMEDIATE_FIELDS = {"active", "notifications_enabled"}
 ALLOWED_FIELDS = RESTART_FIELDS | NEXT_BOUNDARY_FIELDS | IMMEDIATE_FIELDS
+# Stored on the commitment itself.
+SCALAR_FIELDS = ALLOWED_FIELDS - {*FILTER_FIELDS, "timezone"}
 
 
 class CommitmentRestartRequired(ValidationError):
     pass
 
 
-def _profile_timezone(user) -> str:
-    name = getattr(getattr(user, "profile", None), "timezone", None)
-    try:
-        ZoneInfo(name or settings.TIME_ZONE)
-    except (ZoneInfoNotFoundError, ValueError, TypeError):
-        return settings.TIME_ZONE
-    return name or settings.TIME_ZONE
-
-
-def _normalize_changes(changes) -> dict:
-    normalized = dict(changes or {})
-    if "target_value" in normalized:
-        if "target" in normalized:
-            raise ValidationError("Specify only one of target or target_value.")
-        normalized["target"] = normalized.pop("target_value")
-    if "cadence" in normalized:
-        if "period" in normalized:
-            raise ValidationError("Specify only one of period or cadence.")
-        normalized["period"] = normalized.pop("cadence")
-    unknown = set(normalized) - ALLOWED_FIELDS
+def _check_fields(changes):
+    unknown = set(changes) - ALLOWED_FIELDS
     if unknown:
         raise ValidationError(
             "Unknown commitment fields: " + ", ".join(sorted(unknown)) + "."
         )
-    return normalized
-
-
-def _objects(value):
-    if value is None:
-        return []
-    if hasattr(value, "all"):
-        return list(value.all())
-    return list(value)
 
 
 def _validate_owned(objects, user, field):
     for obj in objects:
-        if getattr(obj, "user_id", None) != user.pk:
+        if obj.user_id != user.pk:
             raise ValidationError(f"{field} entries must belong to the same user.")
 
 
@@ -102,13 +71,6 @@ def _snapshot_filter(objects):
         {"id": obj.pk, "name": obj.name}
         for obj in sorted(objects, key=lambda obj: obj.pk)
     ]
-
-
-def _next_boundary(revision, now):
-    zone = ZoneInfo(revision.timezone)
-    with timezone.override(zone):
-        _, boundary = get_period_bounds(revision.cadence, now.astimezone(zone))
-    return boundary
 
 
 def _validate_balances(min_balance, max_balance):
@@ -127,45 +89,29 @@ class CommitmentEditService:
     @staticmethod
     @transaction.atomic
     def create(user, definition):
-        definition = _normalize_changes(definition)
+        _check_fields(definition)
         now = timezone.now()
-        timezone_name = definition.get("timezone", _profile_timezone(user))
+        timezone_name = definition.get("timezone", user_timezone(user).key)
         try:
             zone = ZoneInfo(timezone_name)
         except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
             raise ValidationError("timezone must be a valid IANA timezone.") from exc
 
-        aggregation_type = definition.get("aggregation_type", "project")
-        scalar = {
-            "user": user,
-            "aggregation_type": aggregation_type,
-            "commitment_type": definition.get("commitment_type", "time"),
-            "period": definition.get("period", "weekly"),
-            "start_date": definition.get(
-                "start_date", now.astimezone(zone).date()
-            ),
-            "target": definition.get("target"),
-            "banking_enabled": definition.get("banking_enabled", True),
-            "max_balance": definition.get("max_balance", 600),
-            "min_balance": definition.get("min_balance", -600),
-            "active": definition.get("active", True),
-            "notifications_enabled": definition.get("notifications_enabled", False),
-            "generation": 1,
-            "ledger_start_at": now,
-            "needs_recompute": True,
-            "version": 1,
-        }
-        for field in TARGET_FIELDS:
-            scalar[field] = definition.get(field)
-
-        commitment = Commitment(**scalar)
+        commitment = Commitment(
+            user=user,
+            start_date=now.astimezone(zone).date(),
+            ledger_start_at=now,
+            needs_recompute=True,
+        )
+        for field in SCALAR_FIELDS.intersection(definition):
+            setattr(commitment, field, definition[field])
         _validate_target(commitment.target)
         _validate_balances(commitment.min_balance, commitment.max_balance)
         commitment.full_clean()
         commitment.save()
 
         for field in FILTER_FIELDS:
-            values = _objects(definition.get(field, []))
+            values = definition.get(field, [])
             _validate_owned(values, user, field)
             getattr(commitment, field).set(values)
 
@@ -182,30 +128,22 @@ class CommitmentEditService:
     @staticmethod
     @transaction.atomic
     def edit(commitment_id, *, user, changes: dict, expected_version=None):
-        changes = _normalize_changes(changes)
+        _check_fields(changes)
         commitment = Commitment.objects.select_for_update().get(
             pk=commitment_id, user=user
         )
         if expected_version is not None and commitment.version != expected_version:
             raise StaleVersionError(commitment)
         now = timezone.now()
-        active_revision = _ensure_ledger_initialized(commitment, now)
+        active_revision = _ensure_ledger_initialized(commitment)
         pending = commitment.revisions.filter(
             status=CommitmentRevision.STATUS_PENDING
         ).first()
 
         changed_restart = []
         for field in RESTART_FIELDS.intersection(changes):
-            if field == "timezone":
-                current = active_revision.timezone
-                proposed = changes[field]
-            else:
-                current = getattr(commitment, field)
-                proposed = changes[field]
-                if field in TARGET_FIELDS:
-                    current = getattr(current, "pk", None)
-                    proposed = getattr(proposed, "pk", None)
-            if current != proposed:
+            source = active_revision if field == "timezone" else commitment
+            if getattr(source, field) != changes[field]:
                 changed_restart.append(field)
 
         if changes.get("active") is True and not commitment.active:
@@ -217,29 +155,21 @@ class CommitmentEditService:
                 f"Changing {fields} requires the restart operation."
             )
 
+        source = pending or active_revision
         next_changes = {}
         for field in NEXT_BOUNDARY_FIELDS.intersection(changes):
             proposed = changes[field]
             if field in FILTER_FIELDS:
-                proposed = _objects(proposed)
                 _validate_owned(proposed, user, field)
-                current_snapshot = (
-                    pending.filters_snapshot if pending else active_revision.filters_snapshot
-                )
-                current_ids = [
-                    value.get("id") if isinstance(value, dict) else value
-                    for value in current_snapshot.get(field, [])
-                ]
-                if current_ids != sorted(obj.pk for obj in proposed):
-                    next_changes[field] = proposed
+                current = _snapshot_ids(source, field)
+                changed = current != sorted(obj.pk for obj in proposed)
             else:
-                revision_field = "target_value" if field == "target" else field
-                source = pending or active_revision
-                if getattr(source, revision_field) != proposed:
-                    next_changes[field] = proposed
+                current = getattr(source, "target_value" if field == "target" else field)
+                changed = current != proposed
+            if changed:
+                next_changes[field] = proposed
 
         if next_changes:
-            source = pending or active_revision
             revision_values = {
                 "generation": commitment.generation,
                 "aggregation_type": source.aggregation_type,
@@ -266,7 +196,7 @@ class CommitmentEditService:
                 revision_values["min_balance"], revision_values["max_balance"]
             )
             _validate_target(revision_values["target_value"])
-            effective_from = _next_boundary(active_revision, now)
+            _, effective_from = _revision_period_bounds(active_revision, now)
             if pending is None:
                 pending = CommitmentRevision.objects.create(
                     commitment=commitment,
@@ -279,20 +209,14 @@ class CommitmentEditService:
                     setattr(pending, field, value)
                 pending.effective_from_instant = effective_from
                 pending.save(
-                    update_fields=[*revision_values.keys(), "effective_from_instant"]
+                    update_fields=[*revision_values, "effective_from_instant"]
                 )
 
-        immediate_updates = []
-        if changes.get("active") is False and commitment.active:
-            commitment.active = False
-            immediate_updates.append("active")
-        if "notifications_enabled" in changes:
-            commitment.notifications_enabled = bool(changes["notifications_enabled"])
-            immediate_updates.append("notifications_enabled")
-
+        for field in IMMEDIATE_FIELDS.intersection(changes):
+            setattr(commitment, field, changes[field])
         commitment.version += 1
         commitment.needs_recompute = True
-        commitment.save(update_fields=[*dict.fromkeys([*immediate_updates, "version", "needs_recompute"])])
+        commitment.save(update_fields=[*IMMEDIATE_FIELDS, "version", "needs_recompute"])
         return commitment
 
     @staticmethod
@@ -302,12 +226,10 @@ class CommitmentEditService:
         *,
         user,
         keep_balance: bool,
-        changes: dict | None,
+        changes: dict,
         expected_version=None,
     ):
-        from core.commitments import recompute_commitment
-
-        changes = _normalize_changes(changes)
+        _check_fields(changes)
         commitment = Commitment.objects.select_for_update().get(
             pk=commitment_id, user=user
         )
@@ -323,15 +245,7 @@ class CommitmentEditService:
                 "target values use commitment-specific units."
             )
         now = timezone.now()
-        prior_generation = commitment.generation
-        current_revision = (
-            commitment.revisions.filter(
-                generation=prior_generation,
-                status=CommitmentRevision.STATUS_ACTIVE,
-            )
-            .order_by("-effective_from_instant", "-pk")
-            .first()
-        )
+        current_revision = _active_revisions(commitment).last()
 
         commitment.revisions.filter(
             status=CommitmentRevision.STATUS_PENDING
@@ -348,25 +262,12 @@ class CommitmentEditService:
                 if field != new_aggregation and field not in changes:
                     setattr(commitment, field, None)
 
-        for field in (
-            "aggregation_type",
-            *TARGET_FIELDS,
-            "commitment_type",
-            "period",
-            "start_date",
-            "target",
-            "banking_enabled",
-            "max_balance",
-            "min_balance",
-            "notifications_enabled",
-            "active",
-        ):
-            if field in changes:
-                setattr(commitment, field, changes[field])
+        for field in SCALAR_FIELDS.intersection(changes):
+            setattr(commitment, field, changes[field])
 
         _validate_balances(commitment.min_balance, commitment.max_balance)
         _validate_target(commitment.target)
-        commitment.generation = prior_generation + 1
+        commitment.generation += 1
         commitment.ledger_start_at = now
         commitment.__dict__.pop("_current_balance", None)
         commitment.needs_recompute = True
@@ -376,13 +277,13 @@ class CommitmentEditService:
 
         for field in FILTER_FIELDS:
             if field in changes:
-                values = _objects(changes[field])
+                values = changes[field]
                 _validate_owned(values, user, field)
                 getattr(commitment, field).set(values)
 
         timezone_name = changes.get(
             "timezone",
-            current_revision.timezone if current_revision else _profile_timezone(user),
+            current_revision.timezone if current_revision else user_timezone(user).key,
         )
         try:
             ZoneInfo(timezone_name)

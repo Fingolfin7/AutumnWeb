@@ -6,9 +6,10 @@ from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand, CommandError
 
 from core.services.proactive_notifications import (
-    ensure_notification_preferences, local_wall_to_utc, user_timezone, weekly_review_window,
+    ensure_notification_preferences, local_wall_to_utc, weekly_review_window,
 )
 from core.services.weekly_email import build_weekly_digest, render_weekly_email
+from core.utils import user_timezone
 
 
 class Command(BaseCommand):

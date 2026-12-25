@@ -15,12 +15,11 @@ import { StatsList } from "./StatsList";
 import { summarizeProjects, validateName } from "./stats";
 import { DeskHead, FieldErrors, FormLevelErrors } from "./ui";
 
-/* Edit a context (templates/core/update_context.html). */
 export default function UpdateContextPage() {
   const id = Number(useParams().contextId);
-  const { query, item, missing } = useContextById(id);
+  const { query, item } = useContextById(id);
 
-  if (query.isPending || (!item && !missing && !query.isError)) {
+  if (query.isPending || (!item && query.isFetching && !query.isError)) {
     return (
       <>
         <DeskHead title="Context" />
@@ -31,7 +30,7 @@ export default function UpdateContextPage() {
     );
   }
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  if (missing || !item) {
+  if (!item) {
     return (
       <>
         <DeskHead title="Context not found" />
@@ -42,7 +41,7 @@ export default function UpdateContextPage() {
       </>
     );
   }
-  return <ContextEditor item={item} all={query.data ?? []} />;
+  return <ContextEditor item={item} all={query.data} />;
 }
 
 /* Mounted once the record exists, so the fields start from its values. */
@@ -95,7 +94,7 @@ function ContextEditor({ item, all }: { item: Context; all: Context[] }) {
                 maxLength={100}
                 value={name}
                 aria-invalid={!!errors.fields.name}
-onChange={(event) => setName(event.target.value)}
+                onChange={(event) => setName(event.target.value)}
               />
               <FieldErrors errors={errors.fields.name} />
             </div>

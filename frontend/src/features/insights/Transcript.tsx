@@ -7,7 +7,7 @@ import { modelChanges, type Turn } from "./logic";
 
 /* One row of the conversation, whether it came from the server or is the
    exchange being streamed right now. */
-export interface Item extends Turn {
+interface Item extends Turn {
   key: string;
   /** Plain text shown instead of `html` (an answer still arriving). */
   plain: string | null;
@@ -41,7 +41,7 @@ export function runItems(run: Run): Item[] {
   ];
 }
 
-export function CopyButton({ text }: { text: string }) {
+function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -101,8 +101,7 @@ function Message({ item, selecting, selected, onToggle, onBranch, branching }: {
       </div>
     );
   } else {
-    /* Server-rendered markdown, sanitised on the server (core markdown_render),
-       the same HTML the old page printed with |markdown|safe. */
+    /* Server-rendered markdown, sanitised on the server (core markdown_render). */
     body = <div className="message-content" dangerouslySetInnerHTML={{ __html: item.html }} />;
   }
   return (

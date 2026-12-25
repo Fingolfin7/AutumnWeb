@@ -3,6 +3,8 @@
    reference), never browser-local midnights, so a laptop in another zone
    still names the same days the schedules fire on. */
 
+import { parseInstant } from "@/lib/format";
+
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -43,27 +45,20 @@ export function formatDateKey(key: string, withYear = false): string {
 }
 
 function zonedParts(instant: Date, timeZone: string) {
+  const options: Intl.DateTimeFormatOptions = {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  };
   let formatter: Intl.DateTimeFormat;
   try {
-    formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
+    formatter = new Intl.DateTimeFormat("en-US", { ...options, timeZone });
   } catch {
     /* An unknown zone name: fall back to the browser's own. */
-    formatter = new Intl.DateTimeFormat("en-US", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
+    formatter = new Intl.DateTimeFormat("en-US", options);
   }
   const parts: Record<string, string> = {};
   for (const part of formatter.formatToParts(instant)) parts[part.type] = part.value;
@@ -82,9 +77,8 @@ export function todayKey(timeZone: string, now: Date = new Date()): string {
 
 /** "Thu 15 Oct, 09:00": an instant shown on the wall clock of `timeZone`. */
 export function formatInstant(iso: string | null | undefined, timeZone: string): string {
-  if (!iso) return "";
-  const instant = new Date(iso);
-  if (Number.isNaN(instant.getTime())) return "";
+  const instant = parseInstant(iso);
+  if (!instant) return "";
   const parts = zonedParts(instant, timeZone);
   return `${formatDateKey(parts.key)}, ${pad(parts.hour)}:${pad(parts.minute)}`;
 }

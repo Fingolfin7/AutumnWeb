@@ -1,5 +1,3 @@
-"""Focused contracts for milestone detection and its user-visible markup."""
-
 from datetime import timedelta
 
 from django.contrib.auth.models import User
@@ -7,12 +5,12 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 from django.utils import timezone
 
-from core.celebrations import (
+from core.models import Commitment, Projects
+from core.services import SessionMutationService
+from core.services.celebrations import (
     crossed_tracked_time_milestone,
     is_completion_transition,
 )
-from core.models import Commitment, Context, Projects
-from core.services import SessionMutationService
 
 
 class CelebrationDecisionTests(TestCase):
@@ -36,31 +34,22 @@ class CelebrationApiTests(TestCase):
         self.user = User.objects.create_user(
             username="celebrant", email="celebrant@example.com", password="pw"
         )
-        self.context = Context.objects.create(user=self.user, name="Work")
-        self.project = Projects.objects.create(
-            user=self.user, name="Atlas API", context=self.context
-        )
+        self.project = Projects.objects.create(user=self.user, name="Atlas API")
         self.client = APIClient()
         self.client.force_authenticate(self.user)
 
-    def _patch_project(self, **body):
-        return self.client.patch(
-            f"/api/v2/projects/{self.project.pk}", body, format="json"
-        )
-
-    def test_marking_a_project_complete_carries_a_completion_celebration(self):
-        response = self._patch_project(status="complete")
-        self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual(response.json()["celebration"]["kind"], "completion")
-        self.assertIn("Project complete", response.json()["celebration"]["message"])
-
-
-    def test_saving_an_already_complete_project_does_not_replay_celebration(self):
-        first = self._patch_project(status="complete")
-        second = self._patch_project(status="complete", description="touch")
+    def test_completing_a_project_celebrates_once(self):
+        url = f"/api/v2/projects/{self.project.pk}"
+        first = self.client.patch(url, {"status": "complete"}, format="json")
+        self.assertEqual(first.status_code, 200, first.content)
         self.assertEqual(first.json()["celebration"]["kind"], "completion")
-        self.assertNotIn("celebration", second.json())
+        self.assertIn("Project complete", first.json()["celebration"]["message"])
 
+        second = self.client.patch(
+            url, {"status": "complete", "description": "touch"}, format="json"
+        )
+        self.assertEqual(second.status_code, 200, second.content)
+        self.assertNotIn("celebration", second.json())
 
     def test_stopping_at_a_tracked_time_threshold_carries_a_progress_celebration(self):
         now = timezone.now().replace(microsecond=0)
@@ -70,10 +59,9 @@ class CelebrationApiTests(TestCase):
                 project=self.project,
                 start_time=now - timedelta(days=index + 1, hours=1),
                 end_time=now - timedelta(days=index + 1),
-                is_active=False,
             )
         timer = SessionMutationService.create_session(
-            user=self.user, project=self.project, start_time=now - timedelta(hours=2), is_active=True
+            user=self.user, project=self.project, start_time=now - timedelta(hours=2)
         )
         response = self.client.post(f"/api/v2/timers/{timer.pk}/stop/", {}, format="json")
         self.assertEqual(response.status_code, 200, response.content)
@@ -90,7 +78,7 @@ class CelebrationApiTests(TestCase):
         )
         now = timezone.now().replace(microsecond=0)
         timer = SessionMutationService.create_session(
-            user=self.user, project=self.project, start_time=now - timedelta(hours=1), is_active=True
+            user=self.user, project=self.project, start_time=now - timedelta(hours=1)
         )
         response = self.client.post(f"/api/v2/timers/{timer.pk}/stop/", {}, format="json")
         self.assertEqual(response.json()["celebration"]["kind"], "progress")

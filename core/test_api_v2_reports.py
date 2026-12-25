@@ -59,7 +59,6 @@ class V2ReportsTests(TestCase):
             start_time=start,
             end_time=start + timedelta(minutes=minutes),
             note=note,
-            is_active=False,
         )
 
     @staticmethod

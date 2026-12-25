@@ -1,16 +1,51 @@
-from .base import *
 import hashlib
+from datetime import timedelta
 
-from core.utils import filter_by_active_context
-from core.models import TimerReminder
-from core.api_v2.serializers import TimerReminderListSerializer
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+from django.db.models import Prefetch, prefetch_related_objects
+from django.utils import timezone
+from drf_spectacular.utils import OpenApiResponse, extend_schema
+from rest_framework import serializers, status
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from core.api_v2.exceptions import V2APIView, _envelope
+from core.api_v2.serializers import (
+    ResourceIncludeQuerySerializer,
+    SessionResourceSerializer,
+    TimerListResponseSerializer,
+    TimerNoteRequestSerializer,
+    TimerRestartRequestSerializer,
+    TimerStartRequestSerializer,
+    TimerStopRequestSerializer,
+)
+from core.models import Sessions, TimerReminder
+from core.services import UNSET, SessionMutationService, StaleVersionError
 from core.services.celebrations import (
     capture_timer_stop_progress,
     timer_stop_celebration,
 )
 from core.services.reminders import create_timer_reminder
-from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db.models import prefetch_related_objects
+from core.utils import filter_by_context, stop_expired_timers
+
+from .base import (
+    IF_MATCH_PARAMETER,
+    _add_session_reading,
+    _check_session_reading,
+    _explicit_allocation_pairs,
+    _get_session,
+    _parse_if_match,
+    _requested_context,
+    _resolve_project,
+    _resolve_subprojects,
+    _serialize,
+    _session_prefetches,
+    _session_queryset,
+    _validate_not_future,
+    _version_conflict,
+)
 
 
 def _has_whole_lines(text, part):
@@ -64,7 +99,7 @@ class TimersView(V2APIView):
         query.is_valid(raise_exception=True)
         include = set(query.validated_data.get("include", []))
         stop_expired_timers(request.user)
-        context_request = _context_request(request)
+        context = _requested_context(request)
         queryset = (
             Sessions.objects.filter(user=request.user, end_time__isnull=True)
             .select_related("project")
@@ -81,18 +116,13 @@ class TimersView(V2APIView):
                 )
             )
         timers = list(
-            filter_by_active_context(
-                queryset,
-                context_request,
-            )
-            .order_by("-start_time", "-id")
+            filter_by_context(queryset, context).order_by("-start_time", "-id")
         )
-        context_key = context_request.session.get("active_context_id", "all")
         # Timers in other contexts are hidden, not gone: say how many, so a
         # timer started outside the current context doesn't seem lost.
         outside_context_count = (
             0
-            if context_key == "all"
+            if context is None
             else Sessions.objects.filter(user=request.user, end_time__isnull=True)
             .exclude(pk__in=[timer.pk for timer in timers])
             .count()
@@ -107,7 +137,7 @@ class TimersView(V2APIView):
                 )
             timer_etags.append(value)
         etag_source = (
-            f"{context_key}|{','.join(sorted(include))}|{outside_context_count}|"
+            f"{context.pk if context else 'all'}|{','.join(sorted(include))}|{outside_context_count}|"
             + ",".join(timer_etags)
         )
         etag = f'W/"{hashlib.sha256(etag_source.encode()).hexdigest()}"'
@@ -157,7 +187,7 @@ class TimersView(V2APIView):
             request.user, project, data.get("subproject_ids", [])
         )
         start_time = data.get(
-            "start", timezone.now().astimezone(datetime_timezone.utc).replace(microsecond=0)
+            "start", timezone.now().replace(microsecond=0)
         )
         _validate_not_future(start_time, "start")
         fields = {
@@ -165,7 +195,6 @@ class TimersView(V2APIView):
             "project": project,
             "start_time": start_time,
             "auto_stop_at": None,
-            "is_active": True,
             "note": data.get("note"),
             "subprojects": subprojects,
         }
@@ -187,13 +216,11 @@ class TimersView(V2APIView):
                         mode=reminder["mode"],
                         amount=reminder.get("amount"),
                         unit=reminder.get("unit"),
-                        at_local=reminder.get("at"),
+                        at=reminder.get("at"),
                         message=reminder.get("message", ""),
                     )
         except DjangoValidationError as exc:
-            details = getattr(exc, "message_dict", None) or {
-                "reminder": getattr(exc, "messages", [str(exc)])
-            }
+            details = getattr(exc, "message_dict", None) or {"reminder": exc.messages}
             raise ValidationError(details) from exc
         return Response(_serialize(session), status=status.HTTP_201_CREATED)
 
@@ -239,7 +266,7 @@ class TimerStopView(V2APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         end_time = data.get(
-            "end", celebration_reference.astimezone(datetime_timezone.utc).replace(microsecond=0)
+            "end", celebration_reference.replace(microsecond=0)
         )
         _validate_not_future(end_time, "end")
         if end_time < session.start_time:
@@ -247,7 +274,7 @@ class TimerStopView(V2APIView):
                 {"end": ["End must be on or after the session start."]}
             )
         _check_session_reading(session.project, data.get("reading"))
-        allocations = None
+        allocations = UNSET
         if "subproject_allocations" in data:
             allocations = _explicit_allocation_pairs(
                 request.user, session.project, data["subproject_allocations"]
@@ -258,17 +285,11 @@ class TimerStopView(V2APIView):
                     session.pk,
                     user=request.user,
                     end_time=end_time,
-                    is_active=False,
                     auto_stop_at=None,
-                    note=data["note"] if "note" in data else UNSET,
+                    note=data.get("note", UNSET),
+                    allocations=allocations,
                     expected_version=expected_version,
                 )
-                if allocations is not None:
-                    session = SessionMutationService.set_allocations(
-                        session.pk,
-                        user=request.user,
-                        allocations=allocations,
-                    )
                 _add_session_reading(session, data.get("reading"))
         except StaleVersionError as exc:
             return _version_conflict(exc.current)
@@ -297,7 +318,7 @@ class TimerRestartView(V2APIView):
         serializer = TimerRestartRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         restart_time = serializer.validated_data.get(
-            "start", timezone.now().astimezone(datetime_timezone.utc).replace(microsecond=0)
+            "start", timezone.now().replace(microsecond=0)
         )
         _validate_not_future(restart_time, "start")
         auto_stop_duration = None
@@ -312,7 +333,6 @@ class TimerRestartView(V2APIView):
                 user=request.user,
                 start_time=restart_time,
                 end_time=None,
-                is_active=True,
                 auto_stop_at=(
                     restart_time + auto_stop_duration if auto_stop_duration else None
                 ),
@@ -381,29 +401,6 @@ class TimerDetailView(V2APIView):
         except StaleVersionError as exc:
             return _version_conflict(exc.current)
         return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-class TimerRemindersView(V2APIView):
-    permission_classes = [IsAuthenticated]
-
-    @extend_schema(responses=TimerReminderListSerializer)
-    def get(self, request, session_id):
-        _get_session(request.user, session_id)
-        reminders = list(
-            TimerReminder.objects.filter(
-                session_id=session_id,
-                session__user=request.user,
-                active=True,
-            ).order_by("next_fire_at", "id")
-        )
-        return Response(
-            {
-                "count": len(reminders),
-                "reminders": TimerReminderListSerializer(
-                    {"count": len(reminders), "reminders": reminders}
-                ).data["reminders"],
-            }
-        )
 
 
 class TimerReminderDetailView(V2APIView):

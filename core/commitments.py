@@ -1,9 +1,8 @@
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import DurationField, ExpressionWrapper, F, Sum
 from django.utils import timezone
 
 from core.models import (
@@ -18,10 +17,6 @@ from core.models import (
     Tag,
 )
 from core.utils import get_period_bounds
-
-
-def _project_has_any_subproject_in_qs(project: Projects, subprojects_qs) -> bool:
-    return subprojects_qs.filter(parent_project=project).exists()
 
 
 def commitment_applies_to_project(commitment: Commitment, project: Projects) -> bool:
@@ -65,8 +60,9 @@ def commitment_applies_to_project(commitment: Commitment, project: Projects) -> 
         return False
     if exclude_projects.exists() and exclude_projects.filter(pk=project.id).exists():
         return False
-    if include_subprojects.exists() and not _project_has_any_subproject_in_qs(
-        project, include_subprojects
+    if (
+        include_subprojects.exists()
+        and not include_subprojects.filter(parent_project=project).exists()
     ):
         return False
 
@@ -138,119 +134,57 @@ def commitment_applies_to_tag(commitment: Commitment, tag_obj: Tag) -> bool:
     return any(commitment_applies_to_project(commitment, project) for project in projects)
 
 
-def get_commitment_sessions_queryset(commitment, period_start, period_end):
+_SCOPE_LOOKUPS = {
+    "context": "project__context_id",
+    "tag": "project__tags",
+    "project": "project_id",
+    "subproject": "subprojects",
+}
+# The include/exclude rules that can narrow each kind of target.
+_SCOPE_RULES = {
+    "context": ("tag", "project", "subproject"),
+    "tag": ("project", "subproject"),
+    "project": ("subproject",),
+    "subproject": (),
+}
+
+
+def _scope_sessions(user_id, aggregation_type, target_id, rule_ids, period_start, period_end):
+    """Sessions ended in [start, end) that count toward a commitment's target.
+
+    ``rule_ids`` returns the IDs held by an include/exclude field.
+    """
+    if target_id is None:
+        return Sessions.objects.none()
     sessions = Sessions.objects.filter(
-        user=commitment.user,
+        user_id=user_id,
         end_time__isnull=False,
         end_time__gte=period_start,
         end_time__lt=period_end,
-    )
-
-    if commitment.aggregation_type == "project" and commitment.project_id:
-        sessions = sessions.filter(project=commitment.project)
-    elif commitment.aggregation_type == "subproject" and commitment.subproject_id:
-        sessions = sessions.filter(subprojects=commitment.subproject)
-    elif commitment.aggregation_type == "context" and commitment.context_id:
-        sessions = sessions.filter(project__context=commitment.context)
-    elif commitment.aggregation_type == "tag" and commitment.tag_id:
-        sessions = sessions.filter(project__tags=commitment.tag)
-    else:
-        return sessions.none()
-
-    return _apply_commitment_composable_filters(commitment, sessions)
-
-
-def _apply_commitment_composable_filters(commitment, sessions):
-    allowed_rule_dimensions = {
-        "context": {"tag", "project", "subproject"},
-        "tag": {"project", "subproject"},
-        "project": {"subproject"},
-        "subproject": set(),
-    }.get(commitment.aggregation_type, set())
-
-    include_project_ids = list(
-        commitment.include_projects.values_list("pk", flat=True)
-        if "project" in allowed_rule_dimensions
-        else []
-    )
-    exclude_project_ids = list(
-        commitment.exclude_projects.values_list("pk", flat=True)
-        if "project" in allowed_rule_dimensions
-        else []
-    )
-    include_subproject_ids = list(
-        commitment.include_subprojects.values_list("pk", flat=True)
-        if "subproject" in allowed_rule_dimensions
-        else []
-    )
-    exclude_subproject_ids = list(
-        commitment.exclude_subprojects.values_list("pk", flat=True)
-        if "subproject" in allowed_rule_dimensions
-        else []
-    )
-    include_context_ids = list(
-        commitment.include_contexts.values_list("pk", flat=True)
-        if "context" in allowed_rule_dimensions
-        else []
-    )
-    exclude_context_ids = list(
-        commitment.exclude_contexts.values_list("pk", flat=True)
-        if "context" in allowed_rule_dimensions
-        else []
-    )
-    include_tag_ids = list(
-        commitment.include_tags.values_list("pk", flat=True)
-        if "tag" in allowed_rule_dimensions
-        else []
-    )
-    exclude_tag_ids = list(
-        commitment.exclude_tags.values_list("pk", flat=True)
-        if "tag" in allowed_rule_dimensions
-        else []
-    )
-
-    if include_project_ids:
-        sessions = sessions.filter(project_id__in=include_project_ids)
-    if include_subproject_ids:
-        sessions = sessions.filter(subprojects__pk__in=include_subproject_ids)
-    if include_context_ids:
-        sessions = sessions.filter(project__context_id__in=include_context_ids)
-    if include_tag_ids:
-        sessions = sessions.filter(project__tags__pk__in=include_tag_ids)
-
-    if exclude_project_ids:
-        sessions = sessions.exclude(project_id__in=exclude_project_ids)
-    if exclude_subproject_ids:
-        sessions = sessions.exclude(subprojects__pk__in=exclude_subproject_ids)
-    if exclude_context_ids:
-        sessions = sessions.exclude(project__context_id__in=exclude_context_ids)
-    if exclude_tag_ids:
-        sessions = sessions.exclude(project__tags__pk__in=exclude_tag_ids)
-
+    ).filter(**{_SCOPE_LOOKUPS[aggregation_type]: target_id})
+    for rule in _SCOPE_RULES[aggregation_type]:
+        lookup = f"{_SCOPE_LOOKUPS[rule]}__in"
+        include_ids = rule_ids(f"include_{rule}s")
+        exclude_ids = rule_ids(f"exclude_{rule}s")
+        if include_ids:
+            sessions = sessions.filter(**{lookup: include_ids})
+        if exclude_ids:
+            sessions = sessions.exclude(**{lookup: exclude_ids})
     return sessions.distinct()
 
 
-def commitment_actual(commitment, period_start, period_end) -> float | int:
-    sessions = get_commitment_sessions_queryset(
-        commitment, period_start, period_end
+def get_commitment_sessions_queryset(commitment, period_start, period_end):
+    return _scope_sessions(
+        commitment.user_id,
+        commitment.aggregation_type,
+        getattr(commitment, f"{commitment.aggregation_type}_id"),
+        lambda field: list(getattr(commitment, field).values_list("pk", flat=True)),
+        period_start,
+        period_end,
     )
 
-    if commitment.commitment_type != "time":
-        return sessions.count()
 
-    distinct_sessions = Sessions.objects.filter(pk__in=sessions.values("pk"))
-    duration = distinct_sessions.aggregate(
-        total=Sum(
-            ExpressionWrapper(
-                F("end_time") - F("start_time"),
-                output_field=DurationField(),
-            )
-        )
-    )["total"]
-    return duration.total_seconds() / 60 if duration is not None else 0
-
-
-_REVISION_FILTER_FIELDS = (
+FILTER_FIELDS = (
     "include_projects",
     "exclude_projects",
     "include_subprojects",
@@ -266,7 +200,7 @@ def snapshot_commitment_definition(commitment: Commitment) -> dict:
     """Return the immutable definition fields stored on a revision."""
     target = commitment.target_object
     filters = {}
-    for field in _REVISION_FILTER_FIELDS:
+    for field in FILTER_FIELDS:
         filters[field] = [
             {"id": obj.pk, "name": obj.name}
             for obj in getattr(commitment, field).all().order_by("pk")
@@ -295,27 +229,26 @@ def _local_midnight(day, zone):
     return datetime.combine(day, datetime.min.time(), tzinfo=zone)
 
 
-def _ensure_ledger_initialized(commitment: Commitment, now):
+def _active_revisions(commitment):
+    return commitment.revisions.filter(
+        generation=commitment.generation,
+        status=CommitmentRevision.STATUS_ACTIVE,
+    ).order_by("effective_from_instant", "pk")
+
+
+def _ensure_ledger_initialized(commitment: Commitment):
     """Anchor directly-created commitments at their start-date midnight.
 
     Service-created commitments already have an anchor and a revision. Initial
     credit, when present, is represented solely by an opening adjustment.
     """
-    revision = (
-        commitment.revisions.filter(
-            generation=commitment.generation,
-            status=CommitmentRevision.STATUS_ACTIVE,
-        )
-        .order_by("-effective_from_instant", "-pk")
-        .first()
-    )
+    revision = _active_revisions(commitment).last()
     if commitment.ledger_start_at is not None and revision is not None:
         return revision
 
     definition = snapshot_commitment_definition(commitment)
-    zone = ZoneInfo(definition["timezone"])
     anchor = commitment.ledger_start_at or _local_midnight(
-        definition["start_date"], zone
+        definition["start_date"], ZoneInfo(definition["timezone"])
     )
     commitment.ledger_start_at = anchor
     commitment.needs_recompute = True
@@ -332,53 +265,18 @@ def _ensure_ledger_initialized(commitment: Commitment, now):
 
 
 def _snapshot_ids(revision, field):
-    values = revision.filters_snapshot.get(field, [])
-    return [value["id"] if isinstance(value, dict) else value for value in values]
+    return [item["id"] for item in revision.filters_snapshot.get(field, [])]
 
 
 def _revision_sessions_queryset(revision, period_start, period_end):
-    commitment = revision.commitment
-    sessions = Sessions.objects.filter(
-        user_id=commitment.user_id,
-        end_time__isnull=False,
-        end_time__gte=period_start,
-        end_time__lt=period_end,
+    return _scope_sessions(
+        revision.commitment.user_id,
+        revision.aggregation_type,
+        revision.target_id,
+        lambda field: _snapshot_ids(revision, field),
+        period_start,
+        period_end,
     )
-    target_id = revision.target_id
-    if revision.aggregation_type == "project" and target_id:
-        sessions = sessions.filter(project_id=target_id)
-    elif revision.aggregation_type == "subproject" and target_id:
-        sessions = sessions.filter(subprojects__pk=target_id)
-    elif revision.aggregation_type == "context" and target_id:
-        sessions = sessions.filter(project__context_id=target_id)
-    elif revision.aggregation_type == "tag" and target_id:
-        sessions = sessions.filter(project__tags__pk=target_id)
-    else:
-        return sessions.none()
-
-    allowed = {
-        "context": {"tag", "project", "subproject"},
-        "tag": {"project", "subproject"},
-        "project": {"subproject"},
-        "subproject": set(),
-    }.get(revision.aggregation_type, set())
-    dimensions = {
-        "projects": "project_id",
-        "subprojects": "subprojects__pk",
-        "contexts": "project__context_id",
-        "tags": "project__tags__pk",
-    }
-    for plural, lookup in dimensions.items():
-        singular = plural[:-1]
-        if singular not in allowed:
-            continue
-        include_ids = _snapshot_ids(revision, f"include_{plural}")
-        exclude_ids = _snapshot_ids(revision, f"exclude_{plural}")
-        if include_ids:
-            sessions = sessions.filter(**{f"{lookup}__in": include_ids})
-        if exclude_ids:
-            sessions = sessions.exclude(**{f"{lookup}__in": exclude_ids})
-    return sessions.distinct()
 
 
 def _revision_accrual(revision, period_start, period_end):
@@ -387,80 +285,26 @@ def _revision_accrual(revision, period_start, period_end):
         .order_by("pk")
         .values_list("pk", "start_time", "end_time")
     )
-    total_microseconds = sum(
-        (
-            (end_time - start_time).days * 86_400_000_000
-            + (end_time - start_time).seconds * 1_000_000
-            + (end_time - start_time).microseconds
-        )
-        for _, start_time, end_time in sessions
-    )
-    # One numerator unit is 1/10000 minute, i.e. 6000 microseconds.
-    return total_microseconds // 6000, len(sessions)
-
-
-def _aware_instant(value, *, default=None):
-    """Return an aware instant without silently consulting the active zone."""
-    if value is None:
-        value = timezone.now() if default is None else default
-    if timezone.is_naive(value):
-        # Explicit instants passed by domain callers are conventionally in the
-        # Django default timezone.  Keeping this conversion here means the
-        # rest of the domain code can compare values safely even when a
-        # request-local timezone is active.
-        value = timezone.make_aware(value, timezone.get_default_timezone())
-    return value
-
-
-def _revision_timezone(revision):
-    """Return the frozen revision timezone, with the app zone as a fallback."""
-    try:
-        return ZoneInfo(revision.timezone)
-    except (TypeError, ValueError, ZoneInfoNotFoundError):
-        return timezone.get_default_timezone()
+    total = sum((end - start for _, start, end in sessions), timedelta())
+    # One numerator unit is 1/10000 minute.
+    return total // timedelta(milliseconds=6), len(sessions)
 
 
 def _revision_period_bounds(revision, reference_instant):
     """Get canonical cadence boundaries in a revision's frozen timezone."""
-    reference_instant = _aware_instant(reference_instant)
-    zone = _revision_timezone(revision)
-    with timezone.override(zone):
-        return get_period_bounds(
-            revision.cadence,
-            reference_instant.astimezone(zone),
-        )
+    with timezone.override(revision.timezone):
+        return get_period_bounds(revision.cadence, reference_instant)
 
 
-def _active_revisions(commitment):
-    return list(
-        commitment.revisions.filter(
-            generation=commitment.generation,
-            status=CommitmentRevision.STATUS_ACTIVE,
-        ).order_by("effective_from_instant", "pk")
-    )
+def _governing_revision(revisions, instant):
+    """The last revision in effect at an instant, from an ordered list.
 
-
-def _governing_revision(commitment, reference_instant):
-    """Find the revision governing an explicit instant.
-
-    Revision snapshots are intentionally used even when the live target or
-    many-to-many filters have since changed.  Pending revisions are activated
-    by reconciliation before this lookup is used for the normal (current)
-    path; an old ledger may still contain several active revisions.
+    A newly created or restarted ledger may begin partway through its first
+    period; its first revision governs that period too.
     """
-    revisions = _active_revisions(commitment)
-    if not revisions:
-        # Directly-created legacy commitments do not have a revision until a
-        # reconciliation pass bootstraps one.
-        reconcile_commitment(commitment)
-        revisions = _active_revisions(commitment)
-    if not revisions:
-        return None
-
-    reference_instant = _aware_instant(reference_instant)
     governing = revisions[0]
     for revision in revisions:
-        if revision.effective_from_instant <= reference_instant:
+        if revision.effective_from_instant <= instant:
             governing = revision
         else:
             break
@@ -485,10 +329,8 @@ def _balance_at(commitment, reference_instant):
 
     Use the same event ordering as :func:`recompute_commitment`. Closed rows
     already contain the canonical replay result; only adjustments after the
-    latest closed row need to be applied here.  This keeps banking decisions
-    tied to the canonical ledger without duplicating its clamp/accrual math.
+    latest closed row need to be applied here.
     """
-    reference_instant = _aware_instant(reference_instant)
     anchor = commitment.ledger_start_at
     if anchor is None:
         # Direct model creation starts at zero; nonzero openings are ledger
@@ -530,75 +372,28 @@ def current_balance(commitment: Commitment) -> int:
     return _balance_at(commitment, timezone.now())
 
 
-def commitment_banking(evaluation):
-    """Return the canonical banking/coverage values for an evaluation dict."""
-    target = evaluation["target"]
-    actual = evaluation["actual"]
-    balance = evaluation["balance"]
-    enabled = evaluation["banking_enabled"]
-    banked_credit = max(balance, 0) if enabled else 0
-    covered_actual = actual + banked_credit
-    return {
-        "enabled": enabled,
-        "balance": balance,
-        "banked_credit": banked_credit,
-        "covered_actual": covered_actual,
-        "covered": covered_actual >= target,
-        "remaining": max(target - covered_actual, 0),
-    }
-
-
 def get_commitment_evaluation(commitment, reference_instant=None) -> dict:
     """Evaluate the open commitment period at an explicit aware instant.
 
     The governing revision supplies cadence, target, type, timezone, and the
-    immutable scope/filter snapshot.  This is the one canonical open-period
-    evaluator used by progress and proactive commitment checks.
+    immutable scope/filter snapshot.
     """
-    reference_instant = _aware_instant(reference_instant)
+    if reference_instant is None:
+        reference_instant = timezone.now()
     # Reconciliation is deliberately first: callers that subsequently inspect
-    # period rows must never observe a stale derived ledger.  It is harmless
-    # for a clean commitment and also bootstraps legacy rows lacking a revision.
+    # period rows must never observe a stale derived ledger.
     reconcile_commitment(commitment)
-    revision = _governing_revision(commitment, reference_instant)
-    if revision is None:
-        # This should only be reachable for a malformed legacy row.  Preserve
-        # the old fields rather than failing a read path.
-        period_start, period_end = get_period_bounds(
-            commitment.period, reference_instant
-        )
-        actual = commitment_actual(commitment, period_start, min(period_end, reference_instant))
-        balance = _balance_at(commitment, reference_instant)
-        result = {
-            "actual": round(actual, 2) if commitment.commitment_type == "time" else actual,
-            "target": commitment.target,
-            "percentage": 0,
-            "balance": balance,
-            "current_surplus": 0,
-            "status": "behind",
-            "period_start": period_start,
-            "effective_period_start": period_start,
-            "period_end": period_end,
-            "commitment_type": commitment.commitment_type,
-            "period": commitment.period,
-            "timezone": timezone.get_default_timezone_name(),
-            "banking_enabled": commitment.banking_enabled,
-            "max_balance": commitment.max_balance,
-            "min_balance": commitment.min_balance,
-            "revision": None,
-        }
-        result.update(commitment_banking(result))
-        return result
-
+    revision = _governing_revision(
+        list(_active_revisions(commitment)), reference_instant
+    )
     period_start, period_end = _revision_period_bounds(
         revision, reference_instant
     )
-    revision_start = _local_midnight(
-        revision.start_date, _revision_timezone(revision)
+    effective_period_start = max(
+        period_start,
+        _local_midnight(revision.start_date, ZoneInfo(revision.timezone)),
+        commitment.ledger_start_at,
     )
-    effective_period_start = max(period_start, revision_start)
-    if commitment.ledger_start_at is not None:
-        effective_period_start = max(effective_period_start, commitment.ledger_start_at)
     actual = _revision_actual(
         revision,
         effective_period_start,
@@ -620,7 +415,9 @@ def get_commitment_evaluation(commitment, reference_instant=None) -> dict:
         status = "warning"
     else:
         status = "behind"
-    result = {
+    banked_credit = max(balance, 0) if revision.banking_enabled else 0
+    covered_actual = actual + banked_credit
+    return {
         "actual": actual,
         "target": target,
         "percentage": percentage,
@@ -633,35 +430,28 @@ def get_commitment_evaluation(commitment, reference_instant=None) -> dict:
         "commitment_type": revision.commitment_type,
         "period": revision.cadence,
         "timezone": revision.timezone,
-        "banking_enabled": revision.banking_enabled,
-        "max_balance": revision.max_balance,
-        "min_balance": revision.min_balance,
+        "enabled": revision.banking_enabled,
+        "banked_credit": banked_credit,
+        "covered_actual": covered_actual,
+        "covered": covered_actual >= target,
+        "remaining": max(target - covered_actual, 0),
         "revision": revision,
     }
-    result.update(commitment_banking(result))
-    return result
 
 
 def _periods_for_replay(revision, ledger_start_at, now):
-    zone = ZoneInfo(revision.timezone)
-    start_dt = _local_midnight(revision.start_date, zone)
-    cursor = max(ledger_start_at, start_dt)
+    """The (start, accounted-from start, end) of each closed period."""
+    ledger_start = max(
+        ledger_start_at,
+        _local_midnight(revision.start_date, ZoneInfo(revision.timezone)),
+    )
+    cursor = ledger_start
     periods = []
     while cursor <= now:
-        local_reference = cursor.astimezone(zone)
-        with timezone.override(zone):
-            period_start, period_end = get_period_bounds(
-                revision.cadence, local_reference
-            )
-        if period_end <= cursor:
-            cursor = period_end + timedelta(seconds=1)
-            continue
+        period_start, period_end = _revision_period_bounds(revision, cursor)
         if period_end > now:
             break
-        if period_end > ledger_start_at:
-            periods.append(
-                (period_start, max(period_start, ledger_start_at, start_dt), period_end)
-            )
+        periods.append((period_start, max(period_start, ledger_start), period_end))
         cursor = period_end + timedelta(seconds=1)
     return periods
 
@@ -688,60 +478,37 @@ def _activate_due_revision(commitment, now):
     commitment.save(
         update_fields=["target", "banking_enabled", "max_balance", "min_balance"]
     )
-    for field in _REVISION_FILTER_FIELDS:
+    for field in FILTER_FIELDS:
         getattr(commitment, field).set(_snapshot_ids(pending, field))
     return True
-
-
-def _revision_for_period(revisions, period_start):
-    governing = None
-    for revision in revisions:
-        if revision.effective_from_instant <= period_start:
-            governing = revision
-        else:
-            break
-    # A newly-created/restarted ledger may begin partway through its first
-    # canonical period, after that period's midnight boundary.
-    return governing or revisions[0]
 
 
 def mutation_affects_ledger(commitment: Commitment, instant) -> bool:
     """Whether a mutation instant belongs to the current accounting ledger."""
     if commitment.ledger_start_at is None:
         return True
-    if timezone.is_naive(instant):
-        instant = timezone.make_aware(instant)
     return instant >= commitment.ledger_start_at
 
 
 @transaction.atomic
-def recompute_commitment(commitment: Commitment) -> bool:
+def recompute_commitment(commitment: Commitment) -> None:
     """Rebuild current-generation derived periods and replay their event stream."""
     locked = Commitment.objects.select_for_update().get(pk=commitment.pk)
     now = timezone.now()
-    old_balance = _balance_at(locked, now)
-    was_dirty = locked.needs_recompute
 
     if not locked.active:
         locked.needs_recompute = False
         locked.save(update_fields=["needs_recompute"])
-        commitment._current_balance = old_balance
+        commitment._current_balance = _balance_at(locked, now)
         commitment.needs_recompute = False
         commitment.ledger_start_at = locked.ledger_start_at
         commitment.generation = locked.generation
         commitment.active = False
-        return was_dirty
+        return
 
-    revision = _ensure_ledger_initialized(locked, now)
+    _ensure_ledger_initialized(locked)
     activated = _activate_due_revision(locked, now)
-    revisions = list(
-        locked.revisions.filter(
-            generation=locked.generation,
-            status=CommitmentRevision.STATUS_ACTIVE,
-        ).order_by("effective_from_instant", "pk")
-    )
-    if not revisions:
-        revisions = [revision]
+    revisions = list(_active_revisions(locked))
     anchor = locked.ledger_start_at
     desired = _periods_for_replay(revisions[0], anchor, now)
     existing = {
@@ -749,9 +516,8 @@ def recompute_commitment(commitment: Commitment) -> bool:
         for row in locked.period_rows.filter(generation=locked.generation)
     }
     period_rows = []
-    derived_changed = activated
     for period_start, effective_start, period_end in desired:
-        revision = _revision_for_period(revisions, period_start)
+        revision = _governing_revision(revisions, period_start)
         accrued_numerator, session_count = _revision_accrual(
             revision, effective_start, period_end
         )
@@ -767,7 +533,6 @@ def recompute_commitment(commitment: Commitment) -> bool:
                 session_count=session_count,
                 closed_at=now,
             )
-            derived_changed = True
         else:
             updates = {
                 "revision": revision,
@@ -782,16 +547,11 @@ def recompute_commitment(commitment: Commitment) -> bool:
                 for field, value in updates.items():
                     setattr(row, field, value)
                 row.save(update_fields=changed_fields)
-                derived_changed = True
         period_rows.append(row)
 
-    desired_starts = [row.period_start for row in period_rows]
-    stale = locked.period_rows.filter(generation=locked.generation)
-    if desired_starts:
-        stale = stale.exclude(period_start__in=desired_starts)
-    if stale.exists():
-        stale.delete()
-        derived_changed = True
+    locked.period_rows.filter(generation=locked.generation).exclude(
+        pk__in=[row.pk for row in period_rows]
+    ).delete()
 
     events = []
     for adjustment in locked.adjustments.filter(
@@ -838,7 +598,6 @@ def recompute_commitment(commitment: Commitment) -> bool:
             row_updates.append("balance_out")
         if row_updates:
             event.save(update_fields=row_updates)
-            derived_changed = True
     # Manual adjustments are effective immediately and remain unclamped until a
     # period-close event. ``running`` is therefore the authoritative post-replay
     # balance even when the final event is an adjustment.
@@ -855,16 +614,10 @@ def recompute_commitment(commitment: Commitment) -> bool:
     commitment.min_balance = locked.min_balance
     if activated:
         commitment._prefetched_objects_cache = {}
-    return derived_changed or was_dirty or old_balance != running
 
 
 def get_commitment_progress(commitment, reference_instant=None) -> dict:
-    """Return the backwards-compatible progress projection.
-
-    The calculation itself lives in :func:`get_commitment_evaluation`; keeping
-    this wrapper's familiar keys avoids changing existing web/API callers while
-    making their period boundaries and scope revision-aware.
-    """
+    """The evaluation fields the dashboard API returns as they are."""
     evaluation = get_commitment_evaluation(
         commitment, reference_instant=reference_instant
     )
@@ -898,115 +651,58 @@ _ACTION_WINDOW = {
 
 def _action_window_start(evaluation):
     """Return the local-wall-time start of a cadence's final action window."""
-    period = evaluation["period"]
     deadline = evaluation["period_end"]
-    window = _ACTION_WINDOW.get(period, timedelta(0))
-    if period == "daily":
+    window = _ACTION_WINDOW[evaluation["period"]]
+    if evaluation["period"] == "daily":
         # The daily contract is an elapsed six-hour window, which guarantees
         # an 18:00--23:59 local check slot remains inside it.
         return deadline - window
-
-    days = window.days
-    if days <= 0:
-        return deadline
-    revision = evaluation.get("revision")
-    zone = (
-        _revision_timezone(revision)
-        if revision is not None
-        else timezone.get_default_timezone()
-    )
-    deadline_local = deadline.astimezone(zone)
-    local_start = deadline_local.date() - timedelta(days=days)
-    return datetime.combine(local_start, datetime.min.time(), tzinfo=zone)
+    zone = ZoneInfo(evaluation["timezone"])
+    return _local_midnight(deadline.astimezone(zone).date() - window, zone)
 
 
-def commitment_remaining(value, reference_instant=None):
-    """Return exact unmet units after applying positive banked credit."""
-    evaluation = (
-        value
-        if isinstance(value, dict)
-        else get_commitment_evaluation(value, reference_instant)
-    )
-    return commitment_banking(evaluation)["remaining"]
-
-
-def commitment_deadline(value, reference_instant=None):
-    """Return the current period's aware deadline instant."""
-    evaluation = (
-        value
-        if isinstance(value, dict)
-        else get_commitment_evaluation(value, reference_instant)
-    )
-    return evaluation["period_end"]
-
-
-def commitment_actionability(value, reference_instant=None) -> dict:
+def commitment_actionability(commitment, reference_instant) -> dict:
     """Return the sparse final-window action decision for a commitment.
 
     A commitment is actionable only while its open period is incomplete and
     the explicit instant lies inside the cadence's final action window.
     """
-    evaluation = (
-        value
-        if isinstance(value, dict)
-        else get_commitment_evaluation(value, reference_instant)
-    )
-    reference_instant = _aware_instant(reference_instant)
+    evaluation = get_commitment_evaluation(commitment, reference_instant)
     deadline = evaluation["period_end"]
-    time_remaining = deadline - reference_instant
-    window = _ACTION_WINDOW.get(evaluation["period"], timedelta(0))
-    window_start = _action_window_start(evaluation)
-    covered = commitment_banking(evaluation)["covered"]
-    actionable = (
-        not covered
-        and window_start <= reference_instant < deadline
-    )
     return {
-        "actionable": actionable,
-        "covered": covered,
-        "remaining": commitment_remaining(evaluation),
+        "actionable": (
+            not evaluation["covered"]
+            and _action_window_start(evaluation) <= reference_instant < deadline
+        ),
+        "remaining": evaluation["remaining"],
         "deadline": deadline,
-        "window": window,
-        "window_start": window_start,
-        "time_remaining": time_remaining,
         "evaluation": evaluation,
     }
 
 
-# Descriptive aliases make the domain API convenient for notification code
-# without maintaining separate implementations of the same arithmetic.
-evaluate_commitment = get_commitment_evaluation
-get_commitment_actionability = commitment_actionability
-get_commitment_remaining = commitment_remaining
-get_commitment_deadline = commitment_deadline
-get_commitment_banking = commitment_banking
-
-
-def calculate_commitment_streak(commitment, num_periods=8) -> dict:
+def calculate_commitment_streak(commitment) -> dict:
     """
     Calculate consecutive periods where commitment target was met, accounting
-    for banked time/sessions that can cover deficits.
+    for banked time/sessions that can cover deficits, and list the last 8.
     """
     now = timezone.now()
-    start_dt = get_commitment_start_datetime(commitment)
-    _, span_end = get_period_bounds(commitment.period, now)
-    span_sessions = get_commitment_sessions_queryset(
-        commitment, start_dt, span_end
+    start_dt = _local_midnight(
+        commitment.start_date, timezone.get_current_timezone()
     )
+    _, span_end = get_period_bounds(commitment.period, now)
     session_rows = list(
-        Sessions.objects.filter(pk__in=span_sessions.values("pk"))
+        get_commitment_sessions_queryset(commitment, start_dt, span_end)
         .order_by("end_time", "pk")
         .values_list("pk", "start_time", "end_time")
     )
     session_index = 0
-    # Migration cutover deliberately creates no synthetic history. Closed rows
-    # are authoritative where present; older/missing periods continue to use
-    # the legacy session simulation so v1 streak payloads remain unchanged.
+    # Closed rows are authoritative where present. Periods from before the
+    # ledger existed have none and are counted from the sessions.
     replay_rows = {
         row.period_start: row
         for row in commitment.period_rows.filter(
             generation=commitment.generation
-        ).order_by("period_start")
+        )
     }
 
     all_periods = []
@@ -1014,19 +710,7 @@ def calculate_commitment_streak(commitment, num_periods=8) -> dict:
 
     while True:
         period_start, period_end = get_period_bounds(commitment.period, check_date)
-
-        if period_end <= start_dt:
-            check_date = period_end + timedelta(seconds=1)
-            continue
-
         is_current = period_start <= now < period_end
-        effective_start = max(period_start, start_dt)
-
-        while (
-            session_index < len(session_rows)
-            and session_rows[session_index][2] < effective_start
-        ):
-            session_index += 1
 
         bucket = []
         while (
@@ -1055,7 +739,7 @@ def calculate_commitment_streak(commitment, num_periods=8) -> dict:
         all_periods.append(
             {
                 "period_start": period_start,
-                "effective_period_start": effective_start,
+                "effective_period_start": max(period_start, start_dt),
                 "period_end": period_end,
                 "actual": actual,
                 "target": commitment.target,
@@ -1082,18 +766,17 @@ def calculate_commitment_streak(commitment, num_periods=8) -> dict:
                 simulated_balance = min(
                     commitment.max_balance, simulated_balance + surplus
                 )
+        elif commitment.banking_enabled and simulated_balance + surplus >= 0:
+            period["met"] = True
+            period["saved_by_bank"] = True
+            simulated_balance += surplus
         else:
-            if commitment.banking_enabled and simulated_balance + surplus >= 0:
-                period["met"] = True
-                period["saved_by_bank"] = True
-                simulated_balance += surplus
-            else:
-                period["met"] = False
-                period["saved_by_bank"] = False
-                if commitment.banking_enabled:
-                    simulated_balance = max(
-                        commitment.min_balance, simulated_balance + surplus
-                    )
+            period["met"] = False
+            period["saved_by_bank"] = False
+            if commitment.banking_enabled:
+                simulated_balance = max(
+                    commitment.min_balance, simulated_balance + surplus
+                )
 
     current_streak = 0
     for period in reversed(all_periods):
@@ -1104,11 +787,11 @@ def calculate_commitment_streak(commitment, num_periods=8) -> dict:
         else:
             break
 
-    return {"current_streak": current_streak, "periods": all_periods[-num_periods:]}
+    return {"current_streak": current_streak, "periods": all_periods[-8:]}
 
 
-def reconcile_commitment(commitment, force: bool = False) -> bool:
-    """Compatibility wrapper for all v1/web lazy reconciliation call sites."""
+def reconcile_commitment(commitment) -> None:
+    """Recompute the ledger if it is dirty or a period closed since the last time."""
     commitment.__dict__.pop("_current_balance", None)
     state = Commitment.objects.only(
         "needs_recompute", "ledger_start_at", "generation"
@@ -1116,17 +799,10 @@ def reconcile_commitment(commitment, force: bool = False) -> bool:
     commitment.needs_recompute = state.needs_recompute
     commitment.ledger_start_at = state.ledger_start_at
     commitment.generation = state.generation
-    if force or state.needs_recompute or state.ledger_start_at is None:
+    if state.needs_recompute or state.ledger_start_at is None:
         return recompute_commitment(commitment)
 
-    revision = (
-        state.revisions.filter(
-            generation=state.generation,
-            status=CommitmentRevision.STATUS_ACTIVE,
-        )
-        .order_by("-effective_from_instant", "-pk")
-        .first()
-    )
+    revision = _active_revisions(state).last()
     if revision is None:
         return recompute_commitment(commitment)
 
@@ -1134,7 +810,7 @@ def reconcile_commitment(commitment, force: bool = False) -> bool:
         revision, state.ledger_start_at, timezone.now()
     )
     if not closed_periods:
-        return False
+        return
     latest_start = (
         state.period_rows.filter(generation=state.generation)
         .order_by("-period_start")
@@ -1142,8 +818,7 @@ def reconcile_commitment(commitment, force: bool = False) -> bool:
         .first()
     )
     if latest_start != closed_periods[-1][0]:
-        return recompute_commitment(commitment)
-    return False
+        recompute_commitment(commitment)
 
 
 def _period_row_is_met(row):
@@ -1184,21 +859,10 @@ def weekly_commitment_score(user, window_start, window_end) -> dict:
     lazy.  Each commitment contributes at most one result, regardless of how
     many daily periods closed in the window.
     """
-    window_start = _aware_instant(window_start)
-    window_end = _aware_instant(window_end)
-    if window_end < window_start:
-        raise ValueError("window_end must not precede window_start")
-
-    commitments = list(
-        Commitment.objects.filter(user=user, active=True).order_by("pk")
-    )
-    for commitment in commitments:
-        # Reconciliation is intentionally before the derived-row query.  This
-        # is also what materializes periods closed since the last request.
-        reconcile_commitment(commitment)
-
     score = {"met_count": 0, "eligible_count": 0, "details": []}
-    for commitment in commitments:
+    for commitment in Commitment.objects.filter(user=user, active=True).order_by("pk"):
+        # Materializes periods closed since the last request.
+        reconcile_commitment(commitment)
         rows = list(
             commitment.period_rows.filter(
                 period_end__gt=window_start,
@@ -1224,16 +888,3 @@ def weekly_commitment_score(user, window_start, window_end) -> dict:
             }
         )
     return score
-
-
-calculate_weekly_commitment_score = weekly_commitment_score
-
-
-def get_commitment_start_datetime(commitment) -> datetime:
-    start_date = getattr(commitment, "start_date", None)
-    if start_date is None:
-        if commitment.created_at:
-            start_date = timezone.localtime(commitment.created_at).date()
-        else:
-            start_date = timezone.localdate()
-    return timezone.make_aware(datetime.combine(start_date, datetime.min.time()))

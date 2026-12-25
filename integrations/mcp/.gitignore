@@ -1,5 +1,2 @@
 node_modules/
 dist/
-.sites-runtime/
-.env
-*.tar.gz

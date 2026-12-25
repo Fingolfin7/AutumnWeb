@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { faStopwatch } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
@@ -8,18 +8,21 @@ import { AllocationEditor } from "@/components/AllocationEditor";
 import { ErrorState, Skeleton } from "@/components/states";
 import { urls } from "@/app/links";
 import { BackLink, useFinishForm } from "@/app/PageHistory";
-import { useToast, type Celebration } from "@/app/toasts";
+import { useToast } from "@/app/toasts";
 import { api, unwrap } from "@/api/client";
 import { ApiError, errorMessage } from "@/api/errors";
 import { useInvalidate } from "@/api/sync";
 import type { Timer } from "@/api/types";
+import { DeskHead, FieldErrors } from "@/features/contexts-tags/ui";
+import type { AllocationWrite } from "@/lib/allocation";
 import { elapsedSeconds, formatDurationWords, toDateTimeLocal } from "@/lib/format";
 import { updateQueuedStart } from "@/lib/offlineQueue";
 import { clearNoteDraft, holdNoteDraft, mergeNote, readNoteDraft, writeNoteDraft } from "@/lib/noteDrafts";
-import { ReadingField, readingValue } from "@/features/projects/ReadingField";
+import { parseNumber } from "@/features/projects/plan";
+import { ReadingField } from "@/features/projects/ReadingField";
 import { useStopTimer, useTimers } from "./api";
 
-/* Stop a timer (stop_timer.html): adjust start/end, write the note (a draft
+/* Stop a timer: adjust start/end, write the note (a draft
    typed on the Timers page carries over), split the time across subprojects,
    then stop. The initial end time is when Stop was pressed. */
 export default function StopTimerPage() {
@@ -60,11 +63,10 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
   const toast = useToast();
   const invalidate = useInvalidate();
   const stop = useStopTimer();
-  const openedAt = useRef(new Date(requestedAt));
 
-  const initialStart = useMemo(() => toDateTimeLocal(timer.start), [timer.start]);
+  const initialStart = toDateTimeLocal(timer.start);
   const [start, setStart] = useState(initialStart);
-  const [end, setEnd] = useState(() => toDateTimeLocal(openedAt.current));
+  const [end, setEnd] = useState(() => toDateTimeLocal(new Date(requestedAt)));
   const [endTouched, setEndTouched] = useState(false);
   /* Text typed on the Timers page that hasn't reached the server is on this
      device (lib/noteDrafts); it carries over, and edits here are kept the
@@ -78,7 +80,7 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
     if (timer.uuid) writeNoteDraft({ uuid: timer.uuid, project: timer.project.name, note: next, base: timer.note ?? "" });
   };
   useEffect(() => (timer.uuid ? holdNoteDraft(timer.uuid) : undefined), [timer.uuid]);
-  const [allocations, setAllocations] = useState<{ subproject_id: number; allocation_bp: number }[] | null>(null);
+  const [allocations, setAllocations] = useState<AllocationWrite[] | null>(null);
   const [reading, setReading] = useState("");
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
@@ -92,12 +94,12 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const startIso = startTime.instant;
-    const endIso = endTouched ? endTime.instant : openedAt.current.toISOString();
+    const endIso = endTouched ? endTime.instant : new Date(requestedAt).toISOString();
     const nextErrors: Record<string, string[]> = {};
     if (!startIso) nextErrors.start = [startTime.error ?? "Enter a valid date and time."];
     if (!endIso) nextErrors.end = [endTime.error ?? "Enter a valid date and time."];
     if (startIso && endIso && new Date(endIso) < new Date(startIso)) nextErrors.end = ["End time cannot be earlier than start time."];
-    const readingNumber = readingValue(reading);
+    const readingNumber = parseNumber(reading);
     if (Number.isNaN(readingNumber)) nextErrors.reading = ["Enter a number, or leave it blank."];
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) return;
@@ -116,20 +118,20 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
       } else if (startChanged) {
         /* The stop endpoint only takes the end; a corrected start is saved
            first, carrying the version forward. */
-        current = (await unwrap(
+        current = await unwrap(
           api.PATCH("/api/v2/sessions/{session_id}", {
             params: { path: { session_id: timer.id }, header: { "If-Match": timer.version } },
             body: { start: startIso! },
           }),
-        )) as Timer;
+        );
       }
-      const result = (await stop.mutateAsync({
+      const result = await stop.mutateAsync({
         timer: current,
         note,
         ...(allocations ? { allocations } : {}),
         ...(readingNumber !== null ? { reading: readingNumber } : {}),
         end: endIso!,
-      })) as Timer & { celebration?: { kind: Celebration; message: string } | null };
+      });
       clearNoteDraft(timer.uuid);
       if (result.pending_sync) {
         toast.info("Stopped. Saved on this device; it syncs when Autumn is reachable.");
@@ -138,14 +140,14 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
       } else {
         toast.success("Stopped timer");
       }
-      invalidate("timers", "sessions", ...(readingNumber !== null ? (["projects"] as const) : []));
+      invalidate("sessions");
       finish(urls.timers());
     } catch (error) {
       if (error instanceof ApiError && error.status === 400) {
         const details = (error.details ?? {}) as Record<string, string[] | string>;
         const mapped: Record<string, string[]> = {};
         for (const [key, value] of Object.entries(details)) {
-          const target = key === "start" || key === "start_time" ? "start" : key === "end" || key === "end_time" ? "end" : key === "note" ? "note" : key === "reading" ? "reading" : "form";
+          const target = ["start", "end", "note", "reading"].includes(key) ? key : "form";
           mapped[target] = [...(mapped[target] ?? []), ...(Array.isArray(value) ? value : [String(value)])];
         }
         setErrors(Object.keys(mapped).length ? mapped : { form: [error.message] });
@@ -159,11 +161,7 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
 
   return (
     <>
-      <div className="desk-head">
-        <div>
-          <h1 className="page-title text-red">{timer.project.name}</h1>
-        </div>
-      </div>
+      <DeskHead title={timer.project.name} titleClass="text-red" />
       <form className="fields" onSubmit={submit} noValidate>
         {errors.form ? (
           <ul className="errorlist nonfield">
@@ -186,7 +184,7 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
             </div>
           ) : null}
           <p className="project-total">
-            <span className="timer-duration">{formatDurationWords(elapsedSeconds(timer.start, endTime.instant ? Date.parse(endTime.instant) : openedAt.current.getTime()) / 60)}</span>{" "}
+            <span className="timer-duration">{formatDurationWords(elapsedSeconds(timer.start, endTime.instant ? Date.parse(endTime.instant) : requestedAt) / 60)}</span>{" "}
             <span className="muted">at the selected end time</span>
           </p>
         </section>
@@ -195,7 +193,7 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
             <div className="field">
               <label htmlFor="id_start_time">Start time</label>
               <input id="id_start_time" type="datetime-local" step={1} className="half-width" value={start} onChange={(e) => setStart(e.target.value)} />
-              <Errors messages={errors.start?.filter((message) => message !== startTime.error)} />
+              <FieldErrors errors={errors.start?.filter((message) => message !== startTime.error)} />
               <LocalTimeNotice field={startTime} label="the start" />
             </div>
             <div className="field">
@@ -211,7 +209,7 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
                   setEnd(e.target.value);
                 }}
               />
-              <Errors messages={errors.end?.filter((message) => message !== endTime.error)} />
+              <FieldErrors errors={errors.end?.filter((message) => message !== endTime.error)} />
               {endTouched ? <LocalTimeNotice field={endTime} label="the end" /> : null}
             </div>
           </div>
@@ -227,16 +225,5 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
         </div>
       </form>
     </>
-  );
-}
-
-function Errors({ messages }: { messages?: string[] }) {
-  if (!messages?.length) return null;
-  return (
-    <ul className="errorlist">
-      {messages.map((message) => (
-        <li key={message}>{message}</li>
-      ))}
-    </ul>
   );
 }

@@ -7,50 +7,29 @@ delivered by the existing push outbox after these transactions have closed.
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta, timezone as dt_timezone
+from datetime import datetime, time, timedelta, timezone as dt_timezone
 import math
-import time as time_module
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import OperationalError, transaction
+from django.db import transaction
 from django.db.models import F, Q
 from django.urls import reverse
 from django.utils import timezone
 
-from core.commitments import get_commitment_actionability, weekly_commitment_score
+from core.commitments import commitment_actionability, weekly_commitment_score
 from core.models import (
     Commitment,
-    Context,
     NotificationEvent,
     NotificationPreference,
-    Projects,
     ScheduledReminder,
-    SubProjects,
-    Tag,
 )
-from core.services.reporting import summarize_completed_sessions
+from core.services.project_health import duration
 from core.services.push import validate_notification_payload
-
-
-SNOOZE_CHOICES = {"15m", "1h", "tomorrow"}
-MAX_SCHEDULE_MESSAGE_LENGTH = 240
-
-
-def _canonical_instant(value):
-    if timezone.is_naive(value):
-        value = timezone.make_aware(value, timezone.get_default_timezone())
-    return value.astimezone(dt_timezone.utc).replace(microsecond=0)
-
-
-def user_timezone(user):
-    name = getattr(getattr(user, "profile", None), "timezone", None)
-    try:
-        return ZoneInfo(name or settings.TIME_ZONE)
-    except (TypeError, ValueError, ZoneInfoNotFoundError):
-        return ZoneInfo(settings.TIME_ZONE)
+from core.services.reminders import _canonical_instant, _retry_locked
+from core.services.reporting import summarize_completed_sessions
+from core.utils import user_timezone
 
 
 def _zone(value):
@@ -77,8 +56,6 @@ def local_wall_to_utc(value, zone_name, *, strict=True):
     a DST gap to its first valid minute and choose the earlier side of a fold.
     """
 
-    if not isinstance(value, datetime):
-        raise ValidationError({"scheduled_for": "Enter a valid local date and time."})
     if timezone.is_aware(value):
         return _canonical_instant(value)
     zone = _zone(zone_name)
@@ -108,13 +85,11 @@ def local_wall_to_utc(value, zone_name, *, strict=True):
     return _canonical_instant(candidates[0])
 
 
-def _local_instant(local_date, local_time, zone, *, strict=False):
-    value = datetime.combine(local_date, local_time.replace(tzinfo=None))
-    return local_wall_to_utc(value, zone, strict=strict)
+def _local_instant(local_date, local_time, zone):
+    return local_wall_to_utc(datetime.combine(local_date, local_time), zone, strict=False)
 
 
 def _next_daily_slot(local_time, zone, after):
-    after = _canonical_instant(after)
     local_after = after.astimezone(zone)
     candidate = _local_instant(local_after.date(), local_time, zone)
     if candidate <= after:
@@ -123,9 +98,8 @@ def _next_daily_slot(local_time, zone, after):
 
 
 def _next_weekly_slot(weekday, local_time, zone, after):
-    after = _canonical_instant(after)
     local_after = after.astimezone(zone)
-    days = (int(weekday) - local_after.weekday()) % 7
+    days = (weekday - local_after.weekday()) % 7
     candidate_date = local_after.date() + timedelta(days=days)
     candidate = _local_instant(candidate_date, local_time, zone)
     if candidate <= after:
@@ -134,7 +108,6 @@ def _next_weekly_slot(weekday, local_time, zone, after):
 
 
 def _latest_daily_slot(local_time, zone, now):
-    now = _canonical_instant(now)
     local_now = now.astimezone(zone)
     candidate = _local_instant(local_now.date(), local_time, zone)
     if candidate > now:
@@ -143,9 +116,8 @@ def _latest_daily_slot(local_time, zone, now):
 
 
 def _latest_weekly_slot(weekday, local_time, zone, now):
-    now = _canonical_instant(now)
     local_now = now.astimezone(zone)
-    days_back = (local_now.weekday() - int(weekday)) % 7
+    days_back = (local_now.weekday() - weekday) % 7
     candidate_date = local_now.date() - timedelta(days=days_back)
     candidate = _local_instant(candidate_date, local_time, zone)
     if candidate > now:
@@ -204,62 +176,6 @@ def reschedule_notification_preferences(preference, *, now=None):
     return preference
 
 
-def _resolve_reminder_target(user, project, context, tag, subprojects):
-    """Resolve the single owned target and its owned subproject selection.
-
-    Exactly one of ``project``/``context``/``tag`` may be given.  Only a
-    project target has subprojects, so a selection submitted alongside a
-    context or tag is dropped rather than attached to the wrong scope.
-    """
-
-    targets = {
-        "project": getattr(project, "pk", project),
-        "context": getattr(context, "pk", context),
-        "tag": getattr(tag, "pk", tag),
-    }
-    chosen = [name for name, value in targets.items() if value]
-    if len(chosen) != 1:
-        raise ValidationError({"project": "Choose a project, context, or tag."})
-
-    if chosen[0] == "context":
-        context = Context.objects.filter(pk=targets["context"], user=user).first()
-        if context is None:
-            raise ValidationError(
-                {"context": "Context does not belong to this account."}
-            )
-        return {"context": context}, []
-
-    if chosen[0] == "tag":
-        tag = Tag.objects.filter(pk=targets["tag"], user=user).first()
-        if tag is None:
-            raise ValidationError({"tag": "Tag does not belong to this account."})
-        return {"tag": tag}, []
-
-    project = Projects.objects.filter(pk=targets["project"], user=user).first()
-    if project is None:
-        raise ValidationError({"project": "Project does not belong to this account."})
-
-    subproject_ids = {
-        getattr(item, "pk", item) for item in (subprojects or []) if item is not None
-    }
-    if not subproject_ids:
-        return {"project": project}, []
-    resolved = list(
-        SubProjects.objects.filter(
-            pk__in=subproject_ids, user=user, parent_project=project
-        )
-    )
-    if len(resolved) != len(subproject_ids):
-        raise ValidationError(
-            {"subprojects": "Choose subprojects from the selected project."}
-        )
-    return {"project": project}, resolved
-
-
-def _target_fields(target):
-    return {name: target.get(name) for name in ScheduledReminder.TARGET_FIELDS}
-
-
 def create_scheduled_reminder(
     *,
     user,
@@ -271,14 +187,12 @@ def create_scheduled_reminder(
     local_time,
     cadence,
     message="",
-    timezone_name=None,
     now=None,
 ):
+    """Save a schedule for the one owned target ScheduledReminderForm let through."""
+
     now = _canonical_instant(now or timezone.now())
-    target, resolved_subprojects = _resolve_reminder_target(
-        user, project, context, tag, subprojects
-    )
-    timezone_name = str(timezone_name or user_timezone(user).key)
+    timezone_name = user_timezone(user).key
     scheduled_for = local_wall_to_utc(
         datetime.combine(local_date, local_time), timezone_name, strict=True
     )
@@ -287,9 +201,11 @@ def create_scheduled_reminder(
     ensure_notification_preferences(user, now=now)
     reminder = ScheduledReminder(
         user=user,
-        **_target_fields(target),
-        message=str(message or "").strip()[:MAX_SCHEDULE_MESSAGE_LENGTH],
-        cadence=str(cadence or "").strip().lower(),
+        project=project,
+        context=context,
+        tag=tag,
+        message=message,
+        cadence=cadence,
         timezone=timezone_name,
         anchor_date=local_date,
         anchor_time=local_time.replace(second=0, microsecond=0),
@@ -297,7 +213,22 @@ def create_scheduled_reminder(
     )
     reminder.full_clean()
     reminder.save()
-    reminder.subprojects.set(resolved_subprojects)
+    reminder.subprojects.set(subprojects or [])
+    return reminder
+
+
+def _locked_schedule(user, reminder_id, version):
+    """Lock an active schedule after an optimistic-version check."""
+
+    reminder = ScheduledReminder.objects.select_for_update().filter(
+        pk=reminder_id, user=user, active=True
+    ).first()
+    if reminder is None:
+        raise ValidationError({"reminder": "Active scheduled reminder was not found."})
+    if version != reminder.version:
+        raise ValidationError(
+            {"version": "This schedule changed in another tab. Reload and try again."}
+        )
     return reminder
 
 
@@ -315,40 +246,21 @@ def update_scheduled_reminder(
     local_time,
     cadence,
     message="",
-    timezone_name=None,
-    now=None,
 ):
-    """Replace an active schedule after an optimistic-version check."""
-
-    now = _canonical_instant(now or timezone.now())
-    reminder = ScheduledReminder.objects.select_for_update().filter(
-        pk=reminder_id, user=user, active=True
-    ).first()
-    if reminder is None:
-        raise ValidationError({"reminder": "Active scheduled reminder was not found."})
-    try:
-        submitted_version = int(version)
-    except (TypeError, ValueError) as exc:
-        raise ValidationError({"version": "Reload this schedule and try again."}) from exc
-    if submitted_version != reminder.version:
-        raise ValidationError(
-            {"version": "This schedule changed in another tab. Reload and try again."}
-        )
-
-    target, resolved_subprojects = _resolve_reminder_target(
-        user, project, context, tag, subprojects
-    )
-    timezone_name = str(timezone_name or user_timezone(user).key)
+    now = _canonical_instant(timezone.now())
+    reminder = _locked_schedule(user, reminder_id, version)
+    timezone_name = user_timezone(user).key
     next_fire_at = local_wall_to_utc(
         datetime.combine(local_date, local_time), timezone_name, strict=True
     )
     if next_fire_at <= now:
         raise ValidationError({"scheduled_for": "The next reminder must be in the future."})
 
-    for field_name, value in _target_fields(target).items():
-        setattr(reminder, field_name, value)
-    reminder.message = str(message or "").strip()[:MAX_SCHEDULE_MESSAGE_LENGTH]
-    reminder.cadence = str(cadence or "").strip().lower()
+    reminder.project = project
+    reminder.context = context
+    reminder.tag = tag
+    reminder.message = message
+    reminder.cadence = cadence
     reminder.timezone = timezone_name
     reminder.anchor_date = local_date
     reminder.anchor_time = local_time.replace(second=0, microsecond=0)
@@ -360,7 +272,7 @@ def update_scheduled_reminder(
     reminder.save()
     # Always re-set: switching to a context or tag target must clear a
     # project's previous subproject selection rather than leave it stranded.
-    reminder.subprojects.set(resolved_subprojects)
+    reminder.subprojects.set(subprojects or [])
     _cancel_pending_schedule_events(reminder)
     return reminder
 
@@ -373,8 +285,7 @@ def _next_reminder_slot(reminder, after):
     local_after_date = after.astimezone(zone).date()
     step = 1 if reminder.cadence == "daily" else 7
     elapsed_days = max(0, (local_after_date - reminder.anchor_date).days)
-    jumps = max(0, elapsed_days // step)
-    candidate_date = reminder.anchor_date + timedelta(days=jumps * step)
+    candidate_date = reminder.anchor_date + timedelta(days=elapsed_days // step * step)
     candidate = _local_instant(candidate_date, reminder.anchor_time, zone)
     while candidate <= after:
         candidate_date += timedelta(days=step)
@@ -418,35 +329,17 @@ def _scheduled_payload(reminder, occurrence):
 
 
 def _cancel_pending_schedule_events(reminder):
-    return NotificationEvent.objects.filter(
+    NotificationEvent.objects.filter(
         scheduled_reminder=reminder, status="pending"
-    ).update(
-        status="cancelled",
-        completed_at=timezone.now(),
-        lease_until=None,
-        next_attempt_at=None,
-    )
+    ).update(status="cancelled", completed_at=timezone.now())
 
 
 @transaction.atomic
-def cancel_scheduled_reminder(*, user, reminder_id, version, now=None):
-    now = _canonical_instant(now or timezone.now())
-    reminder = ScheduledReminder.objects.select_for_update().filter(
-        pk=reminder_id, user=user
-    ).first()
-    if reminder is None:
-        raise ValidationError({"reminder": "Scheduled reminder was not found."})
-    try:
-        submitted_version = int(version)
-    except (TypeError, ValueError) as exc:
-        raise ValidationError({"version": "Reload this schedule and try again."}) from exc
-    if submitted_version != reminder.version:
-        raise ValidationError(
-            {"version": "This schedule changed in another tab. Reload and try again."}
-        )
+def cancel_scheduled_reminder(*, user, reminder_id, version):
+    reminder = _locked_schedule(user, reminder_id, version)
     reminder.active = False
     reminder.next_fire_at = None
-    reminder.cancelled_at = now
+    reminder.cancelled_at = _canonical_instant(timezone.now())
     reminder.snoozed_until = None
     reminder.version += 1
     reminder.save(
@@ -460,27 +353,12 @@ def cancel_scheduled_reminder(*, user, reminder_id, version, now=None):
         ]
     )
     _cancel_pending_schedule_events(reminder)
-    return reminder
 
 
 @transaction.atomic
 def snooze_scheduled_reminder(*, user, reminder_id, version, choice, now=None):
     now = _canonical_instant(now or timezone.now())
-    if choice not in SNOOZE_CHOICES:
-        raise ValidationError({"choice": "Choose 15 minutes, 1 hour, or tomorrow."})
-    reminder = ScheduledReminder.objects.select_for_update().filter(
-        pk=reminder_id, user=user, active=True
-    ).first()
-    if reminder is None:
-        raise ValidationError({"reminder": "Active scheduled reminder was not found."})
-    try:
-        submitted_version = int(version)
-    except (TypeError, ValueError) as exc:
-        raise ValidationError({"version": "Reload this schedule and try again."}) from exc
-    if submitted_version != reminder.version:
-        raise ValidationError(
-            {"version": "This schedule changed in another tab. Reload and try again."}
-        )
+    reminder = _locked_schedule(user, reminder_id, version)
     if choice == "15m":
         target = now + timedelta(minutes=15)
     elif choice == "1h":
@@ -489,8 +367,8 @@ def snooze_scheduled_reminder(*, user, reminder_id, version, choice, now=None):
         zone = _zone(reminder.timezone)
         tomorrow = now.astimezone(zone).date() + timedelta(days=1)
         target = _local_instant(tomorrow, reminder.anchor_time, zone)
-    reminder.next_fire_at = _canonical_instant(target)
-    reminder.snoozed_until = reminder.next_fire_at
+    reminder.next_fire_at = target
+    reminder.snoozed_until = target
     reminder.last_snoozed_at = now
     reminder.version += 1
     reminder.save(
@@ -506,21 +384,11 @@ def snooze_scheduled_reminder(*, user, reminder_id, version, choice, now=None):
     return reminder
 
 
-def _retry_locked(operation):
-    for attempt in range(8):
-        try:
-            return operation()
-        except OperationalError as exc:
-            if "locked" not in str(exc).lower() or attempt == 7:
-                raise
-            time_module.sleep(0.02 * (attempt + 1))
-
-
 def _claim_one_scheduled_reminder(reminder_id, now):
     with transaction.atomic():
         reminder = ScheduledReminder.objects.select_related(
-            "user__profile", "project", "context", "tag"
-        ).prefetch_related("subprojects").filter(pk=reminder_id).first()
+            "project", "context", "tag"
+        ).filter(pk=reminder_id).first()
         if reminder is None or not reminder.active or reminder.next_fire_at is None:
             return None
         old_next = _canonical_instant(reminder.next_fire_at)
@@ -566,9 +434,6 @@ def _claim_one_scheduled_reminder(reminder_id, now):
 
 def claim_due_scheduled_reminders(*, now=None, limit=100):
     now = _canonical_instant(now or timezone.now())
-    limit = max(0, int(limit))
-    if not limit:
-        return []
     candidate_ids = (
         ScheduledReminder.objects.filter(
             Q(user__notification_preferences__isnull=True)
@@ -590,16 +455,11 @@ def claim_due_scheduled_reminders(*, now=None, limit=100):
     return events
 
 
-def _commitment_name(commitment):
-    target = getattr(commitment, commitment.aggregation_type, None)
-    return getattr(target, "name", None) or "Commitment"
-
-
 def _remaining_label(evaluation, remaining):
     if evaluation["commitment_type"] == "sessions":
-        count = int(math.ceil(remaining))
+        count = math.ceil(remaining)
         return f"{count} session{'s' if count != 1 else ''} remaining"
-    minutes = int(math.ceil(remaining))
+    minutes = math.ceil(remaining)
     hours, minutes = divmod(minutes, 60)
     if hours and minutes:
         return f"{hours}h {minutes}m remaining"
@@ -634,17 +494,15 @@ def _commitment_dedupe_key(commitment, evaluation):
     )
 
 
-def _commitment_event(commitment, occurrence, actionability, profile_zone):
+def _commitment_event(commitment, occurrence, actionability, dedupe_key, profile_zone):
     evaluation = actionability["evaluation"]
     start_url = _commitment_start_url(commitment)
     detail_url = reverse("update_commitment", args=[commitment.pk])
-    name = _commitment_name(commitment)
     body = (
-        f"{name}: {_remaining_label(evaluation, actionability['remaining'])}; "
+        f"{commitment.target_name}: {_remaining_label(evaluation, actionability['remaining'])}; "
         f"period ends {_deadline_day(actionability['deadline'], profile_zone)}."
     )
     period_start = _canonical_instant(evaluation["period_start"])
-    dedupe_key = _commitment_dedupe_key(commitment, evaluation)
     payload = validate_notification_payload({
         "title": "Commitment needs a decision",
         "body": body,
@@ -671,8 +529,6 @@ def _commitment_event(commitment, occurrence, actionability, profile_zone):
 
 
 def _claim_one_commitment_preference(preference_id, now, event_limit):
-    if event_limit <= 0:
-        return []
     preference = (
         NotificationPreference.objects.select_related("user__profile")
         .filter(pk=preference_id)
@@ -704,7 +560,7 @@ def _claim_one_commitment_preference(preference_id, now, event_limit):
     ).order_by("pk")
     with timezone.override(zone):
         for commitment in commitments:
-            actionability = get_commitment_actionability(commitment, occurrence)
+            actionability = commitment_actionability(commitment, occurrence)
             if not actionability["actionable"]:
                 continue
             # A delayed dispatcher must not revive a warning for a period that
@@ -748,9 +604,9 @@ def _claim_one_commitment_preference(preference_id, now, event_limit):
             return []
 
         events = []
-        for commitment, actionability, _ in selected:
+        for commitment, actionability, dedupe_key in selected:
             event, created = _commitment_event(
-                commitment, occurrence, actionability, zone
+                commitment, occurrence, actionability, dedupe_key, zone
             )
             if created:
                 events.append(event)
@@ -759,9 +615,6 @@ def _claim_one_commitment_preference(preference_id, now, event_limit):
 
 def claim_due_commitment_checks(*, now=None, limit=100):
     now = _canonical_instant(now or timezone.now())
-    limit = max(0, int(limit))
-    if not limit:
-        return []
     candidate_ids = (
         NotificationPreference.objects.filter(
             commitment_checks_enabled=True,
@@ -796,16 +649,6 @@ def weekly_review_window(preference, occurrence):
     return start, end, zone
 
 
-def _duration_label(minutes):
-    total = max(0, int(round(minutes)))
-    hours, minutes = divmod(total, 60)
-    if hours and minutes:
-        return f"{hours}h {minutes}m"
-    if hours:
-        return f"{hours}h"
-    return f"{minutes}m"
-
-
 def weekly_review_summary(preference, occurrence):
     start, end, zone = weekly_review_window(preference, occurrence)
     with timezone.override(zone):
@@ -824,7 +667,7 @@ def _weekly_review_event(preference, occurrence, summary):
     project_count = summary["project_count"]
     eligible_count = summary["eligible_count"]
     body = (
-        f"{_duration_label(summary['total_minutes'])} across {project_count} "
+        f"{duration(summary['total_minutes'])} across {project_count} "
         f"project{'s' if project_count != 1 else ''}; "
         f"{summary['met_count']} of {eligible_count} commitments met."
     )
@@ -906,9 +749,6 @@ def _claim_one_weekly_preference(preference_id, now):
 
 def claim_due_weekly_reviews(*, now=None, limit=100):
     now = _canonical_instant(now or timezone.now())
-    limit = max(0, int(limit))
-    if not limit:
-        return []
     candidate_ids = (
         NotificationPreference.objects.filter(
             weekly_review_enabled=True,
@@ -930,9 +770,6 @@ def claim_due_proactive_notifications(*, now=None, limit=100):
     """Claim a fair, event-bounded mix of all proactive categories."""
 
     now = _canonical_instant(now or timezone.now())
-    limit = max(0, int(limit))
-    if not limit:
-        return []
 
     # One event per category per round prevents a busy scheduled-reminder lane
     # from consuming the whole pass before commitment checks and reviews get a

@@ -1,10 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { trackErrors } from "./helpers";
+import { csrfHeaders, trackErrors } from "./helpers";
 
 test("downloads a backup, previews a missing project, and restores it", async ({ page }, info) => {
   const problems = trackErrors(page);
-  const csrf = (await page.context().cookies()).find(cookie => cookie.name === "csrftoken")!.value;
-  const headers = { "X-CSRFToken": csrf };
+  const headers = await csrfHeaders(page);
   const name = `Backup example ${info.project.name} ${info.retry}`;
   const project = await page.request.post("/api/v2/projects/", { headers, data: { name } });
   expect(project.ok(), await project.text()).toBeTruthy();

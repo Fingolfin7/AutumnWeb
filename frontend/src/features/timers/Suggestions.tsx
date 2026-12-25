@@ -30,8 +30,8 @@ const EFFORTS = (["low", "medium", "high", "xhigh", "max"] as const).map(
   (value) => [value, `${effortLabel(value)} effort`] as const,
 );
 
-/* Luna answers 202 while it is still thinking; poll every 5 s up to the old
-   195 s budget. */
+/* Luna answers 202 while it is still thinking; poll every 5 s until
+   LUNA_DEADLINE_MS. */
 async function fetchLuna(context: string | undefined, signal: AbortSignal): Promise<Luna> {
   const deadline = Date.now() + LUNA_DEADLINE_MS;
   const url = context ? `/api/v2/recommendations/luna/?context=${encodeURIComponent(context)}` : "/api/v2/recommendations/luna/";
@@ -56,12 +56,12 @@ function since(iso: string): string {
   return format.format(-Math.round(minutes / 1440), "day");
 }
 
-/* The Timers page side panel (timers.html "Suggestions"). */
+/* The Timers page side panel. */
 export function Suggestions() {
   const { contextIdsParam } = useActiveContext();
   const client = useQueryClient();
   const toast = useToast();
-  const [effort, setEffort] = useState<string>("xhigh");
+  const [effort, setEffort] = useState("xhigh");
 
   const heuristics = useQuery({
     queryKey: [...keys.recommendations("timers"), contextIdsParam ?? "all"],
@@ -158,9 +158,9 @@ export function Suggestions() {
       </form>
       {hasHeuristics ? (
         <>
-          <SuggestionGroup id="commitments" title="Commitment Push" icon={faBullseye} iconClass="text-yellow" items={groups!.commitments} />
-          <SuggestionGroup id="habits" title="Usually Now" icon={faCalendarDay} iconClass="text-blue" items={groups!.habits} />
-          <SuggestionGroup id="recent" title="Recent Presets" icon={faHistory} iconClass="text-green" items={groups!.recent} />
+          <SuggestionGroup id="commitments" title="Commitment Push" icon={faBullseye} iconClass="text-yellow" items={groups.commitments} />
+          <SuggestionGroup id="habits" title="Usually Now" icon={faCalendarDay} iconClass="text-blue" items={groups.habits} />
+          <SuggestionGroup id="recent" title="Recent Presets" icon={faHistory} iconClass="text-green" items={groups.recent} />
         </>
       ) : heuristics.isPending ? null : !luna.data?.suggestions.length ? (
         <p className="empty">No suggestions yet. They appear once you have a few sessions to learn from.</p>

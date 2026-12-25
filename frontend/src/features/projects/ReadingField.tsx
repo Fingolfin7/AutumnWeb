@@ -2,14 +2,6 @@ import { FieldError } from "./Parts";
 import { useProject } from "./api";
 import { formatValue, withUnit } from "./plan";
 
-/** The typed reading as a number: null when blank, NaN when it isn't one. */
-export function readingValue(text: string): number | null {
-  const trimmed = text.trim().replace(",", ".");
-  if (!trimmed) return null;
-  const parsed = Number(trimmed);
-  return Number.isFinite(parsed) ? parsed : Number.NaN;
-}
-
 /* One optional box for the project's tracked number, beside a session's note:
    "Weight (kg)", with the last reading as a hint. Projects that don't track a
    number show nothing. */

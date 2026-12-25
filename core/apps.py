@@ -18,13 +18,13 @@ class CoreConfig(AppConfig):
         # Opt-in in-process timer reminder dispatcher.  Starting it must never
         # break startup, so every failure here is logged and swallowed.
         try:
-            if getattr(settings, "RUN_REMINDER_DISPATCHER", False):
+            if settings.RUN_REMINDER_DISPATCHER:
                 from core.services.reminder_dispatcher import (
                     should_start_dispatcher,
                     start_dispatcher_thread,
                 )
 
-                if should_start_dispatcher(sys.argv, os.environ, enabled=True):
+                if should_start_dispatcher(sys.argv, os.environ):
                     start_dispatcher_thread()
         except Exception:
             logger.exception("Could not start the timer reminder dispatcher thread.")

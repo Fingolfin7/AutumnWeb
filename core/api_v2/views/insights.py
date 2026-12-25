@@ -1,4 +1,4 @@
-from django.http import FileResponse, QueryDict
+from django.http import FileResponse
 from django.urls import reverse
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -24,17 +24,16 @@ from llm_insights.models import LLMAttachment, LLMChat
 from llm_insights.services.branching import branch_chat
 from llm_insights.services.chats import group_chats_by_recency
 from llm_insights.services.handlers import (
+    OPENAI_REASONING_EFFORTS,
     openai_connection_source,
-    openai_reasoning_efforts,
     provider_models,
 )
 from llm_insights.services.context import build_post_context
 from llm_insights.services.streaming import stream_insights_response
-from llm_insights.views import user_has_insights_access
 
 
 def _require_access(user):
-    if not user_has_insights_access(user):
+    if not user.profile.insights_access_enabled:
         raise PermissionDenied(
             "Insights requires an AI provider API key or Codex login in your profile."
         )
@@ -173,14 +172,10 @@ class InsightChatDetailSerializer(serializers.Serializer):
     branched_from = serializers.UUIDField(allow_null=True)
     title = serializers.CharField()
     model = serializers.CharField()
-    filters = serializers.SerializerMethodField()
+    filters = InsightFiltersSerializer(read_only=True)
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
     messages = InsightMessageSerializer(many=True)
-
-    @extend_schema_field(InsightFiltersSerializer)
-    def get_filters(self, chat):
-        return chat.get("filters", {}) if isinstance(chat, dict) else chat.filters
 
 
 class InsightModelOptionSerializer(serializers.Serializer):
@@ -204,36 +199,6 @@ class InsightOptionsSerializer(serializers.Serializer):
     )
 
 
-class InsightStreamRequestSerializer(serializers.Serializer):
-    chat_id = serializers.UUIDField(required=False)
-    answer_message_id = serializers.IntegerField(min_value=1, required=False, help_text="Answer this chat's final saved question with its original attachments.")
-    message = serializers.CharField(allow_blank=False)
-    attachment_ids = serializers.ListField(
-        child=serializers.UUIDField(),
-        required=False,
-        max_length=MAX_FILES_PER_MESSAGE,
-        help_text="Files uploaded with POST /api/v2/insights/attachments/ to send with this message.",
-    )
-    provider = serializers.CharField(required=False)
-    model = serializers.CharField(required=False)
-    reasoning_effort = serializers.CharField(required=False, allow_blank=True)
-    search = serializers.CharField(required=False, allow_blank=True)
-    related = serializers.BooleanField(required=False)
-    similarity = similarity_field()
-    project_name = serializers.CharField(required=False, allow_blank=True)
-    start_date = serializers.DateField(required=False)
-    end_date = serializers.DateField(required=False)
-    note_snippet = serializers.CharField(required=False, allow_blank=True)
-    context = InsightContextField(required=False, allow_null=True)
-    tags = serializers.ListField(child=serializers.IntegerField(), required=False)
-    include_projects = serializers.ListField(
-        child=serializers.IntegerField(), required=False
-    )
-    exclude_projects = serializers.ListField(
-        child=serializers.IntegerField(), required=False
-    )
-
-
 class InsightSelectionQuerySerializer(serializers.Serializer):
     chat_id = serializers.UUIDField(required=False)
     search = serializers.CharField(required=False, allow_blank=True)
@@ -253,6 +218,20 @@ class InsightSelectionQuerySerializer(serializers.Serializer):
     )
 
 
+class InsightStreamRequestSerializer(InsightSelectionQuerySerializer):
+    answer_message_id = serializers.IntegerField(min_value=1, required=False, help_text="Answer this chat's final saved question with its original attachments.")
+    message = serializers.CharField(allow_blank=False)
+    attachment_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        required=False,
+        max_length=MAX_FILES_PER_MESSAGE,
+        help_text="Files uploaded with POST /api/v2/insights/attachments/ to send with this message.",
+    )
+    provider = serializers.CharField(required=False)
+    model = serializers.CharField(required=False)
+    reasoning_effort = serializers.CharField(required=False, allow_blank=True)
+
+
 class InsightSelectionSerializer(serializers.Serializer):
     count = serializers.IntegerField()
     first_date = serializers.DateField(allow_null=True)
@@ -260,50 +239,6 @@ class InsightSelectionSerializer(serializers.Serializer):
     related = serializers.ChoiceField(
         choices=("included", "unavailable"), allow_null=True
     )
-
-
-FILTER_FIELDS = (
-    "search",
-    "related",
-    "similarity",
-    "project_name",
-    "start_date",
-    "end_date",
-    "note_snippet",
-    "context",
-    "tags",
-    "include_projects",
-    "exclude_projects",
-)
-
-
-def _as_insights_post(data):
-    post = QueryDict(mutable=True)
-    for key in (
-        "provider",
-        "model",
-        "reasoning_effort",
-        "search",
-        "similarity",
-        "project_name",
-        "start_date",
-        "end_date",
-        "note_snippet",
-        "context",
-    ):
-        if key in data:
-            value = data[key]
-            if key == "context" and value is None:
-                value = "all"
-            post[key] = value.isoformat() if hasattr(value, "isoformat") else str(value)
-    if data.get("related"):
-        post["related"] = "on"
-    for key in ("tags", "include_projects", "exclude_projects", "attachment_ids"):
-        if key in data:
-            post.setlist(key, [str(value) for value in data[key]])
-    if any(key in data for key in FILTER_FIELDS):
-        post["filter"] = "1"
-    return post
 
 
 class InsightChatsView(V2APIView):
@@ -345,8 +280,6 @@ class InsightChatDetailView(V2APIView):
     permission_classes = [IsAuthenticated]
 
     def _chat(self, request, chat_id):
-        from rest_framework.exceptions import NotFound
-
         chat = LLMChat.objects.filter(user=request.user, pk=chat_id).first()
         if chat is None:
             raise NotFound("Chat not found.")
@@ -427,9 +360,7 @@ class InsightOptionsView(V2APIView):
                             "value": value,
                             "label": label,
                             "reasoning_efforts": (
-                                openai_reasoning_efforts(value)
-                                if provider == "openai"
-                                else []
+                                OPENAI_REASONING_EFFORTS if provider == "openai" else []
                             ),
                         }
                         for value, label in models
@@ -459,17 +390,12 @@ class InsightSelectionView(V2APIView):
         _require_access(request.user)
         serializer = InsightSelectionQuerySerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
-        chat_id = data.pop("chat_id", None)
-        request._request._post = _as_insights_post(data)
-        selection = build_post_context(request._request, request.user, chat_id)
-        sessions = selection["sessions"]
+        sessions = build_post_context(request, serializer.validated_data)["sessions"]
         first_time = min((session.start_time for session in sessions), default=None)
         last_time = max((session.end_time for session in sessions), default=None)
         first = timezone.localdate(first_time) if first_time else None
         last = timezone.localdate(last_time) if last_time else None
-        related_outcome = selection["related_outcome"]
-        request._related_outcome = related_outcome
+        related_outcome = request._related_outcome
         related = None
         if related_outcome.requested:
             related = "unavailable" if related_outcome.unavailable else "included"
@@ -494,7 +420,7 @@ class InsightStreamView(V2APIView):
             (200, "text/event-stream"): OpenApiResponse(
                 response=OpenApiTypes.STR,
                 description=(
-                    "Server-sent events. Emits chat (chat identifiers/URLs), delta "
+                    "Server-sent events. Emits chat (chat ID), delta "
                     "(content fragment), done (final content, rendered HTML, sources, "
                     "usage and model), error, plus keep-alive comment lines."
                 ),
@@ -522,18 +448,9 @@ class InsightStreamView(V2APIView):
                     ]
                 }
             )
-        post = _as_insights_post(data)
-        if "answer_message_id" in data:
-            if not chat_id or attachment_ids:
-                raise ValidationError("Answering a saved question requires its chat and uses its saved files.")
-            post["answer_message_id"] = str(data["answer_message_id"])
-        post["prompt"] = data["message"]
-        request._request._post = post
-        response = stream_insights_response(
-            request._request, chat_id, user_has_insights_access
-        )
-        request._related_outcome = getattr(request._request, "_related_outcome", None)
-        return response
+        if "answer_message_id" in data and (not chat_id or attachment_ids):
+            raise ValidationError("Answering a saved question requires its chat and uses its saved files.")
+        return stream_insights_response(request, data)
 
 
 class InsightAttachmentsView(V2APIView):

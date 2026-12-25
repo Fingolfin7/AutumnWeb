@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import { fileURLToPath, URL } from "node:url";
 
 /* Django always serves the HTML (core/templates/core/spa.html), so cookies,
-   CSRF, auth and every not-yet-ported page behave exactly as in production.
+   CSRF and auth behave exactly as in production.
    In development that page loads its modules from this server instead of the
    built manifest (VITE_DEV_SERVER in Django's .env), which gives HMR. */
 const DEV_ORIGIN = "http://localhost:5173";

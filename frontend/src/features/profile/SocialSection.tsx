@@ -14,7 +14,7 @@ import { disconnectSocial, meKeys, type SocialAccount, type SocialAccounts } fro
 import { brandIcons } from "./brands";
 import { SlabHead } from "./Parts";
 
-/* Connected Google / GitHub logins. Saved automatically, as before.
+/* Connected Google / GitHub logins.
    Connecting is a real form POST to the provider's login URL with
    process=connect (allauth refuses GET), which leaves the app for the
    provider's consent screen. Without an Autumn password the last connected
@@ -26,7 +26,7 @@ export function SocialSection({ social }: { social: SocialAccounts }) {
   const toast = useToast();
   const qc = useQueryClient();
   const disconnect = useMutation({
-    mutationFn: (provider: string) => disconnectSocial(provider),
+    mutationFn: disconnectSocial,
     onSuccess: (_data, provider) => {
       const name = accounts.find((account) => account.provider === provider)?.name ?? provider;
       toast.success(`${name} account disconnected.`);

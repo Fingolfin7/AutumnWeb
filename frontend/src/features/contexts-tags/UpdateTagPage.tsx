@@ -16,13 +16,11 @@ import { StatsList } from "./StatsList";
 import { summarizeProjects, validateName } from "./stats";
 import { DeskHead, FieldErrors, FormLevelErrors, tagStyle } from "./ui";
 
-/* Edit a tag (templates/core/update_tag.html). The sidebar's context select
-   narrows the project stats, and lives in ?context= like the old page. */
 export default function UpdateTagPage() {
   const id = Number(useParams().tagId);
-  const { query, item, missing } = useTagById(id);
+  const { query, item } = useTagById(id);
 
-  if (query.isPending || (!item && !missing && !query.isError)) {
+  if (query.isPending || (!item && query.isFetching && !query.isError)) {
     return (
       <>
         <DeskHead title="Tag" />
@@ -33,7 +31,7 @@ export default function UpdateTagPage() {
     );
   }
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  if (missing || !item) {
+  if (!item) {
     return (
       <>
         <DeskHead title="Tag not found" />
@@ -44,7 +42,7 @@ export default function UpdateTagPage() {
       </>
     );
   }
-  return <TagEditor item={item} all={query.data ?? []} />;
+  return <TagEditor item={item} all={query.data} />;
 }
 
 /* Mounted once the record exists, so the fields start from its values. */
@@ -61,8 +59,7 @@ function TagEditor({ item, all }: { item: Tag; all: Tag[] }) {
   const [color, setColor] = useState(item.color ?? "");
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS);
 
-  /* Stats follow the header's context unless this page picks one; the old
-     page did that too but always showed "All" in the select. */
+  /* Stats follow the header's context unless this page picks one (?context=). */
   const scope = params.get("context") ?? (contextId === null ? "all" : String(contextId));
   const summary = useMemo(
     () =>
@@ -109,7 +106,7 @@ function TagEditor({ item, all }: { item: Tag; all: Tag[] }) {
                 maxLength={100}
                 value={name}
                 aria-invalid={!!errors.fields.name}
-onChange={(event) => setName(event.target.value)}
+                onChange={(event) => setName(event.target.value)}
               />
               <FieldErrors errors={errors.fields.name} />
             </div>

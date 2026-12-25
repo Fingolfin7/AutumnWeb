@@ -1,21 +1,18 @@
-import { addDays, differenceInCalendarDays, endOfDay, format, startOfMonth, startOfWeek, subDays } from "date-fns";
-import { seriesColor, token } from "./theme";
+import { addDays, differenceInCalendarDays, differenceInCalendarMonths, eachDayOfInterval, endOfDay, format, max as latest, min as earliest, startOfMonth, startOfWeek, subDays } from "date-fns";
+import type { DailySeriesRow, DailyTotalRow, TallyRow } from "./payloads";
+import { paletteColor, token } from "./theme";
 
-/* Shared helpers for the chart builders: palette, "top N + Other" folding,
-   day parsing and the axis unit. Pure, so the data shaping is unit-tested
-   without a canvas. Ported from core/static/core/js/charts/core.js. */
-
-export function paletteColor(index: number): string {
-  return seriesColor(index);
-}
+/* Shared helpers for the chart builders: "top N + Other" folding, day parsing
+   and the time axis. Pure, so the data shaping is unit-tested without a
+   canvas. */
 
 /* "Other (n)" is a remainder, not an entity: it stays grey. */
 export function otherColor(): string {
   return token("--muted");
 }
 
-export function rowColor(row: object, index: number): string {
-  return "_isOther" in row ? otherColor() : paletteColor(index);
+export function rowColor(row: FoldedRow, index: number): string {
+  return row._isOther ? otherColor() : paletteColor(index);
 }
 
 /* One hours format for ticks and tooltips. */
@@ -26,9 +23,7 @@ export function fmtHours(hours: number): string {
 /* The value axis of every hours chart: from zero, ticks in hours. */
 export const HOURS_AXIS = { beginAtZero: true, ticks: { callback: (value: number | string) => `${value} h` } };
 
-/* The same colour with an alpha channel. The old code did string surgery on
-   "hsl(...)" values, which silently did nothing to the hex palette (so the
-   radar fills came out opaque); this handles both forms. */
+/* The same colour with an alpha channel. */
 export function withAlpha(color: string, alpha: number): string {
   const hex = /^#([0-9a-f]{6})$/i.exec(color);
   if (hex) {
@@ -53,8 +48,6 @@ export interface ChartOptions {
   order?: string[];
 }
 
-/* ---- periods ------------------------------------------------------------ */
-
 export interface Range {
   start: string;
   end: string;
@@ -77,18 +70,17 @@ export function otherLabel(count: number): string {
   return `Other (${count})`;
 }
 
+export type FoldedRow = TallyRow & { _isOther?: true };
+
 /* The top N rows by time, biggest first, with the rest folded into one
    "Other (n)" row. */
-export function consolidateTopN<T extends { name: string; total_time: number }>(
-  rows: T[],
-  topN: number,
-): (T | { name: string; total_time: number; _isOther: true })[] {
+export function consolidateTopN(rows: TallyRow[], topN: number): FoldedRow[] {
   /* Always by time, so a project wears the same colour on every kind. */
-  const sorted = [...rows].sort((a, b) => (b.total_time || 0) - (a.total_time || 0));
-  const top: (T | { name: string; total_time: number; _isOther: true })[] = sorted.slice(0, topN);
+  const sorted = [...rows].sort((a, b) => b.total_time - a.total_time);
+  const top: FoldedRow[] = sorted.slice(0, topN);
   const rest = sorted.slice(topN);
   if (rest.length) {
-    top.push({ name: otherLabel(rest.length), total_time: rest.reduce((sum, r) => sum + (r.total_time || 0), 0), _isOther: true });
+    top.push({ name: otherLabel(rest.length), total_time: rest.reduce((sum, r) => sum + r.total_time, 0), _isOther: true });
   }
   return top;
 }
@@ -105,43 +97,23 @@ export function dayKey(date: Date): string {
   return format(date, "yyyy-MM-dd");
 }
 
-export function fillDates(min: Date, max: Date): Date[] {
-  const days: Date[] = [];
-  for (let day = new Date(min); day <= max; day.setDate(day.getDate() + 1)) days.push(new Date(day));
-  return days;
-}
-
 export type TimeUnit = "day" | "week" | "month" | "year";
 
 /* Axis unit for a span of dates. */
 export function getChartUnit(end: Date, start: Date): TimeUnit {
   const days = Math.round((end.getTime() - start.getTime()) / 86_400_000);
-  const months = (end.getFullYear() - start.getFullYear()) * 12 + end.getMonth() - start.getMonth();
   if (days <= 21) return "day";
   if (days <= 90) return "week";
-  if (months <= 18) return "month";
+  if (differenceInCalendarMonths(end, start) <= 18) return "month";
   return "year";
 }
 
-export function dateExtent(dates: Date[]): { min: Date; max: Date } {
-  let min = dates[0]!;
-  let max = dates[0]!;
-  for (const date of dates) {
-    if (date < min) min = date;
-    if (date > max) max = date;
-  }
-  return { min, max };
+/* The days a time chart spans: the selected range, else what the data covers. */
+export function daySpan(dates: Date[], range?: Range): { min: Date; max: Date } {
+  return range ? { min: parseDay(range.start), max: parseDay(range.end) } : { min: earliest(dates), max: latest(dates) };
 }
 
-/* ---- daily series (line + stacked area) --------------------------------- */
-
-export interface DailySeriesRow {
-  date: string;
-  series: string;
-  hours: number | string;
-}
-
-export interface SeriesSet {
+interface SeriesSet {
   /** Series names in draw order; the folded "Other (n)" series is last. */
   names: string[];
   /** Name of the folded series, if there is one. */
@@ -156,11 +128,10 @@ export interface SeriesSet {
 export function buildSeries(rows: DailySeriesRow[], topN?: number): SeriesSet {
   const byDay: Record<string, Record<string, number>> = {};
   const totals: Record<string, number> = {};
-  for (const row of rows) {
-    const hours = Number(row.hours);
-    const days = (byDay[row.series] ??= {});
-    days[row.date] = (days[row.date] ?? 0) + hours;
-    totals[row.series] = (totals[row.series] ?? 0) + hours;
+  for (const { date, series, hours } of rows) {
+    const days = (byDay[series] ??= {});
+    days[date] = (days[date] ?? 0) + hours;
+    totals[series] = (totals[series] ?? 0) + hours;
   }
 
   let other: string | null = null;
@@ -185,8 +156,6 @@ export function buildSeries(rows: DailySeriesRow[], topN?: number): SeriesSet {
   return { names, other, byDay };
 }
 
-/* ---- time axis ---------------------------------------------------------- */
-
 export type Bucket = "day" | "week" | "month";
 
 const TOOLTIP_FORMAT: Record<Bucket, string> = { day: "EEE d MMM", week: "'Week of' d MMM", month: "MMMM yyyy" };
@@ -202,10 +171,10 @@ export function bucketOf(day: Date, bucket: Bucket): Date {
    the axis unit, so a quarter reads as weekly totals rather than daily
    spikes. `buckets` lists every bucket on the axis, empty ones included. */
 export function timeAxis(dates: Date[], range?: Range) {
-  const { min, max } = range ? { min: parseDay(range.start), max: parseDay(range.end) } : dateExtent(dates);
+  const { min, max } = daySpan(dates, range);
   const unit = getChartUnit(max, min);
   const bucket: Bucket = unit === "day" || unit === "week" ? unit : "month";
-  const buckets = [...new Set(fillDates(min, max).map((day) => dayKey(bucketOf(day, bucket))))];
+  const buckets = [...new Set(eachDayOfInterval({ start: min, end: max }).map((day) => dayKey(bucketOf(day, bucket))))];
   return {
     bucket,
     buckets,
@@ -221,11 +190,11 @@ export function timeAxis(dates: Date[], range?: Range) {
 
 /* Hours per bucket of dated rows, each day first moved `shift` days on (to
    lay the previous period over this one). */
-export function bucketTotals(rows: { date: string; hours: number | string }[], bucket: Bucket, shift = 0): Map<string, number> {
+export function bucketTotals(rows: DailyTotalRow[], bucket: Bucket, shift = 0): Map<string, number> {
   const totals = new Map<string, number>();
   for (const row of rows) {
     const key = dayKey(bucketOf(addDays(parseDay(row.date), shift), bucket));
-    totals.set(key, (totals.get(key) ?? 0) + Number(row.hours));
+    totals.set(key, (totals.get(key) ?? 0) + row.hours);
   }
   return totals;
 }

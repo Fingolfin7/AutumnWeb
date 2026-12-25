@@ -4,7 +4,7 @@ import json
 import uuid
 
 from rest_framework import serializers, status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
@@ -15,9 +15,13 @@ from django.http import StreamingHttpResponse
 from core.api_v2.exceptions import V2APIView, _envelope, related_outcome
 from core.api_v2.filters import SessionFilterSpec
 from core.api_v2.renderers import EventStreamRenderer
-from core.api_v2.serializers import SEARCH_HELP, ProjectMetricSerializer, similarity_field
+from core.api_v2.serializers import (
+    SEARCH_HELP,
+    FiniteFloatField,
+    ProjectMetricSerializer,
+    similarity_field,
+)
 from core.export2 import build_format2_export
-from core.forms import ImportJSONForm
 from core.importer import iter_import, run_import
 from core.importer2 import Format2ConflictError, Format2ValidationError
 from core.models import Context, Sessions
@@ -62,7 +66,7 @@ class ImportUploadRequestSerializer(serializers.Serializer):
     autumn_import = serializers.BooleanField(required=False, default=False)
     force = serializers.BooleanField(required=False, default=False)
     merge = serializers.BooleanField(required=False, default=True)
-    tolerance = serializers.FloatField(required=False, default=0.5)
+    tolerance = FiniteFloatField(required=False, default=0.5)
     verbose = serializers.BooleanField(required=False, default=False)
     import_context = serializers.IntegerField(required=False, allow_null=True)
     import_context_new = serializers.CharField(required=False, allow_blank=True)
@@ -163,9 +167,8 @@ class ExportView(V2APIView):
             user=request.user,
             outcome=related_outcome(request),
         )
-        project_name = (options.get("project_name") or "").strip()
-        if project_name:
-            queryset = queryset.filter(project__name__icontains=project_name)
+        if options.get("project_name"):
+            queryset = queryset.filter(project__name__icontains=options["project_name"])
         if options["export_format"] == "1":
             document = build_project_json_from_sessions(
                 queryset.order_by("-end_time", "id"),
@@ -215,9 +218,8 @@ class ImportView(V2APIView):
 
         import_kwargs = {"force": validated["force"]}
         if not is_format2:
-            # Heritage format-1 semantics, mirrored from the removed v1 endpoint.
             import_into_context = None
-            context_name = (validated.get("context") or "").strip()
+            context_name = validated.get("context")
             if context_name:
                 import_into_context = Context.objects.filter(
                     user=request.user, name__iexact=context_name
@@ -261,9 +263,9 @@ class ImportView(V2APIView):
             raise ValidationError({"data": [str(exc)]}) from exc
 
         payload = {
-            "projects_created": summary.get("projects_created", 0),
-            "projects_updated": summary.get("projects_updated", 0),
-            "sessions_imported": summary.get("sessions_imported", 0),
+            "projects_created": summary["projects_created"],
+            "projects_updated": summary["projects_updated"],
+            "sessions_imported": summary["sessions_imported"],
             "sessions_skipped": summary.get("sessions_skipped", 0),
             "conflicts": summary.get("conflicts", []),
         }
@@ -289,42 +291,36 @@ class ImportUploadView(V2APIView):
         serializer = ImportUploadRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        # Use the API serializer's explicit defaults. An omitted HTML checkbox
-        # means false to Django forms, while the import page starts with merge
-        # enabled and API clients should get that same default when omitting it.
-        form_data = {
-            key: value
-            for key, value in data.items()
-            if key != "file" and value is not None
-        }
-        form = ImportJSONForm(
-            form_data,
-            {"file": data["file"]},
-            user=request.user,
-        )
-        if not form.is_valid():
-            raise ValidationError(
-                {
-                    field: [str(message) for message in messages]
-                    for field, messages in form.errors.items()
-                }
-            )
+        context_id = data.get("import_context")
+        new_context = data.get("import_context_new", "")
+        if context_id is not None:
+            if not Context.objects.filter(user=request.user, pk=context_id).exists():
+                raise ValidationError(
+                    {"import_context": ["Select a valid choice. That choice is not one of the available choices."]}
+                )
+            if new_context:
+                raise ValidationError(
+                    {
+                        "import_context": [
+                            "Ignored because “Or create context” is filled. "
+                            "Clear it to use the dropdown context instead."
+                        ]
+                    }
+                )
         upload_id = str(uuid.uuid4())
-        path = store_upload(form.cleaned_data["file"])
-        context = form.cleaned_data.get("import_context")
+        path = store_upload(data["file"])
         uploads = dict(request.session.get("api_import_uploads") or {})
         uploads[upload_id] = {
             "file_path": path,
-            "autumn_import": form.cleaned_data.get("autumn_import", False),
-            "force": form.cleaned_data.get("force", False),
-            "merge": form.cleaned_data.get("merge", True),
-            "tolerance": form.cleaned_data.get("tolerance", 0.5),
-            "verbose": form.cleaned_data.get("verbose", False),
-            "import_context_id": context.pk if context else None,
-            "import_context_new": form.cleaned_data.get("import_context_new", ""),
+            "autumn_import": data["autumn_import"],
+            "force": data["force"],
+            "merge": data["merge"],
+            "tolerance": data["tolerance"],
+            "verbose": data["verbose"],
+            "import_context_id": context_id,
+            "import_context_new": new_context,
         }
         request.session["api_import_uploads"] = uploads
-        request.session.modified = True
         return Response({"upload_id": upload_id}, status=status.HTTP_201_CREATED)
 
 
@@ -349,22 +345,18 @@ class ImportUploadStreamView(V2APIView):
         uploads = dict(request.session.get("api_import_uploads") or {})
         data = uploads.pop(str(upload_id), None)
         if data is None:
-            from rest_framework.exceptions import NotFound
-
             raise NotFound("Import upload not found or already consumed.")
         request.session["api_import_uploads"] = uploads
-        request.session.modified = True
         path = data["file_path"]
 
         def event_stream():
             try:
                 context = None
-                new_name = (data.get("import_context_new") or "").strip()
-                if new_name:
+                if data["import_context_new"]:
                     context, _ = Context.objects.get_or_create(
-                        user=request.user, name=new_name
+                        user=request.user, name=data["import_context_new"]
                     )
-                elif data.get("import_context_id"):
+                elif data["import_context_id"]:
                     context = Context.objects.filter(
                         user=request.user, pk=data["import_context_id"]
                     ).first()
@@ -373,19 +365,16 @@ class ImportUploadStreamView(V2APIView):
                 try:
                     document = json_decompress(raw)
                 except RuntimeError:
-                    try:
-                        document = json.loads(raw)
-                    except json.JSONDecodeError:
-                        yield _stream_response("Error: Invalid JSON file")
-                        return
+                    yield _stream_response("Error: Invalid JSON file")
+                    return
                 for message in iter_import(
                     request.user,
                     document,
-                    force=data.get("force"),
-                    merge=data.get("merge"),
-                    tolerance=data.get("tolerance"),
-                    verbose=data.get("verbose"),
-                    autumn_import=data.get("autumn_import"),
+                    force=data["force"],
+                    merge=data["merge"],
+                    tolerance=data["tolerance"],
+                    verbose=data["verbose"],
+                    autumn_import=data["autumn_import"],
                     import_into_context=context,
                 ):
                     yield _stream_response(message)

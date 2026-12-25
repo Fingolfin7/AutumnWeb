@@ -2,12 +2,8 @@ import WordCloud from "wordcloud";
 import type { WordRow } from "./payloads";
 import { token } from "./theme";
 
-/* Word cloud of session notes (core/static/core/js/charts/wordcloud.js).
-   Not a Chart.js chart: it paints straight onto the canvas. */
-
-export function toWordList(rows: WordRow[]): [string, number][] {
-  return rows.map((row) => [row.text, Number(row.weight)]);
-}
+/* Word cloud of session notes. Not a Chart.js chart: it paints straight onto
+   the canvas. */
 
 /* Normalise frequencies into bounded font sizes. Multiplying raw counts made
    uniformly frequent words hundreds of pixels tall, so WordCloud could fail
@@ -22,7 +18,7 @@ export function fontSizer(words: [string, number][], canvasWidth: number, extent
 
 /* Three tiers by frequency: the accent for the words that dominate, note
    ochre for the middle, quiet ink for the rest. */
-export function wordColor(weight: number, maxWeight: number): string {
+function wordColor(weight: number, maxWeight: number): string {
   const share = weight / maxWeight;
   return token(share > 0.6 ? "--brand" : share > 0.3 ? "--note" : "--ink-2");
 }
@@ -30,8 +26,7 @@ export function wordColor(weight: number, maxWeight: number): string {
 /* `extent` ([fewest, most] uses across both periods' clouds) sizes and
    colours the words on one scale. */
 export function drawWordcloud(canvas: HTMLCanvasElement, rows: WordRow[], width: number, height: number, extent?: [number, number]) {
-  const words = toWordList(rows);
-  if (!words.length) return;
+  const words = rows.map((row): [string, number] => [row.text, row.weight]);
   canvas.width = width;
   canvas.height = height;
   const maxWeight = extent?.[1] ?? words[0]![1];
@@ -45,7 +40,6 @@ export function drawWordcloud(canvas: HTMLCanvasElement, rows: WordRow[], width:
     rotateRatio: 0.4,
     rotationSteps: 2,
     backgroundColor: "transparent",
-    drawOutOfBound: false,
     /* Shrinking to fit would break the shared scale between two periods'
        clouds, so there a word that does not fit is left out instead. */
     shrinkToFit: !extent,

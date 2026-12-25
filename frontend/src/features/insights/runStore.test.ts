@@ -23,7 +23,7 @@ function sseResponse(chunks: string[], init: ResponseInit = { status: 200 }, hol
 }
 
 const events = [
-  `event: chat\ndata: ${JSON.stringify({ chat_id: CHAT, chat_url: `/insights/${CHAT}/`, stream_url: "x" })}\n\n`,
+  `event: chat\ndata: ${JSON.stringify({ chat_id: CHAT })}\n\n`,
   'event: delta\ndata: {"content":"You "}\n\n',
   ": keep-alive\n\n",
   'event: delta\ndata: {"content":"wrote."}\n\n',
@@ -33,7 +33,7 @@ const events = [
 function setup() {
   const client = new QueryClient();
   const invalidate = vi.spyOn(client, "invalidateQueries");
-  const args = { client, body, baseCount: 0, chatModel: "openai:gpt-a", seedFilters: { start_date: "2026-09-14" } };
+  const args = { client, body, baseCount: 0, chatModel: "openai:gpt-a", seedFilters: { start_date: "2026-09-14" }, attachments: [] };
   return { client, invalidate, args };
 }
 

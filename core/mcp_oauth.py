@@ -1,5 +1,4 @@
 """Self-service OAuth consent and account linking for the single Autumn MCP."""
-import hashlib
 from datetime import timedelta
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
@@ -8,7 +7,6 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
-from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
@@ -28,6 +26,7 @@ from oauth2_provider.views import AuthorizationView, DynamicClientRegistrationVi
 from core.models import MCPAccountLink, MCPGrant, MCPGrantAccount
 from users.emails import notify_security
 from users.forms import UserLoginForm
+from users.throttle import over_limit
 
 
 class MCPMetadataFetcher(SafeMetadataFetcher):
@@ -105,15 +104,7 @@ def revoke_link(link):
 
 
 def _limited(request, purpose, limit):
-    identity = f"{request.META.get('REMOTE_ADDR', '')}:{getattr(request.user, 'pk', '')}"
-    key = "mcp:" + purpose + ":" + hashlib.sha256(identity.encode()).hexdigest()
-    if cache.add(key, 1, timeout=900):
-        return False
-    try:
-        return cache.incr(key) > limit
-    except ValueError:
-        cache.set(key, 1, timeout=900)
-        return False
+    return over_limit("mcp-" + purpose, f"{request.META.get('REMOTE_ADDR', '')}:{request.user.pk}", limit, window=900)
 
 
 class MCPConsentForm(AllowForm):
@@ -129,8 +120,6 @@ class MCPConsentForm(AllowForm):
         self.fields["default_account"].queryset = accounts
         self.fields["accounts"].initial = [user.pk]
         self.fields["default_account"].initial = user.pk
-        self.fields["accounts"].label_from_instance = lambda account: account.username
-        self.fields["default_account"].label_from_instance = lambda account: account.username
 
     def clean(self):
         data = super().clean()
@@ -267,13 +256,12 @@ def link_account(request):
         response["Cache-Control"] = "no-store"
         return response
     form = UserLoginForm(request=request, data=request.POST if request.method == "POST" else None)
-    if request.method == "POST":
-        if form.is_valid():
-            account = form.get_user()
-            if account != request.user:
-                MCPAccountLink.objects.get_or_create(owner=request.user, user=account)
-            messages.success(request, f"{account.username} is available to select for your MCP connections.")
-            return redirect(target)
+    if form.is_valid():
+        account = form.get_user()
+        if account != request.user:
+            MCPAccountLink.objects.get_or_create(owner=request.user, user=account)
+        messages.success(request, f"{account.username} is available to select for your MCP connections.")
+        return redirect(target)
     response = render(request, "core/mcp_link.html", {"form": form, "next": target})
     response["Cache-Control"] = "no-store"
     return response

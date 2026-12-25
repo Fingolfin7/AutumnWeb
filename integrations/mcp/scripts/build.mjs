@@ -15,7 +15,7 @@ function schema(value) {
   if (value.nullable) return { anyOf: [result, { type: 'null' }] };
   return result;
 }
-const overrides = { me_retrieve: 'me', timers_retrieve: 'status', timers_create: 'start', timers_stop_create: 'stop', timers_restart_create: 'restart', timers_partial_update: 'update_timer', timers_destroy: 'delete_timer', sessions_create: 'track', project_subprojects_list: 'subprojects', project_subprojects_create: 'create_subproject', export_retrieve: 'export_data', import_create: 'import_data', reports_timeline_retrieve: 'get_timeline', reports_weekly_review_retrieve: 'weekly_review', recommendations_timers_retrieve: 'timer_suggestions', recommendations_luna_retrieve: 'luna_recommendations', notifications_schedules_list: 'list_reminder_schedules', notifications_schedules_create: 'create_reminder_schedule' };
+const overrides = { me_retrieve: 'me', timers_retrieve: 'status', timers_create: 'start', timers_stop_create: 'stop', timers_restart_create: 'restart', timers_partial_update: 'update_timer', timers_destroy: 'delete_timer', sessions_create: 'track', project_subprojects_list: 'subprojects', project_subprojects_create: 'create_subproject', export_retrieve: 'export_data', import_create: 'import_data', reports_timeline_retrieve: 'get_timeline', reports_weekly_review_retrieve: 'weekly_review', recommendations_timers_retrieve: 'timer_suggestions', recommendations_luna_retrieve: 'luna_recommendations', notifications_schedules_list: 'list_reminder_schedules', notifications_schedules_create: 'create_reminder_schedule', projects_readings_list: 'list_project_readings', projects_readings_create: 'log_project_reading', projects_readings_partial_update: 'update_project_reading', projects_readings_destroy: 'delete_project_reading' };
 const descriptions = {
   me: 'Get the authenticated Autumn account and API version.',
   start: 'Start a live timer now. Resolve the project ID with list_projects first. stop_after_minutes sets an optional automatic stop. Use track for past work.',
@@ -35,12 +35,6 @@ const descriptions = {
   create_reminder_schedule: 'Create a planned reminder schedule for one owned project, context, or tag at a profile-local date and time, optionally repeating daily or weekly.',
 };
 const operations = [];
-Object.assign(overrides, {
-  projects_readings_list: 'list_project_readings',
-  projects_readings_create: 'log_project_reading',
-  projects_readings_partial_update: 'update_project_reading',
-  projects_readings_destroy: 'delete_project_reading',
-});
 for (const [path, item] of Object.entries(spec.paths)) for (const [method, operation] of Object.entries(item)) {
   if (!operation.operationId) continue;
   const mcpExposure = operation['x-autumn-mcp'];

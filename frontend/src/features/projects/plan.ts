@@ -51,21 +51,22 @@ export function planValues(project: Pick<Project, "due_date" | "estimate_minutes
   };
 }
 
-const number = (value: string): number | null => {
+/** A typed number: null when blank, NaN when it isn't one. */
+export function parseNumber(value: string): number | null {
   const trimmed = value.trim().replace(",", ".");
   if (!trimmed) return null;
   const parsed = Number(trimmed);
   return Number.isFinite(parsed) ? parsed : Number.NaN;
-};
+}
 
 /** Field errors for the plan, keyed like the API fields. Empty when valid. */
 export function planErrors(values: PlanValues): Record<string, string> {
   const errors: Record<string, string> = {};
-  const hours = number(values.estimate_hours);
+  const hours = parseNumber(values.estimate_hours);
   if (hours !== null && !(hours > 0)) errors.estimate_minutes = "Enter a number of hours above zero.";
   if (values.metric_on) {
     if (!values.metric_name.trim()) errors.metric = "Name the metric, e.g. Weight or Words.";
-    else if (Number.isNaN(number(values.metric_start)) || Number.isNaN(number(values.metric_target))) {
+    else if (Number.isNaN(parseNumber(values.metric_start)) || Number.isNaN(parseNumber(values.metric_target))) {
       errors.metric = "Start and target must be numbers.";
     }
   }
@@ -78,8 +79,8 @@ function metricOf(values: PlanValues): PlanPatch["metric"] {
     name: values.metric_name.trim(),
     unit: values.metric_unit.trim(),
     kind: values.metric_kind,
-    start_value: number(values.metric_start),
-    target_value: number(values.metric_target),
+    start_value: parseNumber(values.metric_start),
+    target_value: parseNumber(values.metric_target),
   };
 }
 
@@ -87,8 +88,8 @@ function metricOf(values: PlanValues): PlanPatch["metric"] {
 export function planPatch(original: PlanValues, next: PlanValues): PlanPatch {
   const patch: PlanPatch = {};
   if (next.due_date !== original.due_date) patch.due_date = next.due_date || null;
-  const before = number(original.estimate_hours);
-  const after = number(next.estimate_hours);
+  const before = parseNumber(original.estimate_hours);
+  const after = parseNumber(next.estimate_hours);
   if (before !== after) patch.estimate_minutes = after === null ? null : Math.round(after * 60);
   if (JSON.stringify(metricOf(original)) !== JSON.stringify(metricOf(next))) patch.metric = metricOf(next);
   return patch;
@@ -96,7 +97,7 @@ export function planPatch(original: PlanValues, next: PlanValues): PlanPatch {
 
 /* --------------------------------------------------------------- display */
 
-export type Tone = "calm" | "soon" | "late";
+type Tone = "calm" | "soon" | "late";
 
 /** "in 11 days" / "due today" / "3 days late", with a tone for colour. */
 export function deadline(due: string, today = new Date()): { days: number; label: string; tone: Tone } {
@@ -107,11 +108,6 @@ export function deadline(due: string, today = new Date()): { days: number; label
   if (days === 1) return { days, label: "due tomorrow", tone: "soon" };
   if (days > 0) return { days, label: `in ${days} days`, tone: days <= 7 ? "soon" : "calm" };
   return { days, label: `${-days} day${days === -1 ? "" : "s"} late`, tone: "late" };
-}
-
-/** Share of a time budget used: 0.78 = 78%; over 1 when over budget. */
-export function budgetUsed(totalMinutes: number, estimateMinutes: number): number {
-  return estimateMinutes > 0 ? totalMinutes / estimateMinutes : 0;
 }
 
 /* How far the metric has come toward its target, 0..1 for the bar (null with
@@ -139,13 +135,13 @@ export function targetGap(
   start: number | null,
   target: number,
   unit: string,
-): { label: string; reached: boolean } {
+): string {
   const from = kind === "total" ? 0 : (start ?? current);
   const left = target < from ? current - target : target - current;
   const goal = `target ${withUnit(target, unit)}`;
-  if (Math.abs(left) < 1e-9) return { label: "target reached", reached: true };
-  if (left < 0) return { label: `${withUnit(-left, unit)} past the ${goal}`, reached: true };
-  return { label: `${withUnit(left, unit)} to go · ${goal}`, reached: false };
+  if (Math.abs(left) < 1e-9) return "target reached";
+  if (left < 0) return `${withUnit(-left, unit)} past the ${goal}`;
+  return `${withUnit(left, unit)} to go · ${goal}`;
 }
 
 /** 63.4, 1200, 0.25: at most two decimals, no trailing zeros. */

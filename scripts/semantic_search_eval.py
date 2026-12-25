@@ -38,8 +38,7 @@ import math
 import os
 import sys
 
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 logging.getLogger("environ.environ").disabled = True
@@ -58,17 +57,16 @@ from core.models import Projects, RecommendationUsage, Sessions, SubProjects  # 
 from core.search import search_sessions, search_words  # noqa: E402
 from core.services.rerank import (  # noqa: E402
     INPUT_COST_PER_MILLION,
+    LIMIT,
     build_request,
     rerank,
 )
 from core.services.semantic_search import (  # noqa: E402
-    RELATED_LIMIT,
     Embedder,
     decode_vector,
+    embedding_text,
     encode_vector,
-    reciprocal_rank_fusion,
     session_scores,
-    session_text,
     sync_embeddings,
 )
 
@@ -171,11 +169,21 @@ def keyword_ranking(user, term):
     return list(search_sessions(base, term).order_by("-end_time", "-pk").values_list("pk", flat=True))
 
 
+def reciprocal_rank_fusion(rankings, k=60):
+    """Fuse ranked id lists; ties keep first-seen order (keyword list first)."""
+    scores, first_seen = {}, {}
+    for ranking in rankings:
+        for rank, item in enumerate(ranking, start=1):
+            scores[item] = scores.get(item, 0.0) + 1.0 / (k + rank)
+            first_seen.setdefault(item, len(first_seen))
+    return sorted(scores, key=lambda item: (-scores[item], first_seen[item]))
+
+
 def evaluate(keyword, semantic, grades, cutoff):
     """Metrics for one query at one cutoff; ids are corpus keys."""
     relevant = {k for k, g in grades.items() if g >= 2}
     above = [k for k, score in semantic if score >= cutoff]
-    related = [k for k in above if k not in set(keyword)][:RELATED_LIMIT]
+    related = [k for k in above if k not in set(keyword)][:5]
     page = set(keyword) | set(related)
     hybrid = reciprocal_rank_fusion([keyword, above])
 
@@ -210,10 +218,9 @@ def mean(values):
 def aggregate(rows):
     hits = sum(r["related_hits"] for r in rows)
     misses = sum(r["related_misses"] for r in rows)
-    gains = sum(r["related_hits"] for r in rows)
     still_missing = sum(len(r["missed"]) for r in rows)
     precision = hits / (hits + misses) if hits + misses else 1.0
-    recall = gains / (gains + still_missing) if gains + still_missing else 1.0
+    recall = hits / (hits + still_missing) if hits + still_missing else 1.0
     # F0.5: a wrong Related row costs more than a missed one, because it
     # clutters every search; recall is still recovered by keyword results.
     f05 = 1.25 * precision * recall / (0.25 * precision + recall) if precision + recall else 0.0
@@ -236,7 +243,7 @@ def pct(value):
 
 
 def fictional_candidates(ranking):
-    return [(key, session_text(*CORPUS[key][:3])) for key in ranking]
+    return [(key, embedding_text(*CORPUS[key][:3])) for key in ranking]
 
 
 def ranking_metrics(ranking, grades):
@@ -302,7 +309,7 @@ def rerank_dry_run(args):
         pools = {"Related": [key for key in newest if key not in keyword],
                  "hybrid": keyword + [key for key in newest if key not in keyword]}
         for label, ranking in pools.items():
-            body = build_request(term, fictional_candidates(ranking))
+            body = build_request(term, fictional_candidates(ranking[:LIMIT]))
             tokens = math.ceil(len(json.dumps(body, ensure_ascii=False)) / 4)
             total_tokens += tokens
             requests.append({"query": term, "list": label, "approx_input_tokens": tokens, "body": body})
@@ -389,7 +396,7 @@ def run(args):
                        "semantic": semantic, "rerank": reranked}, handle, indent=2, default=str)
 
 
-def main(argv=None):
+def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--keyword-only", action="store_true", help="No provider call; keyword baseline only.")
     parser.add_argument("--whole-only", action="store_true", help="Score whole notes only, without passages.")
@@ -398,7 +405,7 @@ def main(argv=None):
     rerank_mode = parser.add_mutually_exclusive_group()
     rerank_mode.add_argument("--rerank", action="store_true", help="Score fictional candidates with Decisions.")
     rerank_mode.add_argument("--rerank-dry-run", action="store_true", help="Preview Decisions bodies without network.")
-    args = parser.parse_args(argv)
+    args = parser.parse_args()
     if args.rerank and args.keyword_only:
         parser.error("--rerank requires hybrid retrieval; omit --keyword-only.")
     if args.rerank_dry_run:

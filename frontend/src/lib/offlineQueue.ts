@@ -89,7 +89,7 @@ interface QueueState {
 
 export interface FlushReport {
   synced: number;
-  dropped: { op: QueuedOp; status: number; message: string }[];
+  dropped: { op: QueuedOp; message: string }[];
   /** Stops whose note or reading the server didn't save, kept on this
       device for the user to recover (lib/unsentStops). */
   kept: number;
@@ -199,14 +199,12 @@ export function hasUnsavedChanges(): boolean {
   return storageFailed && current().ops.length > 0;
 }
 
-if (typeof window !== "undefined") {
-  window.addEventListener("storage", (event) => {
-    if (event.key === null || event.key === storageKey() || event.key.startsWith(entryPrefix())) {
-      refresh();
-      for (const listener of listeners) listener();
-    }
-  });
-}
+window.addEventListener("storage", (event) => {
+  if (event.key === null || event.key === storageKey() || event.key.startsWith(entryPrefix())) {
+    refresh();
+    for (const listener of listeners) listener();
+  }
+});
 
 export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
@@ -370,15 +368,21 @@ export function isNetworkFailure(status: number) {
 
 interface Answer { status: number; data: unknown; retryAt?: number }
 
-/* A GET without a body, else a POST. */
-async function request(url: string, body?: unknown): Promise<Answer> {
+/** Signed out, or a failure that may pass: keep what was to be sent. */
+export function isWorthRetrying(status: number) {
+  return isNetworkFailure(status) || status === 401 || status === 403;
+}
+
+/** Status 0 when the server can't be reached. */
+export async function request(method: "GET" | "POST" | "PATCH", url: string, body?: unknown, version?: number): Promise<Answer> {
   let response: Response;
   try {
     response = await fetch(url, {
-      method: body === undefined ? "GET" : "POST",
+      method,
       credentials: "same-origin",
       headers: {
         ...(body === undefined ? {} : { "Content-Type": "application/json", "X-CSRFToken": csrfToken() }),
+        ...(version === undefined ? {} : { "If-Match": String(version) }),
         Accept: "application/json",
         "X-Requested-With": "XMLHttpRequest",
       },
@@ -408,7 +412,7 @@ const isNameTaken = (answer: Answer) => answer.status === 409 && errorCode(answe
    A replay whose first answer was lost ends up here too. */
 async function existing(list: "projects" | "subprojects", url: string, name: string, taken: Answer): Promise<Answer> {
   for (let offset = 0; ; offset += 500) {
-    const page = await request(list === "projects" ? `${url}?ordering=id&limit=500&offset=${offset}` : url);
+    const page = await request("GET", list === "projects" ? `${url}?ordering=id&limit=500&offset=${offset}` : url);
     if (page.status !== 200) return page;
     const rows = (page.data as Record<string, { id: number; name: string }[] | undefined> | undefined)?.[list] ?? [];
     const found = rows.find((row) => row.name === name);
@@ -417,27 +421,29 @@ async function existing(list: "projects" | "subprojects", url: string, name: str
   }
 }
 
+const timerId = ({ target }: QueuedStop, synced: Record<string, number>) => ("id" in target ? target.id : synced[target.uuid]);
+
 /* One op, with its temporary ids already rewritten. Null: nothing to send. */
 async function send(op: QueuedOp, synced: Record<string, number>): Promise<Answer | null> {
   switch (op.kind) {
     case "project": {
-      const answer = await request("/api/v2/projects/", op.body);
+      const answer = await request("POST", "/api/v2/projects/", op.body);
       return isNameTaken(answer) ? existing("projects", "/api/v2/projects/", op.body.name, answer) : answer;
     }
     case "subproject": {
       const url = `/api/v2/projects/${op.project_id}/subprojects/`;
-      const answer = await request(url, op.body);
+      const answer = await request("POST", url, op.body);
       return isNameTaken(answer) ? existing("subprojects", url, op.body.name, answer) : answer;
     }
     case "start":
-      return request("/api/v2/timers/", op.body);
+      return request("POST", "/api/v2/timers/", op.body);
     case "session":
-      return request("/api/v2/sessions/", op.body);
+      return request("POST", "/api/v2/sessions/", op.body);
     case "stop": {
-      const id = "id" in op.target ? op.target.id : synced[op.target.uuid];
+      const id = timerId(op, synced);
       /* Its start was rejected, so there is nothing to stop. */
       if (id === undefined) return null;
-      return request(`/api/v2/timers/${id}/stop/`, {
+      return request("POST", `/api/v2/timers/${id}/stop/`, {
         end: op.end,
         ...(op.note !== undefined ? { note: op.note } : {}),
         ...(op.subproject_allocations ? { subproject_allocations: op.subproject_allocations } : {}),
@@ -474,11 +480,10 @@ export function flushQueue(): Promise<FlushReport> {
     const run = async (): Promise<FlushReport> => {
       const report: FlushReport = { synced: 0, dropped: [], kept: 0, remaining: 0 };
       /* A stop the server answered without saving what it carried. */
-      const keepStop = (stop: QueuedOp, sessionId: number | null, answer: Answer | null, reason: string) => {
-        if (stop.kind !== "stop") return;
+      const keepStop = (stop: QueuedStop, sessionId: number | undefined, answer: Answer | null, reason: string) => {
         const unsaved = answer ? alreadyStoppedUnsaved(errorCode(answer), errorDetails(answer)) : null;
         const kept = keepUnsentStop({
-          sessionId,
+          sessionId: sessionId ?? null,
           project: stop.display?.projectName ?? "a timer",
           note: unsaved ? unsaved.note : (stop.note ?? undefined),
           reading: unsaved ? unsaved.reading : stop.reading,
@@ -506,8 +511,7 @@ export function flushQueue(): Promise<FlushReport> {
         const answer: Answer | null = orphan
           ? { status: 410, data: { error: { message: "Something it used was discarded before it synced." } } }
           : await send(sent, s.synced);
-        if (answer && (isNetworkFailure(answer.status) || answer.status === 401 || answer.status === 403)) {
-          /* Offline, temporary server failure, or signed out: keep everything. */
+        if (answer && isWorthRetrying(answer.status)) {
           if (answer.retryAt && Number.isFinite(answer.retryAt)) retryAt = answer.retryAt;
           break;
         }
@@ -523,21 +527,16 @@ export function flushQueue(): Promise<FlushReport> {
         } else if (answer && op.kind === "stop" && (answer.status === 404 || answer.status === 409)) {
           /* Already stopped, or deleted, elsewhere. A plain repeat is answered
              200, so a 409 here means the note or reading wasn't saved. */
-          const target = sent.kind === "stop" ? sent.target : op.target;
-          const id = "id" in target ? target.id : s.synced[target.uuid];
-          keepStop(op, answer.status === 404 ? null : (id ?? null), answer, messageOf(answer));
+          keepStop(op, answer.status === 404 ? undefined : timerId(op, s.synced), answer, messageOf(answer));
         } else if (answer) {
-          report.dropped.push({ op, status: answer.status, message: messageOf(answer) });
-          if (op.kind === "stop") {
-            const target = sent.kind === "stop" ? sent.target : op.target;
-            keepStop(op, "id" in target ? target.id : (s.synced[target.uuid] ?? null), null, messageOf(answer));
-          }
+          report.dropped.push({ op, message: messageOf(answer) });
+          if (op.kind === "stop") keepStop(op, timerId(op, s.synced), null, messageOf(answer));
           const gone = withDependents(after.ops, op).filter((o) => o.key !== op.key);
           for (const dependent of gone) {
             /* A stop goes with its start, which is already reported; what it
                carried is kept for the user to recover. */
-            if (dependent.kind === "stop") keepStop(dependent, null, null, `its ${describeOp(op)} couldn't sync.`);
-            else report.dropped.push({ op: dependent, status: 0, message: `it used the ${describeOp(op)}, which couldn't sync.` });
+            if (dependent.kind === "stop") keepStop(dependent, undefined, null, `its ${describeOp(op)} couldn't sync.`);
+            else report.dropped.push({ op: dependent, message: `it used the ${describeOp(op)}, which couldn't sync.` });
           }
           const keys = new Set(gone.map((o) => o.key));
           ops = ops.filter((o) => !keys.has(o.key));
@@ -549,12 +548,11 @@ export function flushQueue(): Promise<FlushReport> {
       return report;
     };
     /* One tab replays at a time; the others wait, then find it empty. */
-    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+    const locks = navigator.locks as LockManager | undefined;
     const pending: Promise<FlushReport> = locks ? (locks.request("autumn-offline-queue", run) as unknown as Promise<FlushReport>) : run();
     flushing = pending.finally(() => {
       flushing = null;
     });
-    return flushing;
   }
   return flushing;
 }

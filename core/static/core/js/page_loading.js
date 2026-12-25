@@ -26,19 +26,12 @@
             '<span class="loading-text"></span>' +
             "</div>";
         messageEl = overlay.querySelector(".loading-text");
-        messageEl.textContent = DEFAULT_MESSAGE;
         document.body.appendChild(overlay);
     }
 
     function clearTimers() {
-        if (showTimer) {
-            window.clearTimeout(showTimer);
-            showTimer = null;
-        }
-        if (slowTimer) {
-            window.clearTimeout(slowTimer);
-            slowTimer = null;
-        }
+        window.clearTimeout(showTimer);
+        window.clearTimeout(slowTimer);
     }
 
     function show() {
@@ -54,24 +47,17 @@
         clearTimers();
         if (overlay) {
             overlay.classList.remove("visible");
-            messageEl.textContent = DEFAULT_MESSAGE;
         }
     }
 
     function scheduleShow(event) {
         clearTimers();
         showTimer = window.setTimeout(function () {
-            showTimer = null;
-            // A page script may have taken over (e.g. streaming import) after we ran
-            if (event && event.defaultPrevented) {
-                return;
+            // mcp.js's confirm can cancel a submit after this script saw it
+            if (!event.defaultPrevented) {
+                show();
             }
-            show();
         }, SHOW_DELAY_MS);
-    }
-
-    function optedOut(element) {
-        return element.closest("[data-no-loading]") !== null;
     }
 
     document.addEventListener("click", function (event) {
@@ -81,28 +67,19 @@
         }
 
         const link = event.target.closest("a[href]");
-        if (!link || link.hasAttribute("download") || optedOut(link)) {
+        if (!link || link.hasAttribute("download")) {
             return;
         }
         if (link.target && link.target !== "_self") {
             return;
         }
 
-        let url;
-        try {
-            url = new URL(link.href, window.location.href);
-        } catch (error) {
-            return;
-        }
-        if (url.origin !== window.location.origin) {
-            return;
-        }
-        if (!["http:", "https:"].includes(url.protocol)) {
+        if (link.origin !== window.location.origin) {
             return;
         }
         // Same-page anchor jumps don't reload
-        if (url.hash && url.pathname === window.location.pathname
-            && url.search === window.location.search) {
+        if (link.hash && link.pathname === window.location.pathname
+            && link.search === window.location.search) {
             return;
         }
 
@@ -111,7 +88,7 @@
 
     document.addEventListener("submit", function (event) {
         const form = event.target;
-        if (event.defaultPrevented || !(form instanceof HTMLFormElement) || optedOut(form)) {
+        if (event.defaultPrevented) {
             return;
         }
         if (form.target && form.target !== "_self") {

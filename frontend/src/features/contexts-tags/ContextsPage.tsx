@@ -10,7 +10,6 @@ import { NO_ERRORS, parseFormErrors, type FormErrors } from "./formErrors";
 import { validateName } from "./stats";
 import { DeskHead, FieldErrors, FormLevelErrors } from "./ui";
 
-/* Contexts list + create form (templates/core/contexts.html). */
 export default function ContextsPage() {
   const contexts = useContexts();
   const create = useCreateContext();

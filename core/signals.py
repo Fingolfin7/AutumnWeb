@@ -26,6 +26,8 @@ from core.models import (
     SubProjects,
     TimerReminder,
 )
+from core.services.embedding_sync import request_sync_on_commit
+from core.services.reminder_dispatcher import wake_dispatcher_on_commit
 from users.models import Profile
 
 
@@ -37,10 +39,6 @@ def _wake_reminder_dispatcher_after_commit(sender, update_fields=None, **kwargs)
         "note", "version"
     }:
         return
-    # Import lazily: signals are loaded from CoreConfig.ready(), which also
-    # owns dispatcher startup and must remain safe during app initialization.
-    from core.services.reminder_dispatcher import wake_dispatcher_on_commit
-
     wake_dispatcher_on_commit()
 
 
@@ -88,8 +86,6 @@ def _cancel_pending_source_events(**source):
     NotificationEvent.objects.filter(status="pending", **source).update(
         status="cancelled",
         completed_at=timezone.now(),
-        next_attempt_at=None,
-        lease_until=None,
     )
 
 
@@ -107,10 +103,9 @@ def cancel_commitment_events_before_delete(sender, instance, **kwargs):
 def remember_reading_sessions_before_delete(sender, instance, **kwargs):
     """A deleted session's readings stay on the project (SET_NULL); remember
     which session they came with, so re-recording it relinks them."""
-    if instance.uuid:
-        ProjectReading.objects.filter(session_id=instance.pk).update(
-            detached_session_uuid=instance.uuid
-        )
+    ProjectReading.objects.filter(session_id=instance.pk).update(
+        detached_session_uuid=instance.uuid
+    )
 
 
 # Search vectors: any edit that can change a record's embedded text queues a
@@ -120,8 +115,6 @@ def remember_reading_sessions_before_delete(sender, instance, **kwargs):
 def _request_embedding_sync(sender, instance, **kwargs):
     if sender is Sessions and instance.end_time is None:
         return
-    from core.services.embedding_sync import request_sync_on_commit
-
     request_sync_on_commit(instance.user_id)
 
 
@@ -144,6 +137,4 @@ def request_embedding_sync_for_profile(sender, instance, **kwargs):
     # Turning AI features on or saving an OpenAI key embeds the account
     # without waiting for its next edit.
     if instance.ai_features_enabled and instance.openai_api_key_enc:
-        from core.services.embedding_sync import request_sync_on_commit
-
         request_sync_on_commit(instance.user_id)

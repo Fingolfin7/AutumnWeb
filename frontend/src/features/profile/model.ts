@@ -8,7 +8,7 @@ export type Prefs = S["PreferencesResponse"];
 export type PrefsPatch = S["PatchedPreferencesRequest"];
 export type FilterUnit = S["FilterUnitEnum"];
 export type LunaEffort = S["LunaEffortEnum"];
-export type Background = S["Background"];
+type Background = S["Background"];
 export type BackgroundChoice = "bing" | "nasa" | "";
 
 export const FILTER_UNITS: { value: FilterUnit; label: string }[] = [
@@ -34,8 +34,7 @@ export interface AccountDraft {
   last_name: string;
 }
 
-/* Number inputs are kept as text while typing; an empty one means "leave as is"
-   (the old form preserved the stored value for blank numbers). */
+/* Number inputs are kept as text while typing; an empty one means "leave as is". */
 export interface PrefsDraft {
   timezone: string;
   automatic: boolean;
@@ -61,16 +60,12 @@ export function accountDraft(account: Account): AccountDraft {
   };
 }
 
-export function choiceOf(prefs: Pick<Prefs, "bing_background" | "nasa_apod_background">): BackgroundChoice {
-  return prefs.bing_background ? "bing" : prefs.nasa_apod_background ? "nasa" : "";
-}
-
 export function prefsDraft(prefs: Prefs): PrefsDraft {
   return {
     timezone: prefs.timezone,
     automatic: prefs.automatic_background,
-    choice: choiceOf(prefs),
-    dimming: clampDimming(prefs.background_dimming),
+    choice: prefs.bing_background ? "bing" : prefs.nasa_apod_background ? "nasa" : "",
+    dimming: Math.min(DIM_MAX, prefs.background_dimming),
     filterValue: String(prefs.default_filter_value),
     filterUnit: prefs.default_filter_unit as FilterUnit,
     insightsValue: String(prefs.insights_default_filter_value),
@@ -82,11 +77,6 @@ export function prefsDraft(prefs: Prefs): PrefsDraft {
   };
 }
 
-export function clampDimming(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.min(DIM_MAX, Math.max(0, Math.round(value)));
-}
-
 export function isToDate(unit: string): boolean {
   return unit.endsWith("_to_date");
 }
@@ -94,14 +84,10 @@ export function isToDate(unit: string): boolean {
 /* Only the fields that differ, so a save never rewrites what you did not touch. */
 export function accountChanges(draft: AccountDraft, server: Account): AccountPatch | null {
   const patch: AccountPatch = {};
-  const username = draft.username.trim();
-  if (username !== server.username) patch.username = username;
-  const email = draft.email.trim();
-  if (email !== server.email) patch.email = email;
-  const first = draft.first_name.trim();
-  if (first !== server.first_name) patch.first_name = first;
-  const last = draft.last_name.trim();
-  if (last !== server.last_name) patch.last_name = last;
+  for (const field of ["username", "email", "first_name", "last_name"] as const) {
+    const value = draft[field].trim();
+    if (value !== server[field]) patch[field] = value;
+  }
   return Object.keys(patch).length ? patch : null;
 }
 
@@ -188,52 +174,19 @@ export function hasCustomAvatar(url: string): boolean {
   return !!url && !/\/default\.jpg(\?|$)/.test(url);
 }
 
+/* Every zone the browser knows; older ones can't list them. */
 export function timeZoneNames(): string[] {
-  const intl = Intl as unknown as {
-    supportedValuesOf?: (key: string) => string[];
-  };
-  try {
-    return intl.supportedValuesOf?.("timeZone") ?? [];
-  } catch {
-    return [];
-  }
+  return Intl.supportedValuesOf?.("timeZone") ?? [];
 }
 
 export function deviceTimeZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-  } catch {
-    return "";
-  }
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
-/* Which API-key text boxes have something to send, and which are being cleared.
-   A cleared key wins over a newly typed one, as in the old form. */
 export type KeyProvider = "gemini" | "openai" | "claude";
 export const KEY_PROVIDERS: KeyProvider[] = ["gemini", "openai", "claude"];
 
-export interface KeyDraft {
-  value: string;
-  clear: boolean;
-}
-
-export function keyActions(
-  drafts: Record<KeyProvider, KeyDraft>,
-): { provider: KeyProvider; action: "set" | "clear"; key?: string }[] {
-  const actions: {
-    provider: KeyProvider;
-    action: "set" | "clear";
-    key?: string;
-  }[] = [];
-  for (const provider of KEY_PROVIDERS) {
-    const draft = drafts[provider];
-    if (draft.clear) actions.push({ provider, action: "clear" });
-    else if (draft.value.trim()) actions.push({ provider, action: "set", key: draft.value.trim() });
-  }
-  return actions;
-}
-
-/* Details of a 400 as {field: [messages]}. */
+/* Details of a 400 as {field: [messages]}, else the error's message. */
 export function detailsOf(error: unknown): {
   fields: Record<string, string[]>;
   general: string;
@@ -247,12 +200,12 @@ export function detailsOf(error: unknown): {
       fields[field] = Array.isArray(value) ? value.map(String) : [String(value)];
     }
   }
-  if (!Object.keys(fields).length) general = e?.message ?? "Something went wrong.";
+  if (!Object.keys(fields).length) general = e?.message || "Something went wrong.";
   return { fields, general };
 }
 
-/* The picture's credit line, as the old page printed it: the description with
-   "(© owner)" appended unless the description already names the owner. */
+/* The picture's credit line: the description with "(© owner)" appended unless
+   it already names the owner. */
 export function backgroundCredit(background: Pick<Background, "description" | "copyright">): string {
   const description = (background.description ?? "").trim();
   const copyright = (background.copyright ?? "").trim();

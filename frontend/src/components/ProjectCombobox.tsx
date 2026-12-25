@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useAllProjects, useQueuedOps, withPendingProjects } from "@/api/meta";
 import type { Project } from "@/api/types";
 
@@ -29,10 +29,9 @@ export function rankProjects(projects: Project[], query: string, limit = 8): Pro
   return scored.slice(0, limit).map((entry) => entry.project);
 }
 
-/* A project picker with the old jQuery-UI autocomplete's look
-   (.ui-autocomplete / .ui-menu-item-wrapper in focus_desk.css), filtering
-   locally over the cached project list: no request per keystroke. Typing a
-   name that exactly matches a project selects it. */
+/* A project picker (.ui-autocomplete / .ui-menu-item-wrapper in
+   focus_desk.css), filtering locally over the cached project list: no request
+   per keystroke. Typing a name that exactly matches a project selects it. */
 export function ProjectCombobox({
   id,
   value,
@@ -59,7 +58,6 @@ export function ProjectCombobox({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const listId = useId();
-  const input = useRef<HTMLInputElement>(null);
 
   /* Follow external changes (prefill from a URL, a reset). */
   const [lastValue, setLastValue] = useState(value);
@@ -87,14 +85,13 @@ export function ProjectCombobox({
   return (
     <div className="combobox" style={{ position: "relative" }}>
       <input
-        ref={input}
         id={id}
         type="text"
         role="combobox"
         aria-expanded={open && matches.length > 0}
         aria-controls={listId}
         aria-autocomplete="list"
-        aria-activedescendant={open && matches[active] ? `${listId}-${matches[active]!.id}` : undefined}
+        aria-activedescendant={open && matches[active] ? `${listId}-${matches[active].id}` : undefined}
         autoComplete="off"
         autoFocus={autoFocus}
         aria-invalid={invalid || undefined}
@@ -114,7 +111,7 @@ export function ProjectCombobox({
           } else if (event.key === "Enter") {
             if (open && matches[active]) {
               event.preventDefault();
-              choose(matches[active]!);
+              choose(matches[active]);
             }
           } else if (event.key === "Escape") {
             setOpen(false);
@@ -127,7 +124,7 @@ export function ProjectCombobox({
       {open && matches.length > 0 ? (
         <ul className="ui-autocomplete ui-menu" id={listId} role="listbox" style={{ left: 0, right: 0 }}>
           {matches.map((project, index) => (
-            <li className="ui-menu-item" key={project.id} role="option" id={`${listId}-${project.id}`} aria-selected={index === active}>
+            <li key={project.id} role="option" id={`${listId}-${project.id}`} aria-selected={index === active}>
               <div
                 className={`ui-menu-item-wrapper${index === active ? " ui-state-active" : ""}`}
                 onMouseDown={(event) => {

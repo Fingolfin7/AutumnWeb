@@ -187,7 +187,7 @@ def validate_record(section, row):
             row[scalar.name] = encode(decode(scalar, row[scalar.name]))
         except (ValueError, TypeError, OverflowError, ValidationError) as exc:
             raise BackupError(f"Invalid {scalar.name} in {section}.") from exc
-    for field, target in spec.refs.items():
+    for field in spec.refs:
         if row[field] is not None or not spec.model._meta.get_field(field).null:
             uuid_string(row[field])
     for field in spec.many:

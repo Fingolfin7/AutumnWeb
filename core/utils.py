@@ -6,23 +6,32 @@ from django.db import OperationalError
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from collections import defaultdict
-from django.db.models import QuerySet
-from django.db.models import Min, Max
+from django.db.models import Max, Min, QuerySet
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from django.conf import settings
 from django.http import HttpRequest
 from dateutil.relativedelta import relativedelta
-from core.models import Sessions, Projects, SubProjects, Context, Tag
+from core.models import Sessions, Projects, Context, Tag
 from core.search import is_truthy, search_sessions
 
 
 ACTIVE_CONTEXT_SESSION_KEY = "active_context_id"
+ZIPJSON_KEY = "base64(zip(o))"
+
+
+def user_timezone(user):
+    """The timezone in the user's profile, or the server's if it can't be used."""
+    name = getattr(getattr(user, "profile", None), "timezone", None)
+    try:
+        return ZoneInfo(name or settings.TIME_ZONE)
+    except (TypeError, ValueError, ZoneInfoNotFoundError):
+        return ZoneInfo(settings.TIME_ZONE)
 
 
 def stop_expired_timers(user=None, now=None):
     """Close active sessions whose optional auto-stop deadline has passed."""
     now = now or timezone.now()
-    if timezone.is_naive(now):
-        now = timezone.make_aware(now)
     sessions = Sessions.objects.filter(
         end_time__isnull=True,
         auto_stop_at__isnull=False,
@@ -46,9 +55,7 @@ def stop_expired_timers(user=None, now=None):
     for session_id in session_ids:
         # Re-check the deadline under the session row lock.  A manual stop (or
         # another worker's auto-stop) may have won after the candidate query.
-        stopped_session = SessionMutationService.auto_stop_session(
-            session_id, user=user, now=now
-        )
+        stopped_session = SessionMutationService.auto_stop_session(session_id, now=now)
         if stopped_session is not None:
             stopped.append(stopped_session)
 
@@ -56,21 +63,11 @@ def stop_expired_timers(user=None, now=None):
 
 
 def parse_date_or_datetime(date_str):
-    """ "
-    Parse a date or datetime string into a datetime object. Supports the following formats:
-    %m-%d-%Y, %m-%d-%Y %H:%M:%S, %Y-%m-%d, %Y-%m-%d %H:%M:%S
-
-    :param date_str: the date or datetime string to parse
-    :return: a datetime object
-    :raises ValueError: if the date_str is not in a recognized format
-
     """
-    if isinstance(date_str, datetime):
-        return date_str
-
-    # Accept ISO-8601 datetimes used by API clients, e.g. 2026-02-21T10:30:00Z
-    # and 2026-02-21T10:30:00+00:00.
-    iso_dt = parse_datetime(str(date_str))
+    Parse an ISO-8601 string, or one in %m-%d-%Y, %m-%d-%Y %H:%M:%S, %Y-%m-%d or
+    %Y-%m-%d %H:%M:%S. Raises ValueError for anything else.
+    """
+    iso_dt = parse_datetime(date_str)
     if iso_dt is not None:
         return iso_dt
 
@@ -81,8 +78,6 @@ def parse_date_or_datetime(date_str):
         except ValueError:
             continue
     raise ValueError(f"Date string '{date_str}' is not in a recognized format")
-
-
 
 
 def get_active_context(
@@ -129,8 +124,7 @@ def get_active_context(
             name__iexact=str(context_id).strip(), user=request.user
         )
         return context, "single"
-    except (Context.DoesNotExist, ValueError, TypeError):
-        # Invalid/missing context  treat as All
+    except (Context.DoesNotExist, ValueError):  # PostgreSQL refuses a NUL in the name
         return None, "all"
 
 
@@ -145,31 +139,15 @@ def set_active_context(request: HttpRequest, context_id: str | None) -> None:
         request.session[ACTIVE_CONTEXT_SESSION_KEY] = str(context_id)
 
 
-def filter_by_active_context(
-    data: QuerySet[Projects | SubProjects | Sessions],
-    request: HttpRequest,
-    override_context_id: str | None = None,
+def filter_by_context(
+    data: QuerySet[Projects | Sessions], context: Context | None
 ) -> QuerySet:
-    """
-    Apply the active context filter to the given queryset.
-
-    If the resolved mode is 'all', the queryset is returned unchanged.
-    Otherwise, it is filtered so that only rows belonging to the active
-    Context are included.
-    """
-    context, mode = get_active_context(request, override_context_id=override_context_id)
-
-    if mode == "all" or context is None:
+    """Keep only rows belonging to the context, or every row when there is none."""
+    if context is None:
         return data
-
     if data.model is Projects:
         return data.filter(context=context)
-    if data.model is SubProjects:
-        return data.filter(parent_project__context=context)
-    if data.model is Sessions:
-        return data.filter(project__context=context)
-
-    return data
+    return data.filter(project__context=context)
 
 
 def requested_similarity(params):
@@ -184,12 +162,8 @@ def requested_similarity(params):
 
 
 def filter_sessions_by_params(
-    request, sessions: QuerySet[Sessions], params_override=None, *, user=None, outcome=None
+    sessions: QuerySet[Sessions], params, *, user, outcome=None
 ) -> QuerySet:
-    # Determine the correct query parameters attribute safely
-    # If params_override is provided, use it. Otherwise fall back to request.GET
-    params = params_override if params_override is not None else request.GET
-
     search_term = params.get("search")
     project_name = params.get("project_name")
     start_date = params.get("start_date")
@@ -235,13 +209,13 @@ def filter_sessions_by_params(
     if exclude_ids:
         sessions = sessions.exclude(project__id__in=exclude_ids)
 
-    # Last, because "related" (Charts/Insights "Include related") draws its
+    # Last, because "related" (Insights "Include related") draws its
     # meaning-based matches from everything the other filters left.
     if search_term:
         sessions = search_sessions(
             sessions,
             search_term,
-            user=user or getattr(request, "user", None),
+            user=user,
             related=is_truthy(params.get("related")),
             cutoff=requested_similarity(params),
             outcome=outcome,
@@ -250,17 +224,11 @@ def filter_sessions_by_params(
     return sessions
 
 
-RELATED_UNAVAILABLE_TITLE = (
-    "Meaning-based matches couldn't be added right now, so only keyword matches are counted."
-)
-
-
 def _param_list(params, key) -> list:
     """Read a repeated query param off either a QueryDict or a plain dict.
 
-    ``filter_sessions_by_params`` is called with request.GET on the web pages
-    and with a stored filter dict from the Insights chats, so the multi-value
-    reader has to work on both.
+    ``filter_sessions_by_params`` is called with the chart report's query
+    params and with a stored filter dict from the Insights chats.
     """
     if hasattr(params, "getlist"):
         return params.getlist(key)
@@ -273,49 +241,16 @@ def _param_list(params, key) -> list:
 def _numeric_ids(values) -> list[int]:
     """Keep only the values that can be primary keys.
 
-    Every filter here comes from a query string, so any of it can be junk.
-    Unparseable dates are already ignored rather than fatal; id lists get the
-    same treatment, because `?tags=abc` reaching the ORM raises ValueError and
-    turns a typo in the URL bar into a 500.
+    `?tags=abc` reaching the ORM would raise ValueError and turn a typo in the
+    URL bar into a 500, so junk is ignored like an unparseable date.
     """
     ids = []
-    for value in values or []:
+    for value in values:
         try:
             ids.append(int(value))
         except (TypeError, ValueError):
             continue
     return ids
-
-
-def group_sessions_by_date(sessions):
-    """
-    Group a list or queryset of sessions by their end_time date.
-    Returns an OrderedDict with date strings as keys and dicts with 'sessions' and 'total_duration'.
-    """
-    from collections import OrderedDict
-
-    grouped = OrderedDict()
-
-    # Sort sessions by end_time descending to ensure grouping order
-    sorted_sessions = sorted(
-        sessions, key=lambda s: s.end_time or timezone.now(), reverse=True
-    )
-
-    for session in sorted_sessions:
-        if not session.end_time:
-            continue
-
-        # Get local date string
-        local_end_time = timezone.localtime(session.end_time)
-        session_date = local_end_time.strftime("%m-%d-%Y")
-
-        if session_date not in grouped:
-            grouped[session_date] = {"sessions": [], "total_duration": 0}
-
-        grouped[session_date]["sessions"].append(session)
-        grouped[session_date]["total_duration"] += session.duration or 0
-
-    return grouped
 
 
 def session_exists(
@@ -324,33 +259,20 @@ def session_exists(
     start_time,
     end_time,
     subproject_names,
-    time_tolerance=timedelta(minutes=2),
+    time_tolerance,
 ) -> bool:
     """
-    Check if a session already exists in the database based on start and end time (with tolerance),
-    subprojects, and session notes.
-
-    :param user: User instance the session belongs to
-    :param project: Project instance the session belongs to
-    :param start_time: Start time of the session
-    :param end_time: End time of the session
-    :param subproject_names: List of subproject names for the session
-    :param time_tolerance: Allowed time difference between existing session and new session
-    :return: True if a matching session exists, False otherwise
+    Whether the project already has a session with these start and end times
+    (within the tolerance) and these subprojects, ignoring case. The note is not
+    compared, since it may have been edited since.
     """
-    # Ensure subproject names are case-insensitive during comparison
     subproject_names_lower = {name.lower() for name in subproject_names}
-
-    # If end_time is earlier than start_time, adjust start_time (the days probably switched over at midnight)
-    if end_time < start_time:
-        start_time -= timedelta(days=1)
 
     matching_sessions = Sessions.objects.filter(
         user=user,
         project=project,
         start_time__range=(start_time - time_tolerance, start_time + time_tolerance),
         end_time__range=(end_time - time_tolerance, end_time + time_tolerance),
-        # note=note # commented out to allow for note differences (e.g. typos and edits might occur)
     )
 
     for session in matching_sessions:
@@ -364,12 +286,6 @@ def session_exists(
 
 
 def sessions_get_earliest_latest(sessions) -> tuple[datetime, datetime]:
-    """
-    Get the earliest start time and latest end time from a queryset of sessions.
-
-    :param sessions: Queryset of session instances
-    :return: Tuple of earliest start time and latest end time
-    """
     aggregated_times = sessions.aggregate(
         earliest_start=Min("start_time"), latest_end=Max("end_time")
     )
@@ -415,12 +331,11 @@ def apply_context_and_tags_to_project(
     merge: bool,
 ) -> None:
     """
-    Apply Context + Tags to a project (backwards compatible).
+    Apply the file's Context + Tags to a project; older exports lack the keys.
 
     merge=False: treat incoming data as authoritative (set/clear)
     merge=True:  do not overwrite existing context; union tags
     """
-    # Context (only act if the key exists in the import)
     if "Context" in project_data:
         context_name = (project_data.get("Context") or "").strip()
 
@@ -435,25 +350,18 @@ def apply_context_and_tags_to_project(
         if not merge:
             project.context = ctx
             project.save(update_fields=["context"])
-        else:
-            # merge behavior: only set if project currently has no context
-            if project.context_id is None and ctx is not None:
-                project.context = ctx
-                project.save(update_fields=["context"])
+        elif project.context_id is None and ctx is not None:
+            project.context = ctx
+            project.save(update_fields=["context"])
 
-    # Tags (only act if the key exists in the import)
     if "Tags" in project_data:
-        tags_payload = project_data.get("Tags")
-        normalized = _normalize_tags_payload(tags_payload)
-
         tag_objs = []
-        for t in normalized:
-            tag, created = Tag.objects.get_or_create(
+        for t in _normalize_tags_payload(project_data["Tags"]):
+            tag, _ = Tag.objects.get_or_create(
                 user=user,
                 name=t["name"],
-                defaults={"color": t.get("color")},
+                defaults={"color": t["color"]},
             )
-            # If you want to update color on existing tags, do it here.
             tag_objs.append(tag)
 
         if not merge:
@@ -468,16 +376,13 @@ def build_project_json_from_sessions(sessions, autumn_compatible=False):
     Only subprojects that actually appear in those sessions are emitted.
     """
     projects_data = {}
-    # bucket sessions by project name
     sessions_by_project = defaultdict(list)
     for sess in reversed(sessions):
         sessions_by_project[sess.project.name].append(sess)
 
     for project_name, sess_list in sessions_by_project.items():
-        # grab the project instance for metadata
         project_obj = sess_list[0].project
 
-        # build the session history list and tally total time
         history = []
         total_proj_minutes = 0
         for s in sess_list:
@@ -493,11 +398,6 @@ def build_project_json_from_sessions(sessions, autumn_compatible=False):
                 }
             )
 
-        # determine project start / last dates from history
-        start_date = history[0]["Date"] if history else ""
-        last_date = history[-1]["Date"] if history else ""
-
-        # aggregate subprojects from those same sessions
         sub_sessions = defaultdict(list)
         for s in sess_list:
             for sp in s.subprojects.all():
@@ -505,17 +405,12 @@ def build_project_json_from_sessions(sessions, autumn_compatible=False):
 
         subprojects_data = {}
         for sub_name, sess_and_sp in sub_sessions.items():
-            # sess_and_sp is a list of (session, subproject_instance) tuples
-            # sort by session end_time
             sess_and_sp.sort(key=lambda pair: pair[0].end_time)
-
-            # total time = sum of durations of sessions in which this subproject appears
             total_sub_minutes = sum(s.duration for s, _ in sess_and_sp)
 
             if autumn_compatible:
                 subprojects_data[sub_name] = total_sub_minutes
             else:
-                # pick the first .subproject instance for description / dates
                 first_s, first_sp = sess_and_sp[0]
                 last_s, _ = sess_and_sp[-1]
                 subprojects_data[sub_name] = {
@@ -530,8 +425,8 @@ def build_project_json_from_sessions(sessions, autumn_compatible=False):
                 }
 
         projects_data[project_name] = {
-            "Start Date": start_date,
-            "Last Updated": last_date,
+            "Start Date": history[0]["Date"],
+            "Last Updated": history[-1]["Date"],
             "Total Time": total_proj_minutes,
             "Status": project_obj.status,
             "Description": project_obj.description or "",
@@ -552,46 +447,24 @@ def build_project_json_from_sessions(sessions, autumn_compatible=False):
 
 
 def json_compress(j):
-    ZIPJSON_KEY = "base64(zip(o))"
-    j = {
+    return {
         ZIPJSON_KEY: base64.b64encode(
             zlib.compress(json.dumps(j).encode("utf-8"))
         ).decode("ascii")
     }
 
-    return j
 
-
-def json_decompress(content: dict | str | bytes) -> dict:
-    ZIPJSON_KEY = "base64(zip(o))"
-
-    # convert binary content to string
-    if isinstance(content, bytes):
-        content = content.decode("utf-8")
-
+def json_decompress(content: dict | str) -> dict:
+    """Undo ``json_compress``; a document that isn't compressed comes back as is."""
     if isinstance(content, str):
         try:
             content = json.loads(content)
-        except Exception:
+        except ValueError:
             raise RuntimeError("Could not interpret the contents")
 
-    try:
-        assert content[ZIPJSON_KEY]
-        assert set(content.keys()) == {ZIPJSON_KEY}
-    except Exception:
+    if not isinstance(content, dict) or set(content) != {ZIPJSON_KEY}:
         return content
-
-    try:
-        content = zlib.decompress(base64.b64decode(content[ZIPJSON_KEY]))
-    except RuntimeError:
-        raise RuntimeError("Could not decode/unzip the contents")
-
-    try:
-        content = json.loads(content)
-    except RuntimeError:
-        raise RuntimeError("Could interpret the unzipped contents")
-
-    return content
+    return json.loads(zlib.decompress(base64.b64decode(content[ZIPJSON_KEY])))
 
 
 def get_period_bounds(
@@ -607,15 +480,11 @@ def get_period_bounds(
     if reference_date is None:
         reference_date = timezone.now()
 
-    # Ensure we're working with timezone-aware datetime
     if timezone.is_naive(reference_date):
         reference_date = timezone.make_aware(reference_date)
 
     # Periods are boundaries in the USER'S day, so the date has to be read in
-    # the active timezone. Reading .date() off a UTC-aware `timezone.now()`
-    # meant that between local midnight and UTC midnight — every night for
-    # anyone east of UTC — this returned the PREVIOUS period, and every
-    # commitment reported zero progress until the offset had passed.
+    # the active timezone, not off the UTC instant.
     ref_date = timezone.localtime(reference_date).date()
 
     if period == "daily":
@@ -623,18 +492,16 @@ def get_period_bounds(
         end_date = ref_date + timedelta(days=1)
 
     elif period == "weekly":
-        # Week starts on Monday (weekday() returns 0 for Monday)
+        # Week starts on Monday
         days_since_monday = ref_date.weekday()
         start_date = ref_date - timedelta(days=days_since_monday)
         end_date = start_date + timedelta(days=7)
 
     elif period == "fortnightly":
-        # Two-week period starting on Monday
-        # Use ISO week number to determine which fortnight
         days_since_monday = ref_date.weekday()
         week_start = ref_date - timedelta(days=days_since_monday)
         iso_week = week_start.isocalendar()[1]
-        # Odd weeks start a new fortnight
+        # Odd ISO weeks start a new fortnight
         if iso_week % 2 == 0:
             start_date = week_start - timedelta(days=7)
         else:
@@ -643,7 +510,6 @@ def get_period_bounds(
 
     elif period == "monthly":
         start_date = ref_date.replace(day=1)
-        # Move to first day of next month
         end_date = start_date + relativedelta(months=1)
 
     elif period == "quarterly":
@@ -659,38 +525,25 @@ def get_period_bounds(
     else:
         raise ValueError(f"Unknown period: {period}")
 
-    # Convert dates to timezone-aware datetimes at midnight
     start = timezone.make_aware(datetime.combine(start_date, datetime.min.time()))
     end = timezone.make_aware(datetime.combine(end_date, datetime.min.time()))
 
     return start, end
 
-def calculate_daily_activity_streak(user, reference_date=None, days: int = 14) -> dict:
+
+def calculate_daily_activity_streak(user, days: int = 14) -> dict:
     """
-    Calculate consecutive days with any logged time.
-
-    :param user: User instance
-    :param reference_date: The date to calculate from (defaults to now)
-    :param days: Number of recent days to return for the activity calendar
-    :return: Dict with 'current_streak' (int) and 'recent_days' (list of day dicts with date and active status)
+    Consecutive days with any logged time, and the last ``days`` days (oldest
+    first) for the activity calendar.
     """
-    from core.models import Sessions  # Import here to avoid circular import
+    today = timezone.localdate()
 
-    if reference_date is None:
-        reference_date = timezone.now()
-
-    if timezone.is_naive(reference_date):
-        reference_date = timezone.make_aware(reference_date)
-
-    today = timezone.localtime(reference_date).date()
-
-    # Get distinct completed-session dates in the active timezone.
+    # Dates in the active timezone.
     sessions = Sessions.objects.filter(
         user=user, end_time__isnull=False
     )
     active_dates = set(sessions.dates("end_time", "day"))
 
-    # Calculate current streak
     current_streak = 0
     check_date = today
 
@@ -698,16 +551,12 @@ def calculate_daily_activity_streak(user, reference_date=None, days: int = 14) -
     if today not in active_dates:
         check_date = today - timedelta(days=1)
 
-    # Count consecutive days
     while check_date in active_dates:
         current_streak += 1
         check_date -= timedelta(days=1)
 
-    # Generate recent-day history for visual display
-    if days < 1:
-        days = 1
     recent_days = []
-    for i in range(days - 1, -1, -1):  # oldest first
+    for i in range(days - 1, -1, -1):
         day = today - timedelta(days=i)
         recent_days.append(
             {"date": day, "active": day in active_dates, "weekday": day.weekday()}

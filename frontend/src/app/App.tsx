@@ -19,7 +19,7 @@ import { UnsentStops } from "./UnsentStops";
 import { MAX_AGE, useSavedQueries } from "./persist";
 import { savedDataCache, useWarmSavedData } from "./savedData";
 
-export function makeQueryClient() {
+function makeQueryClient() {
   return new QueryClient({
     queryCache: savedDataCache(),
     defaultOptions: {
@@ -30,13 +30,11 @@ export function makeQueryClient() {
         /* As long as the saved copy lives (persist.ts), or it would be
            collected before it could be saved. */
         gcTime: MAX_AGE,
-        refetchOnWindowFocus: true,
         retry: (count, error) => {
           if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false;
           return count < 2;
         },
       },
-      mutations: { retry: false },
     },
   });
 }

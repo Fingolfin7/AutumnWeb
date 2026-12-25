@@ -3,19 +3,14 @@ from datetime import datetime, time, timedelta
 from django.db.models import Min, Prefetch, Q
 from django.utils import timezone
 
-from core.commitments import (
-    calculate_commitment_streak,
-    get_commitment_progress,
-    reconcile_commitment,
-)
+from core.commitments import calculate_commitment_streak, get_commitment_progress
 from core.models import Commitment, Projects, Sessions, SubProjects
 from core.services.project_health import project_health
-from core.timeline import DEFAULT_RANGE, build_timeline
+from core.timeline import build_timeline
 from core.totals import session_minute_totals_since
 from core.utils import (
     calculate_daily_activity_streak,
-    filter_by_active_context,
-    group_sessions_by_date,
+    filter_by_context,
     stop_expired_timers,
 )
 
@@ -54,8 +49,6 @@ def select_recent_dashboard_sessions(sessions):
     newest_day_count = 0
 
     for session in sessions:
-        if not session.end_time:
-            continue
         session_date = timezone.localtime(session.end_time).date()
         if newest_date is None:
             newest_date = session_date
@@ -114,33 +107,15 @@ def on_this_day(sessions, today):
     return sorted(by_date.items(), reverse=True)
 
 
-def build_dashboard_timeline(
-    user,
-    range_key=DEFAULT_RANGE,
-    *,
-    start_date=None,
-    end_date=None,
-    context=None,
-):
-    return build_timeline(
-        user,
-        range_key,
-        end_day=end_date,
-        start_day=start_date,
-        context=context,
-    )
-
-
-def build_dashboard(user, *, context=None, now=None) -> dict:
-    stop_expired_timers(user, now=now)
-    now = now or timezone.now()
+def build_dashboard(user, *, context=None) -> dict:
+    stop_expired_timers(user)
+    now = timezone.now()
 
     commitments_data = []
     commitments = Commitment.objects.filter(user=user, active=True).select_related(
         "project", "subproject", "context", "tag"
     )
     for commitment in commitments:
-        reconcile_commitment(commitment)
         progress = get_commitment_progress(commitment)
         streak = calculate_commitment_streak(commitment)
         commitments_data.append(
@@ -160,14 +135,13 @@ def build_dashboard(user, *, context=None, now=None) -> dict:
 
     # Quick starts only need each subproject's identity and name.
     subprojects = Prefetch("subprojects", queryset=SubProjects.objects.only("id", "name"))
-    active_timers = (
+    active_timers = filter_by_context(
         Sessions.objects.filter(user=user, end_time__isnull=True)
         .select_related("project")
         .defer("project__description")
-        .prefetch_related(subprojects)
+        .prefetch_related(subprojects),
+        context,
     )
-    if context is not None:
-        active_timers = filter_by_active_context(active_timers, context)
     visible_timers = list(active_timers[:6])
     active_timers_count = active_timers.count() if len(visible_timers) > 5 else len(visible_timers)
     active_timers = visible_timers[:5]
@@ -180,19 +154,16 @@ def build_dashboard(user, *, context=None, now=None) -> dict:
         .order_by("-end_time")[:QUICK_START_LOOKBACK]
     )
 
-    health_projects = Projects.objects.filter(user=user)
-    if context is not None:
-        health_projects = filter_by_active_context(health_projects, context)
+    health_projects = filter_by_context(Projects.objects.filter(user=user), context)
 
     return {
         "project_health": project_health(health_projects, today=local_today, now=now),
         "daily_streak": calculate_daily_activity_streak(user, days=30),
         "commitments_data": commitments_data,
         "recent_sessions": recent_sessions,
-        "grouped_sessions": group_sessions_by_date(recent_sessions),
         **summary_totals,
         "active_timers_count": active_timers_count,
         "active_timers": active_timers,
-        "timeline": build_dashboard_timeline(user),
+        "timeline": build_timeline(user),
         "quick_starts": build_quick_starts(quick_start_source, active_timers),
     }

@@ -1,5 +1,7 @@
 import { addDays, addMonths, differenceInCalendarDays, format } from "date-fns";
-import { bucketOf, dayKey, paletteColor, parseDay, type Bucket, type ChartOptions, type DailySeriesRow } from "./data";
+import { bucketOf, dayKey, fmtHours, parseDay, type Bucket, type ChartOptions } from "./data";
+import type { DailySeriesRow } from "./payloads";
+import { paletteColor } from "./theme";
 
 /* "Projects over time": one lane per series, one cell per week (or month) in
    which it was worked on. It reuses the stacked-area payload (daily rows of
@@ -7,7 +9,7 @@ import { bucketOf, dayKey, paletteColor, parseDay, type Bucket, type ChartOption
    new. Pure, so the bucketing is unit-tested without a DOM. */
 
 /* A span of about six months or less reads best by week; longer by month. */
-export const WEEKLY_MAX_DAYS = 186;
+const WEEKLY_MAX_DAYS = 186;
 
 export interface LaneCell {
   /** Index into LanesModel.buckets. */
@@ -40,7 +42,7 @@ export interface LanesModel {
 }
 
 export function buildLanes(rows: DailySeriesRow[], { range, subprojects }: Pick<ChartOptions, "range"> & { subprojects: boolean }): LanesModel | null {
-  const worked = rows.filter((row) => Number(row.hours) > 0);
+  const worked = rows.filter((row) => row.hours > 0);
   if (!worked.length) return null;
 
   const days = worked.map((row) => parseDay(row.date).getTime());
@@ -64,11 +66,10 @@ export function buildLanes(rows: DailySeriesRow[], { range, subprojects }: Pick<
   const cells = new Map<string, Map<number, number>>();
   const totals = new Map<string, number>();
   for (const row of worked) {
-    const hours = Number(row.hours);
     const index = indexOf.get(dayKey(bucketOf(parseDay(row.date), bucket)))!;
     const lane = cells.get(row.series) ?? cells.set(row.series, new Map()).get(row.series)!;
-    lane.set(index, (lane.get(index) ?? 0) + hours);
-    totals.set(row.series, (totals.get(row.series) ?? 0) + hours);
+    lane.set(index, (lane.get(index) ?? 0) + row.hours);
+    totals.set(row.series, (totals.get(row.series) ?? 0) + row.hours);
   }
 
   /* A series wears the colour it has in the other charts: its rank by total
@@ -106,8 +107,8 @@ function laneTicks(buckets: string[], bucket: LanesModel["bucket"]): LaneTick[] 
   return ticks;
 }
 
-export function cellTitle(model: LanesModel, lane: Lane, cell: LaneCell, hoursLabel: string): string {
+export function cellTitle(model: LanesModel, lane: Lane, cell: LaneCell): string {
   const start = parseDay(model.buckets[cell.index]!);
   const when = model.bucket === "week" ? `Week of ${format(start, "d MMM yyyy")}` : format(start, "MMMM yyyy");
-  return `${lane.name} · ${when} · ${hoursLabel}`;
+  return `${lane.name} · ${when} · ${fmtHours(cell.hours)}`;
 }

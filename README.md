@@ -121,8 +121,8 @@ Python 3.11 or newer and Node.js 22 (with npm) are required. To run the project 
 ```bash
 git clone https://github.com/Fingolfin7/AutumnWeb.git
 cd AutumnWeb
-python -m venv venv
-source venv/bin/activate  # PowerShell: .\venv\Scripts\Activate.ps1
+python -m venv .venv
+source .venv/bin/activate  # PowerShell: .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
@@ -178,7 +178,6 @@ PUSH_ALLOWED_ENDPOINT_SUFFIXES=fcm.googleapis.com,push.services.mozilla.com,noti
 # Optional delivery tuning:
 PUSH_MAX_ATTEMPTS=5
 PUSH_RETRY_BASE_SECONDS=30
-PUSH_DISPATCH_SAFETY_RESCAN_SECONDS=900
 ```
 
 Generate a keypair with `python -m py_vapid --gen`. The public-key command
@@ -273,8 +272,7 @@ when checking when a device was reached.
 The REST API lives under `/api/v2/` and its checked-in OpenAPI document is
 [`openapi-v2.yaml`](openapi-v2.yaml).
 `GET /healthz/` is an unauthenticated root health check for waking or probing a
-sleeping deployment. Browser push subscription and delivery are web routes,
-not part of the versioned API. Their operational logging is described above.
+sleeping deployment.
 
 ### Autumn MCP
 

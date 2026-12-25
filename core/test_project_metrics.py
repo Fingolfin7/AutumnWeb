@@ -37,7 +37,7 @@ class ProjectMetricsTests(TestCase):
     def test_merge_preserves_readings(self):
         other = Projects.objects.create(user=self.user, name='Second')
         reading = ProjectReading.objects.create(project=self.project, value=7)
-        merged, _ = DestructiveMutationService.merge_projects(user=self.user, project1_name=self.project.name, project2_name=other.name, new_project_name='Merged')
+        merged = DestructiveMutationService.merge_projects(user=self.user, project1_name=self.project.name, project2_name=other.name, new_project_name='Merged')
         reading.refresh_from_db()
         self.assertEqual(reading.project_id, merged.pk)
         self.assertEqual(merged.metric_name, 'Pages')
@@ -69,7 +69,7 @@ class ProjectMetricsTests(TestCase):
 
     def test_editing_a_session_sets_changes_and_removes_its_reading(self):
         session = SessionMutationService.create_session(
-            user=self.user, project=self.project, is_active=False,
+            user=self.user, project=self.project,
             start_time=datetime(2026, 1, 1, 9, tzinfo=dt_timezone.utc), end_time=datetime(2026, 1, 1, 10, tzinfo=dt_timezone.utc),
         )
         url = f'/api/v2/sessions/{session.pk}'

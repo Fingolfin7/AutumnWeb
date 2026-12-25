@@ -61,7 +61,6 @@ class PartitionedSessionApiTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 201)
-        self.assertNotIn("allocation_mode", response.json())
         self.assertEqual(
             [
                 (item["subproject_id"], item["allocation_bp"])
@@ -100,14 +99,13 @@ class PartitionedMergeAndReadTests(TestCase):
             user=self.user, parent_project=self.project, name="B"
         )
 
-    def session(self, *, seconds=100):
+    def session(self):
         start = datetime(2026, 7, 16, 9, tzinfo=UTC)
         return Sessions.objects.create(
             user=self.user,
             project=self.project,
             start_time=start,
-            end_time=start + timedelta(seconds=seconds),
-            is_active=False,
+            end_time=start + timedelta(seconds=100),
         )
 
     def test_merge_precondition_lists_session_and_changes_nothing(self):
@@ -147,7 +145,7 @@ class PartitionedMergeAndReadTests(TestCase):
         )
 
     def test_merge_success_sums_bps(self):
-        session = self.session(seconds=100)
+        session = self.session()
         SessionSubproject.objects.create(
             session=session, subproject=self.sub_a, allocation_bp=3000
         )

@@ -5,7 +5,7 @@ import { redirectToLogin } from "@/api/client";
 import { csrfToken } from "@/lib/csrf";
 import { insightKeys } from "./keys";
 import { applyStreamEvent, failRun, isLive, startRunState, stopRun as stopped, type Run } from "./run";
-import { parsePayload, readSse, type SseEvent } from "./sse";
+import { createSseParser, parsePayload, readSse, type SseEvent } from "./sse";
 import type { AttachmentView } from "./attachments";
 import type { StreamRequest } from "./types";
 
@@ -36,8 +36,8 @@ export function currentRun(): Run | null {
   return current;
 }
 
-export function dismissRun(id?: number) {
-  if (current && (id === undefined || current.id === id) && !isLive(current)) set(null);
+export function dismissRun(id: number) {
+  if (current?.id === id) set(null);
 }
 
 /* A non-200 answer is either the API's JSON error or, for a refused stream,
@@ -45,13 +45,9 @@ export function dismissRun(id?: number) {
 async function streamError(response: Response): Promise<ApiError> {
   const text = await response.text();
   if (/^\s*(event|data):/.test(text)) {
-    const first = text.split(/\r?\n\r?\n/).find((block) => /^data:/m.test(block)) ?? "";
-    const data = first
-      .split(/\r?\n/)
-      .filter((line) => line.startsWith("data:"))
-      .map((line) => line.slice(5).trimStart())
-      .join("\n");
-    const message = parsePayload(data).message;
+    const parser = createSseParser();
+    const [event] = [...parser.push(text), ...parser.flush()];
+    const { message } = parsePayload(event?.data ?? "");
     return new ApiError(response.status, "stream_error", typeof message === "string" ? message : "The request failed.");
   }
   let body: unknown;
@@ -65,7 +61,7 @@ async function streamError(response: Response): Promise<ApiError> {
 
 /* POST /api/v2/insights/stream/. openapi-fetch cannot consume a streamed
    body, so this is a plain fetch with the CSRF header. */
-export async function openStream(body: StreamRequest, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+async function openStream(body: StreamRequest, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
   let response: Response;
   try {
     response = await fetch("/api/v2/insights/stream/", {
@@ -90,7 +86,7 @@ export async function openStream(body: StreamRequest, signal: AbortSignal): Prom
   return response.body;
 }
 
-export interface StartArgs {
+interface StartArgs {
   client: QueryClient;
   body: StreamRequest;
   /** Visible messages in the chat now (0 for a new chat). */
@@ -100,7 +96,7 @@ export interface StartArgs {
   /** The filters sent, to seed a new chat's cache. */
   seedFilters: Record<string, unknown>;
   /** The files sent with the question, to show with it while it streams. */
-  attachments?: AttachmentView[];
+  attachments: AttachmentView[];
 }
 
 /* Begin answering. Resolves when the stream has ended, however it ended. */
@@ -125,15 +121,9 @@ export async function startRun({ client, body, baseCount, chatModel, seedFilters
     if (current?.id === id) set(next);
   };
 
-  const refresh = (chatId: string | null) => {
-    void client.invalidateQueries({ queryKey: insightKeys.chats() });
-    return chatId ? client.invalidateQueries({ queryKey: insightKeys.chat(chatId) }) : Promise.resolve();
-  };
-
   const onEvent = (event: SseEvent) => {
-    const payload = parsePayload(event.data);
     const before = run.chatId;
-    update(applyStreamEvent(run, event.event, payload));
+    update(applyStreamEvent(run, event.event, parsePayload(event.data)));
     if (event.event === "chat" && run.chatId && !before) {
       /* The chat exists on the server now: put a stub in the cache so the
          page that takes over at /insights/<id>/ opens instantly. */
@@ -162,10 +152,10 @@ export async function startRun({ client, body, baseCount, chatModel, seedFilters
     else update(failRun(run, error instanceof Error ? error.message : "Streaming failed."));
   } finally {
     if (controller === abort) controller = null;
-    const finished = run;
-    await refresh(finished.chatId);
+    void client.invalidateQueries({ queryKey: insightKeys.chats() });
+    if (run.chatId) await client.invalidateQueries({ queryKey: insightKeys.chat(run.chatId) });
     /* A saved answer is in the chat's own data now; let the run go. */
-    if (finished.status === "done") dismissRun(id);
+    if (run.status === "done") dismissRun(id);
   }
 }
 

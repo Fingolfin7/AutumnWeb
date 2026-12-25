@@ -1,7 +1,5 @@
 """Claim timer reminders and deliver their durable push outbox events."""
 
-from __future__ import annotations
-
 import time
 from uuid import uuid4
 
@@ -14,7 +12,6 @@ from core.services.reminder_dispatcher import LOCK_KEY, run_dispatch_pass
 
 class Command(BaseCommand):
     help = "Dispatch due timer and proactive Web Push notifications."
-    lock_key = LOCK_KEY
 
     def add_arguments(self, parser):
         group = parser.add_mutually_exclusive_group()
@@ -32,21 +29,6 @@ class Command(BaseCommand):
         parser.add_argument("--interval-seconds", type=float, default=1.0)
         parser.add_argument("--limit", type=int, default=100)
 
-    def _pass(self, *, limit):
-        try:
-            return run_dispatch_pass(limit=limit)
-        except ImportError as exc:  # A claim service may be mid-deployment.
-            raise CommandError("Notification claiming service is unavailable.") from exc
-
-    def _lock_timeout(self, options):
-        # Keep the lock through the complete bounded loop and a small cleanup
-        # margin.  Shared cache backends make this invariant hold across web
-        # and worker processes; a cache outage is handled as a safe no-op.
-        return max(
-            60,
-            int(options["max_seconds"] + options["interval_seconds"] + 30),
-        )
-
     def handle(self, *args, **options):
         if options["max_seconds"] <= 0:
             raise CommandError("--max-seconds must be positive.")
@@ -57,11 +39,9 @@ class Command(BaseCommand):
 
         lock_token = uuid4().hex
         try:
-            acquired = cache.add(
-                self.lock_key,
-                lock_token,
-                timeout=self._lock_timeout(options),
-            )
+            # The lock must outlast the whole bounded loop.
+            timeout = max(60, int(options["max_seconds"] + options["interval_seconds"] + 30))
+            acquired = cache.add(LOCK_KEY, lock_token, timeout=timeout)
         except Exception as exc:  # A broken cache must not run two dispatchers.
             raise CommandError("Unable to acquire the timer dispatcher lock.") from exc
         if not acquired:
@@ -73,14 +53,12 @@ class Command(BaseCommand):
         try:
             while True:
                 close_old_connections()
-                stopped, claimed, flushed = self._pass(limit=options["limit"])
+                stopped, claimed, flushed = run_dispatch_pass(limit=options["limit"])
                 total_stopped += stopped
-                total_claimed += claimed if isinstance(claimed, int) else len(claimed)
+                total_claimed += len(claimed)
                 total_flushed += flushed
-                if not options["loop"] or time.monotonic() >= deadline:
-                    break
                 remaining = deadline - time.monotonic()
-                if remaining <= 0:
+                if not options["loop"] or remaining <= 0:
                     break
                 time.sleep(min(options["interval_seconds"], remaining))
             self.stdout.write(
@@ -94,7 +72,7 @@ class Command(BaseCommand):
             # a later process.  The get/delete pair is best effort; the TTL is
             # the hard safety boundary.
             try:
-                if cache.get(self.lock_key) == lock_token:
-                    cache.delete(self.lock_key)
+                if cache.get(LOCK_KEY) == lock_token:
+                    cache.delete(LOCK_KEY)
             except Exception:
                 pass

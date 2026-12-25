@@ -160,31 +160,23 @@ def rank_sessions(sessions, term, *, user=None, related=False, cutoff=None, outc
     """
     term = (term or "").strip()
     direct = keyword_sessions(sessions, term)
-    related_ids = []
-    if term and (related or best):
-        if user is None:
-            if outcome is not None:
-                outcome.requested = True
-        else:
-            from core.services.semantic_search import RelatedOutcome, related_session_ids
+    result = SessionSearch(sessions=sessions, direct=direct)
+    if not term or not (related or best):
+        return result
+    from core.services.semantic_search import SIMILARITY_FLOOR, RelatedOutcome, related_session_ids
 
-            if outcome is None:
-                outcome = RelatedOutcome()
-
-            # Counted, not previewed: every match above the cutoff, no cap.
-            related_ids = related_session_ids(
-                user, sessions, direct, term, limit=None, cutoff=cutoff, outcome=outcome, best=best
-            )
-            if not related:
-                related_ids = []
-    result = SessionSearch(sessions=sessions, direct=direct, related_ids=related_ids)
-    if best and outcome is not None and outcome.included:
+    if outcome is None:
+        outcome = RelatedOutcome()
+    related_ids = related_session_ids(
+        user, sessions, direct, term, outcome=outcome, cutoff=cutoff, best=best
+    )
+    if related:
+        result.related_ids = related_ids
+    if best and outcome.included:
         direct_ids = list(direct.order_by(*SESSION_ORDER).values_list("pk", flat=True))
         scores = outcome.session_scores
-        result.ordered_ids = sorted(direct_ids + related_ids, key=lambda pk: -scores.get(pk, -2))
+        result.ordered_ids = sorted(direct_ids + result.related_ids, key=lambda pk: -scores.get(pk, -2))
         matched = set(result.ordered_ids)
-        from core.services.semantic_search import SIMILARITY_FLOOR
-
         result.near_ids = sorted(
             (pk for pk, score in scores.items()
              if pk not in matched and SIMILARITY_FLOOR <= score < outcome.cutoff),

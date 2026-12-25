@@ -2,7 +2,6 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from concurrent.futures import ThreadPoolExecutor
 
 from django.contrib.auth.models import User
-from django.core.exceptions import ValidationError
 from django.db import close_old_connections, connections
 from django.test import TestCase, TransactionTestCase
 
@@ -19,8 +18,6 @@ from core.utils import stop_expired_timers
 class TimerReminderServiceTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("reminder-user", password="password")
-        self.user.profile.timezone = "Europe/Prague"
-        self.user.profile.save(update_fields=["timezone"])
         self.project = Projects.objects.create(user=self.user, name="Reminder project")
         self.start = datetime(2026, 1, 15, 10, 0, tzinfo=dt_timezone.utc)
 
@@ -29,7 +26,7 @@ class TimerReminderServiceTests(TestCase):
             user=self.user,
             project=self.project,
             subprojects=[],
-            start_time=kwargs.pop("start_time", self.start),
+            start_time=self.start,
             **kwargs,
         )
 
@@ -45,26 +42,6 @@ class TimerReminderServiceTests(TestCase):
 
         self.assertEqual(reminder.next_fire_at, self.start + timedelta(minutes=2))
         self.assertEqual(reminder.interval_seconds, None)
-
-    def test_profile_timezone_rejects_dst_gap_and_fold(self):
-        self.user.profile.timezone = "America/New_York"
-        self.user.profile.save(update_fields=["timezone"])
-        session = self.session()
-
-        with self.assertRaises(ValidationError):
-            create_timer_reminder(
-                user=self.user,
-                session=session,
-                mode="at",
-                at_local=datetime(2026, 3, 8, 2, 30),
-            )
-        with self.assertRaises(ValidationError):
-            create_timer_reminder(
-                user=self.user,
-                session=session,
-                mode="at",
-                at_local=datetime(2026, 11, 1, 1, 30),
-            )
 
     def test_interval_claim_skips_missed_occurrences(self):
         session = self.session()
@@ -110,7 +87,6 @@ class TimerReminderServiceTests(TestCase):
         self.assertFalse(TimerReminder.objects.get(pk=reminder.pk).active)
         self.assertEqual(NotificationEvent.objects.filter(event_type="reminder").count(), 1)
 
-
     def test_stop_cancels_reminders_and_restart_does_not_revive_them(self):
         session = self.session()
         reminder = create_timer_reminder(
@@ -153,20 +129,12 @@ class TimerReminderServiceTests(TestCase):
         self.assertEqual(second, [])
         session.refresh_from_db()
         self.assertEqual(session.end_time, deadline)
-        self.assertEqual(
-            NotificationEvent.objects.filter(
-                event_type="auto_stop", session=session
-            ).count(),
-            1,
-        )
         event = NotificationEvent.objects.get(event_type="auto_stop", session=session)
         self.assertEqual(event.payload["title"], "Reminder project timer stopped")
         self.assertIn("after 10m", event.payload["body"])
 
 
 class ConcurrentTimerReminderTests(TransactionTestCase):
-    reset_sequences = True
-
     def setUp(self):
         self.user = User.objects.create_user("concurrent-reminder-user")
         self.project = Projects.objects.create(

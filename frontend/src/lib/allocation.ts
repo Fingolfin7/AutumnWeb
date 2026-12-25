@@ -1,7 +1,7 @@
+import type { components } from "@/api/schema";
+
 /* The maths behind the "time split" editor: dividing a session's time across
-   its subprojects in whole percents, with rows that can be locked. Ported from
-   core/static/core/js/allocation_editor.js and kept free of React so the rules
-   can be tested.
+   its subprojects in whole percents, with rows that can be locked.
 
    Vocabulary: a *row* is one selected subproject with a percent `value` (whole
    number, 1..100) and a `locked` flag. The API stores the same thing as basis
@@ -24,18 +24,10 @@ export interface AllocationRow {
   locked: boolean;
 }
 
-/** The shape the API takes (SubprojectAllocationWrite). */
-export interface AllocationWrite {
-  subproject_id: number;
-  allocation_bp: number;
-}
+export type AllocationWrite = components["schemas"]["SubprojectAllocationWrite"];
 
-/** Segment colours, by row position (the old editor's palette). */
+/** Segment colours, by row position. */
 export const ALLOCATION_COLORS = ["#7896b8", "#7ca36a", "#b9a66a", "#9b83a7", "#4e9a8e", "#c98245"];
-
-export function clamp(value: number, low: number, high: number): number {
-  return Math.max(low, Math.min(high, value));
-}
 
 /* Largest-remainder split of `total` (rounded to a whole number) in
    proportion to `weights`. Equal split when every weight is zero. The result
@@ -44,9 +36,8 @@ export function distribute(total: number, weights: number[]): number[] {
   const count = weights.length;
   if (!count) return [];
   const whole = Math.max(0, Math.round(total));
-  const clean = weights.map((weight) => Math.max(0, weight));
-  const weightTotal = clean.reduce((sum, weight) => sum + weight, 0);
-  const raw = weightTotal ? clean.map((weight) => (whole * weight) / weightTotal) : clean.map(() => whole / count);
+  const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
+  const raw = weights.map((weight) => (weightTotal ? (whole * weight) / weightTotal : whole / count));
   const result = raw.map(Math.floor);
   const left = whole - result.reduce((sum, value) => sum + value, 0);
   const order = raw
@@ -57,7 +48,7 @@ export function distribute(total: number, weights: number[]): number[] {
 }
 
 /** 100% split as evenly as whole percents allow: 3 rows -> 34 / 33 / 33. */
-export function evenValues(count: number): number[] {
+function evenValues(count: number): number[] {
   return distribute(100, Array<number>(count).fill(1));
 }
 
@@ -77,12 +68,11 @@ export function distributePositive(total: number, weights: number[]): number[] {
    lower subproject id), never exceeding the stored total. With nothing stored
    the split is even.
 
-   Beyond the old editor: if the stored values add up to more than 100%
-   (sessions created before allocations existed carry 10000bp per subproject),
-   they are scaled back to 100% in proportion instead of showing "Total 200%",
-   which the API would refuse to save. */
+   Sessions created before allocations existed carry 10000bp per subproject:
+   more than 100% together, which the API would refuse to save, so those are
+   scaled back to 100% in proportion. */
 export function initialValues(items: AllocationItem[]): number[] {
-  const bps = items.map((item) => Number(item.bp || 0));
+  const bps = items.map((item) => item.bp ?? 0);
   const storedTotal = bps.reduce((sum, value) => sum + value, 0);
   if (!Math.round(storedTotal / 100)) return evenValues(items.length);
   if (storedTotal > 10000) return distributePositive(100, bps);
@@ -133,7 +123,7 @@ export function setRowValue(rows: AllocationRow[], index: number, rawValue: numb
   const available = 100 - lockedTotal(rows);
   const others = rows.map((candidate, candidateIndex) => ({ candidate, candidateIndex })).filter((item) => item.candidateIndex !== index && !item.candidate.locked);
   const maximum = Math.max(1, available - others.length);
-  const value = clamp(Math.round(rawValue || 1), 1, maximum);
+  const value = Math.max(1, Math.min(maximum, Math.round(rawValue || 1)));
   const next = rows.map((candidate) => ({ ...candidate }));
   next[index]!.value = value;
   if (others.length) {

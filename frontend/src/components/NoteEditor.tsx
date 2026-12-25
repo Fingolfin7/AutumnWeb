@@ -2,30 +2,11 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { faLink, faMicrophone } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "./Icon";
 
-/* The session note editor (session_note_editor.js + the markup the edit-
-   session and stop-timer templates wrap around it): a markdown toolbar
-   (bold, italic, link), speech dictation where the browser has it, and a
-   textarea, all in one bordered shell. Controlled: the caller owns the text.
-
-   Props
-     value, onChange   The note text. `onChange(next)` fires for typing,
-                       toolbar edits and dictation, always with the full text.
-                       A debounced autosave is the caller's business.
-     id                Textarea id (default generated); the label points at it.
-     label             Caption above the editor; default "Note", null for none
-                       (give the caller's own label `htmlFor={id}`).
-     placeholder       Default "Note".
-     rows              Textarea rows. Default: the stylesheet's 8rem minimum.
-     disabled, name, autoFocus, lang (dictation language; falls back to the
-                       page language, then the browser's)
-     onBlur            Plain textarea blur, e.g. to flush an autosave.
-     error             A message or list of messages shown as a field error.
-
-   Toolbar: B wraps the selection in **, I in *, the link button asks for a
-   URL and inserts [selected or "link text"](url). With nothing selected the
-   caret lands between the markers. Ctrl/Cmd+B and Ctrl/Cmd+I do the same.
-   Dictation inserts at the caret, replacing the selection, and keeps
-   listening across the browser's automatic stops until you press Stop. */
+/* The session note editor: a markdown toolbar (bold, italic, link), speech
+   dictation where the browser has it, and a textarea. A null `label` leaves
+   the caption to the caller. Dictation inserts at the caret, replacing the
+   selection, and keeps listening across the browser's automatic stops until
+   you press Stop. */
 
 export function NoteEditor({
   value,
@@ -34,11 +15,7 @@ export function NoteEditor({
   label = "Note",
   placeholder = "Note",
   rows,
-  disabled,
-  name,
   autoFocus,
-  lang,
-  onBlur,
   error,
 }: {
   value: string;
@@ -47,26 +24,20 @@ export function NoteEditor({
   label?: string | null;
   placeholder?: string;
   rows?: number;
-  disabled?: boolean;
-  name?: string;
   autoFocus?: boolean;
-  lang?: string;
-  onBlur?: () => void;
   error?: string | string[] | null;
 }) {
   const generated = useId();
   const textareaId = id ?? `note-${generated}`;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const supported = dictationSupported();
+  const supported = recognitionConstructor() !== undefined;
   const [status, setStatus] = useState(supported ? "" : "Dictation unavailable in this browser.");
   const [dictating, setDictating] = useState(false);
 
-  /* Latest callbacks for the dictation session, which outlives renders. */
+  /* Latest callback for the dictation session, which outlives renders. */
   const onChangeRef = useRef(onChange);
-  const langRef = useRef(lang);
   useEffect(() => {
     onChangeRef.current = onChange;
-    langRef.current = lang;
   });
 
   const dictation = useRef<Dictation | null>(null);
@@ -77,7 +48,6 @@ export function NoteEditor({
       emit: (next) => onChangeRef.current(next),
       setStatus,
       setDictating,
-      language: () => resolveRecognitionLanguage(textareaRef.current, langRef.current),
     });
     dictation.current = controller;
     return () => {
@@ -88,7 +58,7 @@ export function NoteEditor({
 
   const apply = (edit: (textarea: HTMLTextAreaElement) => void) => {
     const textarea = textareaRef.current;
-    if (!textarea || disabled) return;
+    if (!textarea) return;
     edit(textarea);
     onChange(textarea.value);
     textarea.focus();
@@ -96,8 +66,7 @@ export function NoteEditor({
 
   const wrap = (before: string, after: string) =>
     apply((textarea) => {
-      const start = textarea.selectionStart || 0;
-      const end = textarea.selectionEnd || 0;
+      const { selectionStart: start, selectionEnd: end } = textarea;
       const selected = textarea.value.slice(start, end);
       textarea.setRangeText(`${before}${selected}${after}`, start, end, "end");
       if (!selected) textarea.setSelectionRange(start + before.length, start + before.length);
@@ -105,9 +74,8 @@ export function NoteEditor({
 
   const insertLink = () => {
     const textarea = textareaRef.current;
-    if (!textarea || disabled) return;
-    const start = textarea.selectionStart || 0;
-    const end = textarea.selectionEnd || 0;
+    if (!textarea) return;
+    const { selectionStart: start, selectionEnd: end } = textarea;
     const selected = textarea.value.slice(start, end) || "link text";
     const url = window.prompt("Enter URL", "https://");
     if (!url) return;
@@ -134,20 +102,20 @@ export function NoteEditor({
       {label ? <label htmlFor={textareaId}>{label}</label> : null}
       <div className="note-editor-shell">
         <div className="note-editor-toolbar" role="toolbar" aria-label="Note formatting">
-          <button type="button" className="note-tool-button" title="Bold (Ctrl+B)" aria-label="Bold" disabled={disabled} onClick={() => wrap("**", "**")}>
+          <button type="button" className="note-tool-button" title="Bold (Ctrl+B)" aria-label="Bold" onClick={() => wrap("**", "**")}>
             <b>B</b>
           </button>
-          <button type="button" className="note-tool-button" title="Italic (Ctrl+I)" aria-label="Italic" disabled={disabled} onClick={() => wrap("*", "*")}>
+          <button type="button" className="note-tool-button" title="Italic (Ctrl+I)" aria-label="Italic" onClick={() => wrap("*", "*")}>
             <i>I</i>
           </button>
-          <button type="button" className="note-tool-button" title="Link" aria-label="Link" disabled={disabled} onClick={insertLink}>
+          <button type="button" className="note-tool-button" title="Link" aria-label="Link" onClick={insertLink}>
             <Icon icon={faLink} />
           </button>
           <span className="note-toolbar-divider" aria-hidden="true" />
           <button
             type="button"
             className={`note-tool-button dictate-button${dictating ? " listening" : ""}`}
-            disabled={disabled || !supported}
+            disabled={!supported}
             aria-pressed={supported ? dictating : undefined}
             onClick={() => dictation.current?.toggle()}
           >
@@ -158,15 +126,11 @@ export function NoteEditor({
         <textarea
           ref={textareaRef}
           id={textareaId}
-          name={name}
           value={value}
           rows={rows}
           placeholder={placeholder}
-          disabled={disabled}
           autoFocus={autoFocus}
-          lang={lang}
           onChange={(event) => onChange(event.target.value)}
-          onBlur={onBlur}
           onKeyDown={onKeyDown}
         />
       </div>
@@ -184,8 +148,7 @@ export function NoteEditor({
   );
 }
 
-/* ----- Dictation ---------------------------------------------------------
-   The Web Speech API is only in Chromium and Safari (webkit-prefixed). The
+/* The Web Speech API is only in Chromium and Safari (webkit-prefixed). The
    typings aren't in lib.dom, so the slice used here is declared. */
 
 interface RecognitionResult {
@@ -206,7 +169,7 @@ interface Recognition {
   abort(): void;
   onstart: (() => void) | null;
   onend: (() => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
   onresult: ((event: RecognitionEvent) => void) | null;
   onaudiostart: (() => void) | null;
   onsoundstart: (() => void) | null;
@@ -216,41 +179,11 @@ interface Recognition {
 type RecognitionConstructor = new () => Recognition;
 
 function recognitionConstructor(): RecognitionConstructor | undefined {
-  if (typeof window === "undefined") return undefined;
-  const w = window as unknown as { SpeechRecognition?: RecognitionConstructor; webkitSpeechRecognition?: RecognitionConstructor };
+  const w = window as { SpeechRecognition?: RecognitionConstructor; webkitSpeechRecognition?: RecognitionConstructor };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition;
 }
 
-export function dictationSupported(): boolean {
-  return recognitionConstructor() !== undefined;
-}
-
-/* "en" -> "en-US", "fr" -> "fr-FR", "pt-BR" stays. First usable of: the
-   textarea's/prop language, the page's, the browser's. */
-export function resolveRecognitionLanguage(textarea: HTMLTextAreaElement | null, lang?: string): string {
-  const candidates = [
-    lang,
-    textarea?.getAttribute("lang"),
-    typeof document !== "undefined" ? document.documentElement.lang : null,
-    typeof navigator !== "undefined" ? navigator.language : null,
-    typeof navigator !== "undefined" && navigator.languages?.length ? navigator.languages[0] : null,
-  ];
-  for (const candidate of candidates) {
-    const normalized = candidate ? String(candidate).trim() : "";
-    if (!normalized) continue;
-    if (/^[a-z]{2}$/i.test(normalized)) {
-      return normalized.toLowerCase() === "en" ? "en-US" : `${normalized.toLowerCase()}-${normalized.toUpperCase()}`;
-    }
-    return normalized;
-  }
-  return "en-US";
-}
-
-function joinTranscriptParts(left: string, right: string): string {
-  if (!left) return right || "";
-  if (!right) return left;
-  return `${left} ${right}`.trim();
-}
+const joinTranscriptParts = (left: string, right: string) => [left, right].filter(Boolean).join(" ");
 
 interface Dictation {
   toggle(): void;
@@ -262,7 +195,6 @@ function createDictation(deps: {
   emit: (value: string) => void;
   setStatus: (message: string) => void;
   setDictating: (value: boolean) => void;
-  language: () => string;
 }): Dictation {
   const Ctor = recognitionConstructor()!;
   const recognition = new Ctor();
@@ -285,10 +217,10 @@ function createDictation(deps: {
     }
   };
 
-  const setIdle = (message: string) => {
+  const setIdle = () => {
     listening = false;
     deps.setDictating(false);
-    deps.setStatus(finalStatus || message);
+    deps.setStatus(finalStatus || "Dictation stopped.");
   };
 
   const resetTranscript = () => {
@@ -298,11 +230,11 @@ function createDictation(deps: {
     finalStatus = "";
   };
 
-  const stop = (message?: string) => {
+  const stop = () => {
     shouldListen = false;
     clearRestart();
     if (listening) recognition.stop();
-    else setIdle(message || "Dictation stopped.");
+    else setIdle();
   };
 
   /* Insert the transcript so far at the caret captured when it began; each
@@ -314,7 +246,7 @@ function createDictation(deps: {
       anchorStart = textarea.selectionStart || textarea.value.length;
       anchorEnd = textarea.selectionEnd || anchorStart;
     }
-    const transcript = joinTranscriptParts(committed, interim || "").trim();
+    const transcript = joinTranscriptParts(committed, interim);
     if (!transcript) return;
     const start = anchorStart;
     const end = anchorEnd;
@@ -336,7 +268,7 @@ function createDictation(deps: {
   recognition.onend = () => {
     clearRestart();
     if (!shouldListen) {
-      setIdle("Dictation stopped.");
+      setIdle();
       resetTranscript();
       return;
     }
@@ -354,24 +286,22 @@ function createDictation(deps: {
   recognition.onspeechend = () => deps.setStatus("Speech ended. Processing...");
 
   recognition.onerror = (event) => {
-    const code = event?.error ?? "unknown";
+    const code = event.error;
     if (code === "no-speech") {
       deps.setStatus("No speech detected. Keep talking or try again.");
       return;
     }
     if (code === "aborted") {
       finalStatus = "Dictation stopped.";
-      setIdle("Dictation stopped.");
+      setIdle();
       resetTranscript();
       return;
     }
-    if (code === "not-allowed" || code === "service-not-allowed") {
-      finalStatus = "Microphone access was blocked. Please allow microphone permissions and try again.";
-      stop(finalStatus);
-      return;
-    }
-    finalStatus = `Dictation error (${code}). Please try again.`;
-    stop(finalStatus);
+    finalStatus =
+      code === "not-allowed" || code === "service-not-allowed"
+        ? "Microphone access was blocked. Please allow microphone permissions and try again."
+        : `Dictation error (${code}). Please try again.`;
+    stop();
   };
 
   recognition.onresult = (event) => {
@@ -393,12 +323,12 @@ function createDictation(deps: {
   return {
     toggle() {
       if (shouldListen) {
-        stop("Dictation stopped.");
+        stop();
         return;
       }
       resetTranscript();
       shouldListen = true;
-      recognition.lang = deps.language();
+      recognition.lang = document.documentElement.lang;
       try {
         recognition.start();
       } catch {

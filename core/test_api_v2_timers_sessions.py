@@ -1,11 +1,13 @@
 from datetime import datetime, timedelta, timezone as datetime_timezone
 from uuid import uuid4
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 from freezegun import freeze_time
 from rest_framework.test import APIClient
 
@@ -26,11 +28,6 @@ class V2TimersSessionsTests(TestCase):
             user=self.user,
             parent_project=self.project,
             name="Alpha",
-        )
-        self.subproject_b = SubProjects.objects.create(
-            user=self.user,
-            parent_project=self.project,
-            name="Beta",
         )
         self.other_user = User.objects.create_user(
             username="v2-other", email="v2-other@example.com"
@@ -63,7 +60,6 @@ class V2TimersSessionsTests(TestCase):
             start_time=end - timedelta(minutes=30),
             end_time=end,
             note=note,
-            is_active=False,
         )
 
     def test_unchanged_timer_poll_skips_allocations_and_readings(self):
@@ -161,7 +157,6 @@ class V2TimersSessionsTests(TestCase):
             project=self.project,
             start_time=start,
             end_time=start + timedelta(minutes=20),
-            is_active=False,
         )
         response = self.client.post(
             reverse("api_v2:timer-stop", args=[stopped.id]),
@@ -186,7 +181,6 @@ class V2TimersSessionsTests(TestCase):
             user=self.user,
             project=self.project,
             start_time=start,
-            is_active=True,
         )
         response = self.client.post(
             reverse("api_v2:timer-stop", args=[active.id]),
@@ -233,9 +227,7 @@ class V2TimersSessionsTests(TestCase):
 
     def test_sessions_list_pagination_order_notes_and_subproject_filter(self):
         tied_end = datetime(2026, 7, 15, 10, 0, tzinfo=UTC)
-        older = self._create_completed(
-            end=tied_end - timedelta(hours=1), note="older"
-        )
+        self._create_completed(end=tied_end - timedelta(hours=1), note="older")
         tied_first = self._create_completed(end=tied_end, note="first")
         tied_second = self._create_completed(
             end=tied_end,
@@ -263,8 +255,6 @@ class V2TimersSessionsTests(TestCase):
         self.assertEqual(response.json()["total"], 1)
         self.assertEqual(response.json()["sessions"][0]["id"], tied_second.id)
         self.assertEqual(response.json()["sessions"][0]["note"], "second")
-        self.assertNotEqual(older.id, tied_first.id)
-
 
     @freeze_time("2026-11-01 12:00:00")
     def test_naive_start_stop_and_edit_times_are_explicitly_utc(self):
@@ -328,7 +318,26 @@ class V2TimersSessionsTests(TestCase):
             {item["id"] for item in response.json()["sessions"]},
             {sessions[1].id, sessions[2].id},
         )
+        # The middleware must not leave the account's zone active on the thread.
+        self.assertEqual(timezone.get_current_timezone_name(), settings.TIME_ZONE)
 
+    def test_stale_if_match_on_a_session_edit_returns_the_current_row(self):
+        session = self._create_completed(end=datetime(2026, 7, 16, 9, 30, tzinfo=UTC))
+        url = reverse("api_v2:session-detail", args=[session.id])
+        ok = self.client.patch(
+            url, {"note": "first"}, format="json", HTTP_IF_MATCH="1"
+        )
+        self.assertEqual(ok.status_code, 200, ok.content)
+        self.assertEqual(ok.json()["version"], 2)
+
+        stale = self.client.patch(
+            url, {"note": "stale"}, format="json", HTTP_IF_MATCH="1"
+        )
+        self.assertEqual(stale.status_code, 409)
+        error = stale.json()["error"]
+        self.assertEqual(error["code"], "version_conflict")
+        self.assertEqual(error["details"]["current"]["version"], 2)
+        self.assertEqual(error["details"]["current"]["note"], "first")
 
     @freeze_time("2026-07-16 12:00:00")
     def test_validation_errors_for_ranges_future_and_foreign_resources(self):
@@ -379,3 +388,4 @@ class V2TimersSessionsTests(TestCase):
             format="json",
         )
         self.assertEqual(future_track.status_code, 400)
+        self.assertFalse(Sessions.objects.filter(user=self.user).exists())

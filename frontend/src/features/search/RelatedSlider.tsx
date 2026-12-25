@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router";
 import { SimilaritySlider } from "./SimilaritySlider";
-import { summaryScale, type RelatedSummary } from "./api";
+import type { RelatedSummary } from "./api";
 import { similarityParam } from "./similarity";
 
 /* The page-mode Related slider (Sessions, Projects): folded into its readout
@@ -20,7 +20,7 @@ export function RelatedSlider({ summary, loading }: { summary: RelatedSummary; l
       collapsible
       value={summary.similarity}
       defaultValue={summary.default}
-      scale={summaryScale(summary)}
+      scale={summary}
       counts={summary.counts}
       best={summary.best}
       loading={loading}

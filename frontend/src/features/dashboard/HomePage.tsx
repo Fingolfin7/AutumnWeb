@@ -16,9 +16,7 @@ import { OnThisDay } from "./OnThisDay";
 import { ProjectHealth } from "./ProjectHealth";
 import { useDashboard, useRefreshOnRunningChange, useTimeline, type Dashboard, type TimelineRange } from "./api";
 
-/* Home (dashboard.html): quick stats, the focus deck of running timers
-   (when there are any), the day timeline, recent sessions, commitments and activity.
-   One /dashboard/ request paints everything; running timers then come from
+/* One /dashboard/ request paints everything; running timers then come from
    the shared, polled timers query so they stay live. */
 export default function HomePage() {
   const dashboard = useDashboard();
@@ -67,9 +65,7 @@ function HomeContent({ data }: { data: Dashboard }) {
           </div>
           <div className="stat">
             <p className="stat-label">Current streak</p>
-            <p className="stat-value text-red">
-              {data.daily_streak.current_streak} day{data.daily_streak.current_streak === 1 ? "" : "s"}
-            </p>
+            <p className="stat-value text-red">{pluralize(data.daily_streak.current_streak, "day")}</p>
           </div>
         </section>
       </div>

@@ -884,22 +884,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v2/recommendations/usage/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["recommendations_usage_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v2/reports/charts/": {
         parameters: {
             query?: never;
@@ -1170,22 +1154,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["timers_partial_update"];
-        trace?: never;
-    };
-    "/api/v2/timers/{session_id}/reminders/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["timers_reminders_retrieve"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v2/timers/{session_id}/reminders/{reminder_id}": {
@@ -2093,14 +2061,6 @@ export interface components {
         InsightStreamRequest: {
             /** Format: uuid */
             chat_id?: string;
-            /** @description Answer this chat's final saved question with its original attachments. */
-            answer_message_id?: number;
-            message: string;
-            /** @description Files uploaded with POST /api/v2/insights/attachments/ to send with this message. */
-            attachment_ids?: string[];
-            provider?: string;
-            model?: string;
-            reasoning_effort?: string;
             search?: string;
             related?: boolean;
             /**
@@ -2119,6 +2079,14 @@ export interface components {
             tags?: number[];
             include_projects?: number[];
             exclude_projects?: number[];
+            /** @description Answer this chat's final saved question with its original attachments. */
+            answer_message_id?: number;
+            message: string;
+            /** @description Files uploaded with POST /api/v2/insights/attachments/ to send with this message. */
+            attachment_ids?: string[];
+            provider?: string;
+            model?: string;
+            reasoning_effort?: string;
         };
         InsightUsage: {
             prompt?: number;
@@ -2400,7 +2368,6 @@ export interface components {
         PreferenceContext: {
             id: number;
             name: string;
-            color: string | null;
         };
         PreferencesResponse: {
             timezone: string;
@@ -2429,7 +2396,6 @@ export interface components {
             avatar_url: string;
             background: components["schemas"]["Background"];
             configured_api_keys: components["schemas"]["ConfiguredApiKeys"];
-            openai_source: (components["schemas"]["OpenaiSourceEnum"] | components["schemas"]["NullEnum"]) | null;
             contexts: components["schemas"]["PreferenceContext"][];
         };
         ProjectCreateRequest: {
@@ -2446,7 +2412,7 @@ export interface components {
         };
         ProjectDetailResource: {
             id: number;
-            version?: number;
+            version: number;
             name: string;
             /** Format: date */
             due_date: string | null;
@@ -2477,7 +2443,7 @@ export interface components {
         };
         ProjectListItem: {
             id: number;
-            version?: number;
+            version: number;
             name: string;
             /** Format: date */
             due_date: string | null;
@@ -2562,7 +2528,7 @@ export interface components {
         };
         ProjectResource: {
             id: number;
-            version?: number;
+            version: number;
             name: string;
             /** Format: date */
             due_date: string | null;
@@ -2626,38 +2592,6 @@ export interface components {
             /** Format: uri */
             endpoint: string;
         };
-        RecommendationCacheHit: {
-            provider: string;
-            count: number;
-        };
-        RecommendationUsageRequest: {
-            /** @default 7 */
-            days?: number;
-        };
-        RecommendationUsageResponse: {
-            days: number;
-            summary: components["schemas"]["RecommendationUsageSummary"][];
-            cache_hits: components["schemas"]["RecommendationCacheHit"][];
-        };
-        RecommendationUsageSummary: {
-            provider_label: string;
-            provider: string;
-            model: string | null;
-            effort: string | null;
-            auth_route: string | null;
-            calls: number;
-            failures: number;
-            known_usage: number;
-            known_cost: number;
-            input_total: number | null;
-            cached_total: number | null;
-            output_total: number | null;
-            reasoning_total: number | null;
-            /** Format: decimal */
-            cost_total: string | null;
-            /** Format: double */
-            average_ms: number | null;
-        };
         /**
          * @description * `included` - included
          *     * `unavailable` - unavailable
@@ -2681,8 +2615,6 @@ export interface components {
             count: number;
             /** Format: double */
             best: number | null;
-            /** Format: double */
-            loosen_to: number | null;
         };
         RelatedSummaryMark: {
             label: string;
@@ -3014,7 +2946,7 @@ export interface components {
         };
         SubprojectResource: {
             id: number;
-            version?: number;
+            version: number;
             name: string;
             /** Format: date-time */
             completed_at: string | null;
@@ -3181,10 +3113,6 @@ export interface components {
             /** Format: date-time */
             at?: string;
             message?: string;
-        };
-        TimerReminderList: {
-            count: number;
-            reminders: components["schemas"]["TimerReminder"][];
         };
         /**
          * @description * `after` - after
@@ -4170,7 +4098,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Server-sent events. Emits chat (chat identifiers/URLs), delta (content fragment), done (final content, rendered HTML, sources, usage and model), error, plus keep-alive comment lines. */
+            /** @description Server-sent events. Emits chat (chat ID), delta (content fragment), done (final content, rendered HTML, sources, usage and model), error, plus keep-alive comment lines. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5089,8 +5017,6 @@ export interface operations {
                 /** @description Latest project start date (inclusive). */
                 end_date?: string;
                 exclude_project_ids?: string;
-                /** @description Accepted for project-list query parity; this summary always describes related-only matches. */
-                related?: boolean;
                 search?: string;
                 /** @description Cutoff whose related-only count is returned in count. Defaults to the account setting. */
                 similarity?: number;
@@ -5282,31 +5208,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TimerSuggestionGroups"];
-                };
-            };
-        };
-    };
-    recommendations_usage_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["RecommendationUsageRequest"];
-                "application/x-www-form-urlencoded": components["schemas"]["RecommendationUsageRequest"];
-                "multipart/form-data": components["schemas"]["RecommendationUsageRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecommendationUsageResponse"];
                 };
             };
         };
@@ -5811,8 +5712,6 @@ export interface operations {
                 ids?: string;
                 note_snippet?: string;
                 project_ids?: string;
-                /** @description Accepted for session-list query parity; this summary always describes related-only matches. */
-                related?: boolean;
                 /** @description Search project names, assigned subproject names and session notes. Every word must appear (in any of them, in any order); put a phrase in double quotes to match it as written. Common words such as "it" and "the" are ignored. */
                 search?: string;
                 /** @description Cutoff whose related-only count is returned in count. Defaults to the account setting. */
@@ -6132,27 +6031,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionResource"];
-                };
-            };
-        };
-    };
-    timers_reminders_retrieve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TimerReminderList"];
                 };
             };
         };

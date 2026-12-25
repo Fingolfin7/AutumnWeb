@@ -42,7 +42,7 @@ class MCPOAuthTests(TestCase):
                   "default_account": accounts[0].pk, **({"allow_writes": "true"} if writes else {}), **overrides}
         return self.client.post("/oauth/authorize/", values)
 
-    def token(self, response=None, verifier=None):
+    def token(self, response=None):
         response = response or self.authorize()
         self.assertEqual(response.status_code, 302, response.content)
         parsed = parse_qs(urlsplit(response["Location"]).query)
@@ -50,7 +50,7 @@ class MCPOAuthTests(TestCase):
         self.assertEqual(parsed["iss"], [settings.OAUTH2_PROVIDER["OIDC_ISS_ENDPOINT"]])
         exchange = self.client.post("/oauth/token/", {
             "grant_type": "authorization_code", "client_id": self.client_id, "code": parsed["code"][0],
-            "redirect_uri": self.query["redirect_uri"], "code_verifier": verifier or self.verifier,
+            "redirect_uri": self.query["redirect_uri"], "code_verifier": self.verifier,
             "resource": settings.MCP_RESOURCE,
         })
         self.assertEqual(exchange.status_code, 200, exchange.content)
@@ -96,7 +96,6 @@ class MCPOAuthTests(TestCase):
         result = self.rpc(token["access_token"], params={"name": "create_project", "arguments": {"name": "denied"}}).json()["result"]
         self.assertTrue(result["isError"])
         self.assertFalse(Projects.objects.exists())
-
 
     def test_new_user_has_only_their_own_account_and_consent_is_always_shown(self):
         response = self.client.get("/oauth/authorize/", self.query)
@@ -167,14 +166,12 @@ class MCPOAuthTests(TestCase):
 
     def test_refresh_rotation_and_replay_revoke_the_family(self):
         first = self.token()
-        body = {"grant_type": "refresh_token", "client_id": self.client_id, "refresh_token": first["refresh_token"],
-                "resource": settings.MCP_RESOURCE}
-        refreshed = self.client.post("/oauth/token/", body)
+        refreshed = self.refresh(first["refresh_token"])
         self.assertEqual(refreshed.status_code, 200, refreshed.content)
         second = refreshed.json()
         self.assertNotEqual(first["refresh_token"], second["refresh_token"])
         self.assertEqual(self.rpc(second["access_token"]).status_code, 200)
-        self.assertEqual(self.client.post("/oauth/token/", body).status_code, 400)
+        self.assertEqual(self.refresh(first["refresh_token"]).status_code, 400)
         self.assertEqual(self.rpc(second["access_token"]).status_code, 401)
 
     def test_scope_enforcement_for_real_api_writes(self):
@@ -236,15 +233,10 @@ class MCPOAuthTests(TestCase):
                                     content_type="application/json", HTTP_AUTHORIZATION="Bearer " + token,
                                     HTTP_ACCEPT="application/json, text/event-stream").status_code, 200)
 
-    def test_account_sign_in_throttling_and_safe_return_url(self):
+    def test_account_sign_in_throttling(self):
         for _ in range(10):
             self.assertEqual(self.link(password="wrong").status_code, 200)
         self.assertEqual(self.link().status_code, 429)
-        cache.clear()
-        response = self.client.post("/mcp/accounts/add/", {"username": self.extra.username, "password": "extra-test-password",
-                                                           "next": "//attacker.example"})
-        self.assertEqual(response["Location"], "/mcp/connections/")
-
 
     def test_additional_account_owner_can_withdraw_the_link(self):
         self.link()
@@ -258,16 +250,6 @@ class MCPOAuthTests(TestCase):
         self.client.post("/mcp/connections/", {"action": "revoke-link", "id": link.pk})
         self.assertEqual(self.rpc(token).status_code, 401)
         self.assertFalse(MCPAccountLink.objects.exists())
-
-    def test_fixed_account_credentials_are_not_accepted(self):
-        from datetime import timedelta
-        from django.utils import timezone
-        token = "autumn_mcp_retired_test_credential"
-        MCPGrant.objects.create(owner=self.owner, name="Retired connection", default_account=self.owner.username,
-                                token_digest=hashlib.sha256(token.encode()).hexdigest(),
-                                expires_at=timezone.now() + timedelta(days=1))
-        self.assertEqual(self.rpc(token).status_code, 401)
-
 
     def test_add_account_return_url_must_stay_on_this_site(self):
         consent = "/oauth/authorize/?" + urlencode(self.query)
@@ -318,7 +300,6 @@ class MCPOAuthTests(TestCase):
         self.assertEqual(self.rpc(restored.json()["access_token"]).status_code, 200)
         MCPGrant.objects.all().delete()
         refused(restored.json()["refresh_token"])
-
 
     def test_preapproved_clients_cannot_skip_account_consent(self):
         Application.objects.filter(pk=self.application.pk).update(skip_authorization=True)

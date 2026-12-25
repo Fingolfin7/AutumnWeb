@@ -1,10 +1,8 @@
-
 from django.contrib import admin
 from django.contrib.auth.models import User
-from django.test import Client, TestCase
+from django.test import TestCase
 from django.urls import reverse
 
-from core.admin import CommitmentAdmin
 from core.models import Commitment, Projects
 from core.services import CommitmentEditService
 
@@ -12,7 +10,7 @@ from core.services import CommitmentEditService
 class CommitmentWriteClosureTests(TestCase):
     def test_admin_definition_fields_are_readonly_and_submission_cannot_change(self):
         superuser = User.objects.create_superuser(
-            username="closure-admin", password="testpass", email="admin@example.com"
+            username="closure-admin", email="admin@example.com"
         )
         project = Projects.objects.create(user=superuser, name="Admin Closure")
         commitment = CommitmentEditService.create(
@@ -20,7 +18,6 @@ class CommitmentWriteClosureTests(TestCase):
             {"aggregation_type": "project", "project": project, "target": 60},
         )
         model_admin = admin.site._registry[Commitment]
-        self.assertIsInstance(model_admin, CommitmentAdmin)
         for field in (
             "aggregation_type",
             "project",
@@ -38,9 +35,8 @@ class CommitmentWriteClosureTests(TestCase):
             self.assertIn(field, model_admin.readonly_fields)
         self.assertEqual(model_admin.list_editable, ())
 
-        client = Client()
-        client.login(username=superuser.username, password="testpass")
-        response = client.post(
+        self.client.force_login(superuser)
+        response = self.client.post(
             reverse("admin:core_commitment_change", args=[commitment.pk]),
             {"target": 999, "_save": "Save"},
         )

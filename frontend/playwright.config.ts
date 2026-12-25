@@ -54,8 +54,6 @@ export default defineConfig({
       use: {
         ...devices["Pixel 5"],
         viewport: { width: 390, height: 844 },
-        isMobile: true,
-        hasTouch: true,
         storageState: STORAGE_STATE,
       },
     },

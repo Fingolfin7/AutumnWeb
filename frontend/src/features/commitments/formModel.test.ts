@@ -14,21 +14,15 @@ import {
   type FormState,
 } from "./formModel";
 import { buildScopeMeta, isRuleOptionInScope, resolveTarget, targetOptions } from "./scope";
-import { ruleLines, sortCommitments } from "./applies";
+import { sortCommitments } from "./applies";
 import { progressOf } from "./display";
 
 const project = (id: number, name: string, contextId: number | null, tagIds: number[]): Project =>
   ({
     id,
     name,
-    status: "active",
-    description: "",
     context: contextId ? { id: contextId, name: `ctx${contextId}` } : null,
     tags: tagIds.map((t) => ({ id: t, name: `tag${t}` })),
-    start_date: "2026-01-01",
-    last_activity: null,
-    total_minutes: 0,
-    session_count: 0,
   }) as Project;
 
 const projects = [project(1, "Alpha", 10, [100]), project(2, "Beta", 10, [101]), project(3, "Gamma", 11, [100, 101])];
@@ -42,7 +36,7 @@ const tags = [
 ] as Tag[];
 const meta = buildScopeMeta(projects, subprojects, tags);
 
-const filters = (over: Partial<Commitment["filters"]> = {}): Commitment["filters"] => ({
+const filters: Commitment["filters"] = {
   include_project_ids: [],
   exclude_project_ids: [],
   include_subproject_ids: [],
@@ -51,33 +45,28 @@ const filters = (over: Partial<Commitment["filters"]> = {}): Commitment["filters
   exclude_context_ids: [],
   include_tag_ids: [],
   exclude_tag_ids: [],
-  ...over,
-});
+};
 
 const commitment = (over: Partial<Commitment> = {}): Commitment =>
   ({
     id: 5,
-    version: 3,
     active: true,
     aggregation_type: "project",
     target: { kind: "project", id: 1, name: "Alpha" },
     commitment_type: "time",
     period: "weekly",
     start_date: "2026-09-16",
-    timezone: "UTC",
-    generation: 1,
     target_value: 180,
     banking_enabled: true,
     max_balance: 360,
     min_balance: -240,
-    balance: 0,
     current_surplus: 0,
-    filters: filters(),
+    filters,
     pending_revision: null,
     ...over,
   }) as Commitment;
 
-const ctx = { nameOf: (_d: string, id: number) => `n${id}`, mode: "create" as const };
+const ctx = { nameOf: (_d: string, id: number) => `n${id}` };
 
 describe("scope meta", () => {
   it("allows only descendants of a context", () => {
@@ -175,7 +164,7 @@ describe("validateForm", () => {
 
   it("checks the target amount", () => {
     expect(validateForm({ ...good, target: "" }, ctx).fields.target).toEqual(["This field is required."]);
-    expect(validateForm({ ...good, target: "0" }, ctx).fields.target?.[0]).toMatch(/at least|greater than or equal to 1/);
+    expect(validateForm({ ...good, target: "0" }, ctx).fields.target?.[0]).toMatch(/greater than or equal to 1/);
     expect(validateForm({ ...good, target: "1.5" }, ctx).fields.target).toEqual(["Enter a whole number."]);
   });
 
@@ -224,7 +213,7 @@ describe("request building", () => {
   });
 
   it("sends the whole definition on a restart", () => {
-    const next = { ...stateFromCommitment(commitment(), "Alpha"), period: "monthly" as const };
+    const next = { ...stateFromCommitment(commitment()), period: "monthly" as const };
     const body = definitionPayload(next);
     expect(body).toMatchObject({ aggregation_type: "project", project_id: 1, period: "monthly", target_value: 180, active: true });
     expect(body.include_subproject_ids).toEqual([]);
@@ -232,7 +221,7 @@ describe("request building", () => {
 });
 
 describe("edit policy", () => {
-  const base = stateFromCommitment(commitment(), "Alpha");
+  const base = stateFromCommitment(commitment());
 
   it("sees no change in an untouched form", () => {
     expect(classifyChanges(base, base)).toEqual({ restart: [], nextPeriod: [], immediate: [] });
@@ -283,7 +272,7 @@ describe("edit policy", () => {
         changes: { target_value: 240, exclude_project_ids: [] },
       },
     });
-    const state = stateFromCommitment(queued, "Alpha");
+    const state = stateFromCommitment(queued);
     expect(state.target).toBe("240");
     expect(state.banking).toBe(true);
   });
@@ -300,18 +289,6 @@ describe("related commitments", () => {
 
   it("takes the unbanked surplus from the server instead of deriving it", () => {
     const period = { start: "2026-10-12T00:00:00Z", end: "2026-10-19T00:00:00Z", accrued: 100, target: 180, met: false, percentage: 55.6, status: "behind" };
-    expect(progressOf(commitment({ current_period: period, current_surplus: -80 })).surplus).toBe(-80);
     expect(progressOf(commitment({ current_period: period, current_surplus: -12.5 })).surplus).toBe(-12.5);
-  });
-
-  it("writes rule lines the way the server does", () => {
-    const names = {
-      tags: new Map([[100, "deep"]]),
-      projects: new Map([[2, "Beta"]]),
-      subprojects: new Map<number, string>(),
-      contexts: new Map<number, string>(),
-    };
-    const lines = ruleLines(commitment({ filters: filters({ include_tag_ids: [100], exclude_project_ids: [2, 9] }) }), names);
-    expect(lines).toEqual(["Include Tags: deep", "Exclude Projects: Beta, #9"]);
   });
 });

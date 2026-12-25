@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { buildSavedOffline, discardTimers, pickProject, toasts, trackErrors } from "./helpers";
+import { buildSavedOffline, csrfHeaders, discardTimers, pickProject, toasts, trackErrors } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await discardTimers(page);
@@ -23,12 +23,11 @@ test("timer lifecycle: start, see it running, stop with a note, find the session
   await expect(card.getByText("Running", { exact: true })).toBeVisible();
 
   await page.goto("/");
-  await expect(page.getByRole("article", { name: "Running timer: Garden Planner App" })).toBeVisible();
+  await expect(card).toBeVisible();
 
   await page.goto("/timers/");
-  const runningCard = page.getByRole("article", { name: "Running timer: Garden Planner App" });
-  await runningCard.getByRole("textbox", { name: "Session note" }).fill(note);
-  await runningCard.getByRole("link", { name: "Stop" }).click();
+  await card.getByRole("textbox", { name: "Session note" }).fill(note);
+  await card.getByRole("link", { name: "Stop" }).click();
   await expect(page).toHaveURL(/\/stop_timer\/\d+\/$/);
   await expect(page.getByRole("textbox", { name: "Note", exact: true })).toHaveValue(note);
   const end = page.locator("#id_end_time");
@@ -78,8 +77,6 @@ test.describe("offline", () => {
   test("a timer started offline is saved, then synced when the connection returns", async ({ page, context }) => {
     // Load the app online so the service worker, the build and the project list are cached.
     await page.goto("/timers/");
-    await page.evaluate(() => navigator.serviceWorker.ready);
-    await page.reload();
     await buildSavedOffline(page);
     await page.goto("/start_timer/");
     await expect(page.getByRole("combobox", { name: "Project" })).toBeVisible();
@@ -104,8 +101,6 @@ test.describe("offline", () => {
   test("a project created offline can take a timer before it syncs, and syncs once", async ({ page, context }, testInfo) => {
     const name = `Bouldering ${testInfo.project.name} ${testInfo.retry}.${testInfo.repeatEachIndex}`;
     await page.goto("/create_project/");
-    await page.evaluate(() => navigator.serviceWorker.ready);
-    await page.reload();
     await buildSavedOffline(page);
     await page.waitForLoadState("networkidle");
 
@@ -135,8 +130,6 @@ test.describe("offline", () => {
     const note = `Logged with no signal ${testInfo.project.name} ${testInfo.retry}.${testInfo.repeatEachIndex}`;
     // Online first, so the pages used below, the timers and the session list are saved on the device.
     await page.goto("/timers/");
-    await page.evaluate(() => navigator.serviceWorker.ready);
-    await page.reload();
     await buildSavedOffline(page);
     await page.getByRole("link", { name: "Sessions" }).first().click();
     await expect(page.getByRole("region", { name: "Sessions" })).toBeVisible();
@@ -189,10 +182,9 @@ test("a timer started outside the active context is announced, and Show all reve
     expect(problems()).toEqual([]);
   } finally {
     // The switch is saved on the profile: leave the demo account on all contexts.
-    const csrf = (await page.context().cookies()).find((c) => c.name === "csrftoken")?.value ?? "";
     await page.request.patch("/api/v2/me/preferences/", {
       data: { active_context_id: null },
-      headers: { "X-CSRFToken": csrf },
+      headers: await csrfHeaders(page),
     });
   }
 });

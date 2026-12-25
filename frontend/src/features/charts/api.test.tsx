@@ -1,15 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { CHART_STALE, fetchChart, parseRelatedHeader, semanticSearchAvailable, useChartData } from "./api";
-import { buildChartQuery, EMPTY_FILTERS, type ChartQuery } from "./filters";
+import { fetchChart, parseRelatedHeader, semanticSearchAvailable, useChartData } from "./api";
+import { buildChartQuery, EMPTY_FILTERS } from "./filters";
+import type { ChartQuery } from "./payloads";
 
-/* Ported from scripts/tests/charts_related.test.cjs: the "Including related"
-   pill must follow the chart on screen. Its state is the X-Autumn-Related of
-   the response, kept with the cached payload, and a response that arrives for
-   an older render must never overwrite the current one. */
+/* The "Including related" pill must follow the chart on screen. Its state is
+   the X-Autumn-Related of the response, kept with the cached payload, and a
+   response that arrives for an older render must never overwrite the current
+   one. */
 const GET = vi.hoisted(() => vi.fn());
-vi.mock("@/api/client", () => ({ api: { GET }, unwrap: vi.fn() }));
+vi.mock("@/api/client", async (actual) => ({ ...(await actual<object>()), api: { GET } }));
 
 interface Pending {
   query: ChartQuery;
@@ -72,7 +73,6 @@ it("a cached chart shows its own related state", async () => {
   hook.rerender({ query: related("pie") });
   await waitFor(() => expect(hook.result.current.data?.related).toBe("included"));
   expect(pending).toHaveLength(2); // served from the cache
-  expect(CHART_STALE).toBeGreaterThan(0);
 });
 
 it("a late response for an older chart does not change the pill", async () => {

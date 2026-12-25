@@ -1,4 +1,3 @@
-import copy
 import json
 import os
 import tempfile
@@ -9,7 +8,6 @@ from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
-from core.importer import run_import
 from core.models import Context, Projects, Sessions, SubProjects
 
 
@@ -53,10 +51,9 @@ class SessionUuidTests(TestCase):
             user=self.user, name='UUID Project'
         )
 
-
     def test_user_and_uuid_are_unique_together(self):
         first = Sessions.objects.create(
-            user=self.user, project=self.project, is_active=True
+            user=self.user, project=self.project
         )
 
         with self.assertRaises(IntegrityError), transaction.atomic():
@@ -64,7 +61,6 @@ class SessionUuidTests(TestCase):
                 user=self.user,
                 project=self.project,
                 uuid=first.uuid,
-                is_active=True,
             )
 
 
@@ -72,9 +68,6 @@ class ImportCommandConsolidationTests(TestCase):
     def setUp(self):
         self.command_user = User.objects.create_user(
             username='command-import', email='command-import@example.com'
-        )
-        self.shared_user = User.objects.create_user(
-            username='shared-import', email='shared-import@example.com'
         )
 
     def write_payload(self, payload):
@@ -86,93 +79,51 @@ class ImportCommandConsolidationTests(TestCase):
         self.addCleanup(lambda: os.path.exists(filepath) and os.unlink(filepath))
         return filepath
 
-    def call_import(self, user, payload, *args, **options):
-        filepath = self.write_payload(payload)
-        output = StringIO()
+    def call_import(self, payload, *args, **options):
         call_command(
-            'import', user.username, filepath, *args, stdout=output, **options
+            'import',
+            self.command_user.username,
+            self.write_payload(payload),
+            *args,
+            stdout=StringIO(),
+            **options,
         )
-        return output.getvalue()
 
-    def database_state(self, user):
-        projects = []
-        for project in Projects.objects.filter(user=user).order_by('name'):
-            subprojects = []
-            for subproject in project.subprojects.order_by('name'):
-                subprojects.append(
-                    (
-                        subproject.name,
-                        subproject.start_date,
-                        subproject.last_updated,
-                        subproject.description,
-                    )
-                )
-            sessions = []
-            for session in project.sessions.order_by('start_time'):
-                sessions.append(
-                    (
-                        session.start_time,
-                        session.end_time,
-                        session.note,
-                        session.is_active,
-                        tuple(
-                            session.subprojects.order_by('name').values_list(
-                                'name', flat=True
-                            )
-                        ),
-                    )
-                )
-            projects.append(
-                (
-                    project.name,
-                    project.start_date,
-                    project.last_updated,
-                    project.status,
-                    project.description,
-                    project.context.name,
-                    tuple(project.tags.order_by('name').values_list('name', flat=True)),
-                    tuple(subprojects),
-                    tuple(sessions),
-                )
-            )
-        return projects
-
-    def test_command_matches_run_import_with_the_same_options(self):
-        payload = format_one_payload()
-        command_context = Context.objects.create(
+    def test_context_option_overrides_the_files_context(self):
+        selected = Context.objects.create(
             user=self.command_user, name='Selected Context'
         )
-        shared_context = Context.objects.create(
-            user=self.shared_user, name='Selected Context'
-        )
-
-        run_import(
-            self.shared_user,
-            copy.deepcopy(payload),
-            tolerance=0.5,
-            verbose=True,
-            import_into_context=shared_context,
-        )
         self.call_import(
-            self.command_user,
-            payload,
-            tolerance=0.5,
-            verbose=True,
-            context=command_context.name,
+            format_one_payload(), context=selected.name, tolerance=0.5, verbose=True
         )
+        project = Projects.objects.get(user=self.command_user, name='Client Work')
+        self.assertEqual(project.context, selected)
 
+        self.call_import(
+            {
+                'Project One': format_one_payload()['Client Work'],
+                'Project Two': format_one_payload()['Client Work'],
+            },
+            '--context',
+            'New Context',
+            '--create-context',
+        )
+        created = Context.objects.get(user=self.command_user, name='New Context')
         self.assertEqual(
-            self.database_state(self.command_user),
-            self.database_state(self.shared_user),
+            Projects.objects.filter(user=self.command_user, context=created).count(), 2
+        )
+        self.assertFalse(
+            Context.objects.filter(
+                user=self.command_user, name='Exported Context'
+            ).exists()
         )
 
     def test_force_replaces_an_existing_project(self):
-        payload = format_one_payload()
-        self.call_import(self.command_user, payload)
-        replacement = copy.deepcopy(payload)
+        self.call_import(format_one_payload())
+        replacement = format_one_payload()
         replacement['Client Work']['Session History'][0]['Note'] = 'Replacement'
 
-        self.call_import(self.command_user, replacement, force=True)
+        self.call_import(replacement, force=True)
 
         self.assertEqual(
             Projects.objects.filter(user=self.command_user, name='Client Work').count(),
@@ -180,12 +131,19 @@ class ImportCommandConsolidationTests(TestCase):
         )
         session = Sessions.objects.get(user=self.command_user)
         self.assertEqual(session.note, 'Replacement')
-        self.assertIsNotNone(session.uuid)
+
+    def test_cli_files_with_only_subproject_totals_import(self):
+        payload = format_one_payload()
+        payload['Client Work']['Sub Projects'] = {'Planning': 60.0}
+
+        self.call_import(payload, autumn_import=True)
+
+        session = Sessions.objects.get(user=self.command_user)
+        self.assertEqual([s.name for s in session.subprojects.all()], ['planning'])
 
     def test_merge_adds_new_subprojects_and_sessions(self):
-        payload = format_one_payload()
-        self.call_import(self.command_user, payload)
-        merged = copy.deepcopy(payload)
+        self.call_import(format_one_payload())
+        merged = format_one_payload()
         merged_project = merged['Client Work']
         merged_project['Sub Projects']['Review'] = {
             'Start Date': '01-02-2024',
@@ -204,7 +162,7 @@ class ImportCommandConsolidationTests(TestCase):
         ]
         merged_project['Total Time'] = 30.0
 
-        self.call_import(self.command_user, merged, merge=True)
+        self.call_import(merged, merge=True)
 
         self.assertEqual(Sessions.objects.filter(user=self.command_user).count(), 2)
         self.assertTrue(

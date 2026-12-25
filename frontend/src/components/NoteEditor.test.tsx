@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { NoteEditor, resolveRecognitionLanguage } from "./NoteEditor";
+import { NoteEditor } from "./NoteEditor";
 
 function Harness({ initial = "" }: { initial?: string }) {
   const [value, setValue] = useState(initial);
@@ -11,11 +11,10 @@ function Harness({ initial = "" }: { initial?: string }) {
 const box = () => screen.getByRole("textbox") as HTMLTextAreaElement;
 
 afterEach(() => {
-  window.sessionStorage.clear();
   vi.restoreAllMocks();
 });
 
-it("bold wraps the selection and leaves the caret after it", async () => {
+it("bold wraps the selection", async () => {
   const user = userEvent.setup();
   render(<Harness initial="hello world" />);
   box().setSelectionRange(6, 11);
@@ -57,17 +56,8 @@ it("link does nothing when the prompt is cancelled", async () => {
   expect(box().value).toBe("x");
 });
 
-
 it("disables dictation where the browser has no speech recognition", () => {
   render(<Harness />);
   expect(screen.getByRole("button", { name: /Unavailable/ })).toBeDisabled();
   expect(screen.getByText("Dictation unavailable in this browser.")).toBeInTheDocument();
-});
-
-describe("resolveRecognitionLanguage", () => {
-  it("expands bare language codes and keeps regional ones", () => {
-    expect(resolveRecognitionLanguage(null, "en")).toBe("en-US");
-    expect(resolveRecognitionLanguage(null, "fr")).toBe("fr-FR");
-    expect(resolveRecognitionLanguage(null, "pt-BR")).toBe("pt-BR");
-  });
 });

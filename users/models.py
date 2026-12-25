@@ -1,4 +1,6 @@
-from datetime import date, datetime
+import base64
+from datetime import date
+import hashlib
 import uuid
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -9,15 +11,18 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.core.files.storage import default_storage
 from django.utils import timezone
 from dateutil.relativedelta import relativedelta
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 
 
-# make the email field for the user model unique
 User._meta.get_field('email')._unique = True
 
-# Helper to get a stable fernet key (derive from SECRET_KEY)
-_DEF_FERNET = None
+API_KEY_FIELDS = {
+    'gemini': 'gemini_api_key_enc',
+    'openai': 'openai_api_key_enc',
+    'openai_chatgpt': 'openai_chatgpt_token_enc',
+    'claude': 'claude_api_key_enc',
+}
 
 DEFAULT_FILTER_UNIT_CHOICES = (
     ('days', 'Days'),
@@ -36,15 +41,10 @@ def validate_iana_timezone(value):
     except (ZoneInfoNotFoundError, KeyError):
         raise ValidationError("Enter a valid IANA timezone.")
 
+
 def get_fernet():
-    global _DEF_FERNET
-    if _DEF_FERNET is None:
-        # Derive a 32-byte base64 urlsafe key from SECRET_KEY deterministically
-        import hashlib, base64
-        digest = hashlib.sha256(settings.SECRET_KEY.encode()).digest()
-        key = base64.urlsafe_b64encode(digest)
-        _DEF_FERNET = Fernet(key)
-    return _DEF_FERNET
+    digest = hashlib.sha256(settings.SECRET_KEY.encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
 
 
 class Profile(models.Model):
@@ -66,16 +66,15 @@ class Profile(models.Model):
     )
     background_image = models.ImageField(upload_to='background_pics', null=True, blank=True)
     background_dimming = models.PositiveSmallIntegerField(default=55)
-    automatic_background = models.BooleanField(default=False)  # Automatically set background image
+    automatic_background = models.BooleanField(default=False)
     bing_background = models.BooleanField(default=False)  # Use Bing's daily image (if automatic_background is True)
     nasa_apod_background = models.BooleanField(default=False)  # Use NASA's Astronomy Picture of the Day (if automatic_background is True)
-    # Encrypted API key fields (nullable)
     gemini_api_key_enc = models.BinaryField(null=True, blank=True, editable=False)
     openai_api_key_enc = models.BinaryField(null=True, blank=True, editable=False)
     openai_chatgpt_token_enc = models.BinaryField(null=True, blank=True, editable=False)
     claude_api_key_enc = models.BinaryField(null=True, blank=True, editable=False)
-    typesafe_api_key_enc = models.BinaryField(null=True, blank=True, editable=False)
     # Retired TypeSafe storage is retained for non-destructive compatibility.
+    typesafe_api_key_enc = models.BinaryField(null=True, blank=True, editable=False)
     luna_recommendation_effort = models.CharField(
         max_length=6, default="xhigh", db_default="xhigh",
         choices=(("low", "Low"), ("medium", "Medium"), ("high", "High"),
@@ -138,36 +137,15 @@ class Profile(models.Model):
     @property
     def has_ai_credentials(self):
         """Whether this profile has a provider key or a Codex login."""
-        return any(
-            getattr(self, field_name)
-            for field_name in (
-                "gemini_api_key_enc",
-                "openai_api_key_enc",
-                "openai_chatgpt_token_enc",
-                "claude_api_key_enc",
-            )
-        )
+        return any(getattr(self, field_name) for field_name in API_KEY_FIELDS.values())
 
     @property
     def insights_access_enabled(self):
         """Whether the user can see or use Insights."""
         return bool(self.ai_features_enabled and self.has_ai_credentials)
 
-    def _filter_date_range(
-        self,
-        value: int,
-        unit: str,
-        reference_date: date | datetime | None = None,
-    ) -> tuple[date, date]:
-        if reference_date is None:
-            end_date = timezone.localdate()
-        elif isinstance(reference_date, datetime):
-            if timezone.is_aware(reference_date):
-                reference_date = timezone.localtime(reference_date)
-            end_date = reference_date.date()
-        else:
-            end_date = reference_date
-
+    def _filter_date_range(self, value: int, unit: str) -> tuple[date, date]:
+        end_date = timezone.localdate()
         if unit == 'month_to_date':
             return end_date.replace(day=1), end_date
         if unit == 'quarter_to_date':
@@ -175,32 +153,16 @@ class Profile(models.Model):
             return end_date.replace(month=quarter_start_month, day=1), end_date
         if unit == 'year_to_date':
             return end_date.replace(month=1, day=1), end_date
+        return end_date - relativedelta(**{unit: value}), end_date
 
-        value = max(1, value)
-        if unit not in {'days', 'weeks', 'months', 'years'}:
-            unit = 'months'
-
-        start_date = end_date - relativedelta(**{unit: value})
-        return start_date, end_date
-
-    def default_filter_date_range(
-        self, reference_date: date | datetime | None = None
-    ) -> tuple[date, date]:
+    def default_filter_date_range(self) -> tuple[date, date]:
         """Return the app's configured default date range."""
-        return self._filter_date_range(
-            self.default_filter_value,
-            self.default_filter_unit,
-            reference_date,
-        )
+        return self._filter_date_range(self.default_filter_value, self.default_filter_unit)
 
-    def insights_default_filter_date_range(
-        self, reference_date: date | datetime | None = None
-    ) -> tuple[date, date]:
+    def insights_default_filter_date_range(self) -> tuple[date, date]:
         """Return the configured default date range for new Insights chats."""
         return self._filter_date_range(
-            self.insights_default_filter_value,
-            self.insights_default_filter_unit,
-            reference_date,
+            self.insights_default_filter_value, self.insights_default_filter_unit
         )
 
     @property
@@ -208,46 +170,20 @@ class Profile(models.Model):
         value = max(0, min(85, self.background_dimming))
         return f"{value / 100:.2f}"
 
-    # Encryption / Decryption helpers
     def set_api_key(self, provider: str, raw_key: str | None):
-        field_map = {
-            'gemini': 'gemini_api_key_enc',
-            'openai': 'openai_api_key_enc',
-            'openai_chatgpt': 'openai_chatgpt_token_enc',
-            'claude': 'claude_api_key_enc',
-            'typesafe': 'typesafe_api_key_enc',
-        }
-        fname = field_map.get(provider.lower())
-        if not fname:
-            raise ValueError('Unsupported provider')
-        if not raw_key:
-            setattr(self, fname, None)
-        else:
-            f = get_fernet()
-            setattr(self, fname, f.encrypt(raw_key.encode()))
+        encrypted = get_fernet().encrypt(raw_key.encode()) if raw_key else None
+        setattr(self, API_KEY_FIELDS[provider], encrypted)
 
     def get_api_key(self, provider: str) -> str | None:
-        field_map = {
-            'gemini': 'gemini_api_key_enc',
-            'openai': 'openai_api_key_enc',
-            'openai_chatgpt': 'openai_chatgpt_token_enc',
-            'claude': 'claude_api_key_enc',
-            'typesafe': 'typesafe_api_key_enc',
-        }
-        fname = field_map.get(provider.lower())
-        if not fname:
-            return None
-        data = getattr(self, fname)
+        data = getattr(self, API_KEY_FIELDS[provider])
         if not data:
             return None
-        f = get_fernet()
         try:
             # Convert to bytes explicitly - PostgreSQL returns memoryview for BinaryField
-            return f.decrypt(bytes(data)).decode()
-        except Exception:
+            return get_fernet().decrypt(bytes(data)).decode()
+        except InvalidToken:
             return None
 
-    # create a getter for the user image that returns the default image if no image is set/is missing
     @property
     def image_url(self):
         if self.image:

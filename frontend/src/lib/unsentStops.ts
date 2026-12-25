@@ -15,7 +15,6 @@ export interface UnsentStop {
   reading?: number;
   /** Why it wasn't saved, in the server's words. */
   reason: string;
-  at: string;
 }
 
 const storageKey = () => `autumn:unsent-stops:${bootstrap().user.id}`;
@@ -42,14 +41,12 @@ function save(items: UnsentStop[]) {
   for (const listener of listeners) listener();
 }
 
-if (typeof window !== "undefined") {
-  window.addEventListener("storage", (event) => {
-    if (event.key === null || event.key === storageKey()) {
-      cache = load();
-      for (const listener of listeners) listener();
-    }
-  });
-}
+window.addEventListener("storage", (event) => {
+  if (event.key === null || event.key === storageKey()) {
+    cache = load();
+    for (const listener of listeners) listener();
+  }
+});
 
 export function unsentStops(): UnsentStop[] {
   if (!cache) cache = load();
@@ -62,7 +59,7 @@ export function subscribeUnsentStops(listener: () => void): () => void {
 }
 
 /** Keep a stop's note and reading. Nothing to keep (no note, no reading): no-op. */
-export function keepUnsentStop(item: Omit<UnsentStop, "key" | "at">): UnsentStop | null {
+export function keepUnsentStop(item: Omit<UnsentStop, "key">): UnsentStop | null {
   const note = item.note?.trim() ? item.note : undefined;
   const reading = typeof item.reading === "number" && Number.isFinite(item.reading) ? item.reading : undefined;
   if (note === undefined && reading === undefined) return null;
@@ -71,7 +68,6 @@ export function keepUnsentStop(item: Omit<UnsentStop, "key" | "at">): UnsentStop
     note,
     reading,
     key: crypto.randomUUID(),
-    at: new Date().toISOString(),
   };
   save([...load(), kept]);
   return kept;

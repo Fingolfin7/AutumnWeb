@@ -28,6 +28,11 @@ from django.utils.cache import patch_cache_control
 from django.views.decorators.http import require_GET
 
 from core.models import Context
+from core.services.semantic_search import (
+    SIMILARITY_CEILING,
+    SIMILARITY_FLOOR,
+    server_min_similarity,
+)
 from core.utils import get_active_context
 
 logger = logging.getLogger(__name__)
@@ -38,7 +43,7 @@ MANIFEST = "app/manifest.json"
 
 def _read_manifest():
     path = finders.find(MANIFEST)
-    if not path and settings.STATIC_ROOT:
+    if not path:
         candidate = Path(settings.STATIC_ROOT) / MANIFEST
         path = str(candidate) if candidate.exists() else None
     if not path:
@@ -47,9 +52,7 @@ def _read_manifest():
         return json.load(handle)
 
 
-@lru_cache(maxsize=1)
-def _cached_manifest():
-    return _read_manifest()
+_cached_manifest = lru_cache(_read_manifest)
 
 
 def manifest():
@@ -58,10 +61,8 @@ def manifest():
 
 
 def asset_tags():
-    """Return {"scripts": [...], "styles": [...], "preloads": [...], "dev": bool}."""
-    dev_server = getattr(settings, "VITE_DEV_SERVER", "")
-    if dev_server:
-        base = dev_server.rstrip("/")
+    if settings.VITE_DEV_SERVER:
+        base = settings.VITE_DEV_SERVER.rstrip("/")
         return {"dev": True, "dev_server": base, "scripts": [f"{base}/{ENTRY}"], "styles": [], "preloads": []}
 
     data = manifest()
@@ -73,13 +74,12 @@ def asset_tags():
     seen = set()
 
     def walk(key):
-        for imported in data.get(key, {}).get("imports", []):
+        for imported in data[key].get("imports", []):
             if imported in seen:
                 continue
             seen.add(imported)
-            chunk = data.get(imported, {})
-            if chunk.get("file"):
-                preloads.append(chunk["file"])
+            chunk = data[imported]
+            preloads.append(chunk["file"])
             styles.extend(chunk.get("css", []))
             walk(imported)
 
@@ -104,16 +104,8 @@ MESSAGE_KINDS = {
 
 
 def bootstrap_payload(request):
-    """Data the app needs before its first render.
-
-    Kept deliberately small: everything else is fetched through /api/v2/.
-    """
-    from core.services.semantic_search import (
-        SIMILARITY_CEILING,
-        SIMILARITY_FLOOR,
-        server_min_similarity,
-    )
-
+    """Data the app needs before its first render; everything else is fetched
+    through /api/v2/."""
     user = request.user
     profile = user.profile
     default_chart_start_date, default_chart_end_date = (
@@ -124,7 +116,7 @@ def bootstrap_payload(request):
         Context.objects.filter(user=user).order_by("name").values("id", "name")
     )
     return {
-        "user": {"id": user.id, "username": user.username, "email": user.email},
+        "user": {"id": user.id, "username": user.username},
         "profile": {
             "avatar_url": profile.image_url,
             "timezone": profile.timezone,
@@ -152,8 +144,6 @@ def bootstrap_payload(request):
                 "core/images/reddit_such_empty_transparent.png"
             ),
         },
-        "push": {"vapid_public_key": getattr(settings, "PUSH_VAPID_PUBLIC_KEY", "") or ""},
-        "debug": settings.DEBUG,
         # Flash messages from a redirect into the app (e.g. back from an
         # OAuth connect); the app shows them as toasts. Reading consumes them.
         "messages": [

@@ -2,12 +2,12 @@ import { parseDay, type Range } from "./data";
 import type { DailyTotalRow } from "./payloads";
 
 export function totalHours(rows: unknown): number {
-  return Array.isArray(rows) ? (rows as DailyTotalRow[]).reduce((sum, row) => sum + Number(row.hours), 0) : 0;
+  return Array.isArray(rows) ? (rows as DailyTotalRow[]).reduce((sum, row) => sum + row.hours, 0) : 0;
 }
 
 const hours = (value: number) => `${value.toFixed(1)} h`;
 const day = (value: string, year: boolean) =>
-  parseDay(value).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
+  parseDay(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: year ? "numeric" : undefined });
 
 /* "18 Oct – 31 Oct 2026", with the start's year only when it differs. */
 export function rangeLabel({ start, end }: Range): string {

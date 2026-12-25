@@ -4,8 +4,7 @@ An import is two requests: a POST that saves the upload and stashes its path in
 the session, then an EventSource GET that reads, imports and deletes it.
 Anything that breaks that pair -- a closed tab, a navigation away, a process
 restart -- strands the file, so cleanup can't live only at the end of the happy
-path. Callers get two more chances here: `discard_upload` when a session
-abandons its pending file, and `sweep` for whatever still slipped through.
+path: `sweep` (the clear_temp_uploads command) removes what was left behind.
 """
 
 import os
@@ -42,13 +41,7 @@ def store_upload(uploaded_file) -> str:
 
 
 def discard_upload(path) -> bool:
-    """Delete one pending upload. Returns whether a file was actually removed.
-
-    Quiet about a missing file: both the abandon path and the end of a
-    successful import call this, and either may have got there first.
-    """
-    if not path:
-        return False
+    """Delete one pending upload; returns whether there was a file to delete."""
     try:
         directory = os.path.realpath(temp_upload_dir())
         target = os.path.realpath(path)

@@ -5,15 +5,15 @@ of blocks positioned on a time axis, plus the gaps between them and a "now"
 marker.
 
 Everything is expressed in **percentages of the visible window** so the
-template can position blocks with plain CSS custom properties and the chart
-reflows at any width without JS.
+chart can position blocks with plain CSS custom properties and reflow at any
+width.
 
 Two axis shapes, one engine:
 
-* ``today``    one day, hour axis, window widened past 06:00-22:00 to fit
-               anything that falls outside it.
-* ``d3``/``wk`` three or seven whole days, day axis, each label centred over
-               its own day rather than sitting on a boundary.
+* one day       hour axis, window widened past 06:00-22:00 to fit anything
+                that falls outside it.
+* several days  whole days, day axis, each label centred over its own day
+                rather than sitting on a boundary.
 
 Timezone: all arithmetic happens in the *currently active* timezone.
 ``users.middleware`` activates the user's profile timezone for every request,
@@ -23,6 +23,7 @@ activate a timezone explicitly rather than passing one in.
 
 from datetime import UTC, datetime, time, timedelta
 
+from django.db.models import Q
 from django.utils import timezone
 
 from core.models import Sessions
@@ -34,10 +35,6 @@ DEFAULT_WINDOW_END = 22
 
 #: Brief pauses between tasks do not need a timeline action.
 MIN_GAP_MINUTES = 5
-
-#: Selectable ranges, in days. The keys are what the range tabs send.
-RANGE_DAYS = {"today": 1, "d3": 3, "wk": 7}
-DEFAULT_RANGE = "today"
 
 #: Lane colours. The semantic convention fixes "project = red", so lanes are
 #: shades of red rather than an arbitrary categorical palette — hue-value
@@ -74,7 +71,7 @@ def _window_hours_for(spans, now_local, is_today):
         start_hour = min(start_hour, now_local.hour)
         end_hour = max(end_hour, now_local.hour + 1)
 
-    return max(0, start_hour), min(24, max(end_hour, start_hour + 1))
+    return start_hour, end_hour
 
 
 def _pct(moment, window_start, window_minutes):
@@ -90,7 +87,7 @@ def _compact_minutes(minutes):
     they get their own tighter format than the app's general duration filters
     produce.
     """
-    hours, mins = divmod(int(round(minutes)), 60)
+    hours, mins = divmod(round(minutes), 60)
     return f"{hours}h {mins:02d}m" if hours else f"{mins}m"
 
 
@@ -100,9 +97,6 @@ def _collect_gaps(spans, window_start, window_minutes):
     Spans are merged first, so overlapping sessions on different projects
     don't manufacture a gap that wasn't there.
     """
-    if not spans:
-        return []
-
     merged = []
     # In the repeated hour at the end of DST, local times with the same
     # tzinfo compare by wall clock. Merge on absolute instants instead.
@@ -121,7 +115,7 @@ def _collect_gaps(spans, window_start, window_minutes):
         gaps.append({
             "start": prev_end.isoformat(),
             "end": next_start.isoformat(),
-            "minutes": int(round(minutes)),
+            "minutes": round(minutes),
             "label": _compact_minutes(minutes),
             "start_pct": start_pct,
             "width_pct": round(_pct(next_start, window_start, window_minutes) - start_pct, 4),
@@ -164,34 +158,19 @@ def _day_ticks(start_day, days):
     ]
 
 
-def build_timeline(
-    user,
-    range_key=DEFAULT_RANGE,
-    end_day=None,
-    *,
-    start_day=None,
-    context=None,
-):
-    """Lanes, gaps and a now-marker for ``user`` over the selected range.
+def build_timeline(user, start_day=None, end_day=None, *, context=None):
+    """Lanes, gaps and a now-marker for ``user``: today, ``start_day``, or
+    ``start_day`` through ``end_day``.
 
-    Returns a dict shaped for direct template consumption. ``lanes`` is empty
-    when the window has no activity; callers should render an empty state
-    rather than an empty chart.
+    ``lanes`` is empty when the window has no activity; callers should render
+    an empty state rather than an empty chart.
     """
-    if start_day is None:
-        if range_key not in RANGE_DAYS:
-            range_key = DEFAULT_RANGE
-        days = RANGE_DAYS[range_key]
-    else:
-        end_day = end_day or start_day
-        if start_day > end_day:
-            raise ValueError("start_day must be on or before end_day")
-        days = (end_day - start_day).days + 1
-        range_key = "custom"
+    range_key = "custom" if start_day else "today"
+    start_day = start_day or timezone.localdate()
+    end_day = end_day or start_day
+    days = (end_day - start_day).days + 1
     multi_day = days > 1
 
-    end_day = end_day or timezone.localdate()
-    start_day = start_day or end_day - timedelta(days=days - 1)
     now = timezone.now()
     now_local = timezone.localtime(now)
     today_in_range = start_day <= timezone.localdate() <= end_day
@@ -326,17 +305,12 @@ def build_timeline(
         # as untracked time would be noise, not information.
         "gaps": [] if multi_day else _collect_gaps(spans, window_start, window_minutes),
         "now_pct": now_pct,
-        "now_label": timezone.localtime(now).strftime("%H:%M") if now_pct is not None else None,
+        "now_label": now_local.strftime("%H:%M") if now_pct is not None else None,
         # The client ticks live blocks forward between polls; it needs the
         # window in absolute terms to do that without asking the server.
-        "window_start_iso": window_start.isoformat(),
-        "window_end_iso": window_end.isoformat(),
+        "window_start": window_start,
+        "window_end": window_end,
     }
-
-
-def build_day_timeline(user, day=None):
-    """Single-day timeline. Thin wrapper kept for callers and tests."""
-    return build_timeline(user, DEFAULT_RANGE, end_day=day)
 
 
 def _range_title(start_day, end_day):
@@ -347,11 +321,5 @@ def _range_title(start_day, end_day):
 
 
 def _overlapping(range_start):
-    """Sessions that are unfinished, or that ended on/after ``range_start``.
-
-    Split out so the filter reads clearly at the call site: a session belongs
-    to the window if it overlaps it, not merely if it started in it.
-    """
-    from django.db.models import Q
-
+    """Sessions that are unfinished, or that ended after ``range_start``."""
     return Q(end_time__isnull=True) | Q(end_time__gt=range_start)

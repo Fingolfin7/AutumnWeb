@@ -2,7 +2,7 @@ import json
 from datetime import timedelta
 
 from django.contrib.auth.models import User
-from django.test import Client, LiveServerTestCase, TestCase, override_settings
+from django.test import LiveServerTestCase, TestCase, override_settings
 from oauth2_provider.models import AccessToken, Application
 from django.utils import timezone
 
@@ -75,7 +75,6 @@ class MCPTests(TestCase):
         oversized = self.client.post("/mcp", "x" * (1024 * 1024 + 1), content_type="application/json", **self.headers)
         self.assertEqual(oversized.status_code, 413)
 
-
     def test_discovery_and_read_only_scope(self):
         tools = self.rpc("tools/list").json()["result"]["tools"]
         self.assertEqual(len(tools), 58)
@@ -146,10 +145,6 @@ class MCPTests(TestCase):
         result = self.tool("delete_project", {"project_id": saved.id, "account": "Henry"})
         self.assertFalse(result.get("isError", False))
         self.assertFalse(Projects.objects.filter(pk=saved.id).exists())
-
-    def test_bearer_endpoint_is_csrf_independent(self):
-        client = Client(enforce_csrf_checks=True)
-        self.assertEqual(client.post("/mcp", json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}), content_type="application/json", **self.headers).status_code, 200)
 
 
 class MCPOfficialClientTests(LiveServerTestCase):

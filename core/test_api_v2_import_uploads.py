@@ -1,9 +1,7 @@
 """Importing through the staged-upload flow the React Import page uses.
 
 POST /api/v2/import/uploads/ stages the file and returns an id;
-GET /api/v2/import/uploads/<id>/stream/ imports it and removes it. Ported from
-the old import page tests (core.tests ImportIntoContextUITests and
-PendingImportCleanupTests).
+GET /api/v2/import/uploads/<id>/stream/ imports it and removes it.
 """
 
 import json
@@ -19,7 +17,7 @@ from rest_framework.test import APIClient
 from core.models import Context, Projects
 
 
-def project_document(name, context="FileContext"):
+def project_document(name):
     return {
         name: {
             "Start Date": "03-01-2024",
@@ -27,7 +25,7 @@ def project_document(name, context="FileContext"):
             "Total Time": 0.0,
             "Description": "",
             "Status": "active",
-            "Context": context,
+            "Context": "FileContext",
             "Tags": [],
             "Sub Projects": {},
             "Session History": [],
@@ -44,20 +42,16 @@ class ImportUploadTestCase(TestCase):
         media.enable()
         self.addCleanup(media.disable)
         self.temp_dir = os.path.join(media_root, "temp")
-        self.client = self._client()
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
 
-    def _client(self):
-        client = APIClient()
-        client.force_authenticate(self.user)
-        return client
-
-    def _upload(self, contents, *, client=None, name="export.json", **fields):
+    def _upload(self, contents, **fields):
         if not isinstance(contents, bytes):
             contents = json.dumps(contents).encode("utf-8")
-        return (client or self.client).post(
+        return self.client.post(
             "/api/v2/import/uploads/",
             {
-                "file": SimpleUploadedFile(name, contents, content_type="application/json"),
+                "file": SimpleUploadedFile("export.json", contents, content_type="application/json"),
                 "merge": "true",
                 "tolerance": "0.5",
                 **fields,
@@ -65,8 +59,8 @@ class ImportUploadTestCase(TestCase):
             format="multipart",
         )
 
-    def _stream(self, upload_id, client=None):
-        response = (client or self.client).get(f"/api/v2/import/uploads/{upload_id}/stream/")
+    def _stream(self, upload_id):
+        response = self.client.get(f"/api/v2/import/uploads/{upload_id}/stream/")
         self.assertEqual(response.status_code, 200)
         return "".join(
             chunk.decode("utf-8", errors="ignore") if isinstance(chunk, bytes) else chunk
@@ -88,7 +82,6 @@ class ImportIntoContextTests(ImportUploadTestCase):
         project = Projects.objects.get(user=self.user, name="UI Project")
         self.assertEqual(project.context_id, destination.id)
         self.assertFalse(Context.objects.filter(user=self.user, name="FileContext").exists())
-
 
     def test_naming_a_new_context_and_picking_one_is_refused_but_the_new_name_alone_works(self):
         dropdown = Context.objects.create(user=self.user, name="DropdownCtx")

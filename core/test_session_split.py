@@ -21,7 +21,7 @@ class SessionSplitTests(TestCase):
         self.other = Projects.objects.create(user=self.user, name="Admin")
         self.chapter = SubProjects.objects.create(user=self.user, name="Chapter 2", parent_project=self.project)
         self.session = SessionMutationService.create_session(
-            user=self.user, project=self.project, is_active=False, subprojects=[self.chapter],
+            user=self.user, project=self.project, subprojects=[self.chapter],
             start_time=datetime(2026, 11, 2, 9, tzinfo=UTC), end_time=datetime(2026, 11, 2, 12, tzinfo=UTC),
             note="Drafted the method section, then answered email.",
         )

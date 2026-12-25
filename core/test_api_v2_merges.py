@@ -1,8 +1,4 @@
-"""Project and subproject merges through /api/v2/ (the React merge pages post here).
-
-Ported from the old merge page tests in core.tests: what ends up merged
-(sessions, subprojects, descriptions, totals) and the ways a merge is refused.
-"""
+"""Project and subproject merges through /api/v2/."""
 
 from datetime import timedelta
 
@@ -20,6 +16,16 @@ class MergeApiTestCase(TestCase):
         self.user = User.objects.create_user(username="merger", password="pw")
         self.client = APIClient()
         self.client.force_authenticate(self.user)
+
+    def _session(self, project, sub, hours_ago):
+        session = Sessions.objects.create(
+            user=self.user,
+            project=project,
+            start_time=timezone.now() - timedelta(hours=hours_ago),
+            end_time=timezone.now() - timedelta(hours=hours_ago - 1),
+        )
+        session.subprojects.add(sub)
+        return session
 
 
 class MergeProjectsApiTests(MergeApiTestCase):
@@ -42,17 +48,6 @@ class MergeProjectsApiTests(MergeApiTestCase):
         self.session1 = self._session(self.project1, self.design_a, hours_ago=2)
         self.session2 = self._session(self.project2, self.design_b, hours_ago=3)
 
-    def _session(self, project, sub, hours_ago):
-        session = Sessions.objects.create(
-            user=self.user,
-            project=project,
-            start_time=timezone.now() - timedelta(hours=hours_ago),
-            end_time=timezone.now() - timedelta(hours=hours_ago - 1),
-            is_active=False,
-        )
-        session.subprojects.add(sub)
-        return session
-
     def _merge(self, **overrides):
         body = {
             "source_ids": [self.project1.pk, self.project2.pk],
@@ -68,15 +63,30 @@ class MergeProjectsApiTests(MergeApiTestCase):
         self.assertFalse(Projects.objects.filter(name__in=["Project A", "Project B"]).exists())
         merged = Projects.objects.get(name="Merged Project")
         self.assertEqual(merged.user, self.user)
-        self.assertIn("Merged from 'Project A' and 'Project B'", merged.description)
-        self.assertIn("--- Project A Description ---", merged.description)
-        self.assertIn("--- Project B Description ---", merged.description)
+        self.assertEqual(response.json()["id"], merged.pk)
+        self.assertEqual(
+            response.json()["description"],
+            "Merged from 'Project A' and 'Project B'\n\n"
+            "--- Project A Description ---\nDescription for Project A\n\n"
+            "--- Project B Description ---\nDescription for Project B",
+        )
         self.assertEqual(set(merged.sessions.all()), {self.session1, self.session2})
         names = {sub.name for sub in merged.subprojects.all()}
         self.assertEqual(names, {"Design", "Design (Project B)", "Development", "Testing"})
         # Two one-hour sessions.
         self.assertAlmostEqual(derived_project_totals(self.user, [merged.pk])[merged.pk], 120.0, places=2)
         self.assertAlmostEqual(response.json()["total_minutes"], 120.0, places=2)
+
+    def test_a_merge_makes_an_earlier_session_read_stale(self):
+        self.assertEqual(self._merge().status_code, 201)
+        response = self.client.patch(
+            f"/api/v2/sessions/{self.session1.pk}",
+            {"note": "stale write"},
+            format="json",
+            HTTP_IF_MATCH=str(self.session1.version),
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"]["code"], "version_conflict")
 
     def test_a_name_that_is_already_taken_is_refused_and_nothing_changes(self):
         Projects.objects.create(user=self.user, name="Merged Project")
@@ -87,7 +97,6 @@ class MergeProjectsApiTests(MergeApiTestCase):
         self.assertTrue(Projects.objects.filter(name="Project B").exists())
         self.session1.refresh_from_db()
         self.assertEqual(self.session1.project, self.project1)
-
 
     def test_another_users_project_is_not_found(self):
         other = User.objects.create_user(username="other", email="o@example.com", password="pw")
@@ -114,19 +123,8 @@ class MergeSubprojectsApiTests(MergeApiTestCase):
             parent_project=self.parent,
             description="UI subproject description",
         )
-        self.session1 = self._session(self.design, hours_ago=2)
-        self.session2 = self._session(self.ui, hours_ago=3)
-
-    def _session(self, sub, hours_ago):
-        session = Sessions.objects.create(
-            user=self.user,
-            project=self.parent,
-            start_time=timezone.now() - timedelta(hours=hours_ago),
-            end_time=timezone.now() - timedelta(hours=hours_ago - 1),
-            is_active=False,
-        )
-        session.subprojects.add(sub)
-        return session
+        self.session1 = self._session(self.parent, self.design, hours_ago=2)
+        self.session2 = self._session(self.parent, self.ui, hours_ago=3)
 
     def _merge(self, **overrides):
         body = {
@@ -144,9 +142,13 @@ class MergeSubprojectsApiTests(MergeApiTestCase):
         merged = SubProjects.objects.get(name="Design & UI")
         self.assertEqual(merged.user, self.user)
         self.assertEqual(merged.parent_project, self.parent)
-        self.assertIn("Merged from 'Design' and 'UI'", merged.description)
-        self.assertIn("--- Design Description ---", merged.description)
-        self.assertIn("--- UI Description ---", merged.description)
+        self.assertEqual(response.json()["id"], merged.pk)
+        self.assertEqual(
+            response.json()["description"],
+            "Merged from 'Design' and 'UI'\n\n"
+            "--- Design Description ---\nDesign subproject description\n\n"
+            "--- UI Description ---\nUI subproject description",
+        )
         self.assertEqual(set(merged.sessions.all()), {self.session1, self.session2})
         self.assertAlmostEqual(
             derived_subproject_totals(self.user, [merged.pk])[merged.pk], 120.0, places=2

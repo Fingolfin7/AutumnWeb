@@ -10,11 +10,10 @@ import type { Timer } from "@/api/types";
 import { elapsedSeconds, formatClock, formatTime, heroParts, parseInstant } from "@/lib/format";
 import { useDeleteTimer, useRestartTimer } from "./api";
 
-
-/* A running timer as a .focus-card (partials/active_timers_*.html). Live
-   figures are computed from `now`, which the parent ticks once a second, so
-   every card on the page shares one clock. `children` slot in above the
-   actions (the Timers page puts reminders and the note editor there). */
+/* A running timer as a .focus-card. Live figures are computed from `now`,
+   which the parent ticks once a second, so every card shares one clock.
+   `children` slot in above the actions (the Timers page puts reminders and
+   the note editor there). */
 export function FocusCard({
   timer,
   now,
@@ -23,7 +22,6 @@ export function FocusCard({
   timer: Timer;
   now: number;
   children?: ReactNode;
-  /** Runs before navigating to the stop page (e.g. stash an unsaved note). */
 }) {
   const toast = useToast();
   const navigate = useNavigate();
@@ -109,8 +107,7 @@ export function FocusCard({
             }
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
-            const stopRequestedAt = Date.now();
-            navigate(urls.stopTimer(timer.id), { state: { stopRequestedAt } });
+            navigate(urls.stopTimer(timer.id), { state: { stopRequestedAt: Date.now() } });
           }}
         >
           <Icon icon={faStopwatch} /> Stop

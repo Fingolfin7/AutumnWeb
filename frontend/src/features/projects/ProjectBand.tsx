@@ -3,11 +3,12 @@ import { DiscardPending } from "@/components/DiscardPending";
 import { Icon } from "@/components/Icon";
 import { AppLink, urls } from "@/app/links";
 import { useToast } from "@/app/toasts";
-import { errorMessage } from "@/api/errors";
 import { formatDate, formatDurationWords } from "@/lib/format";
+import { tagStyle } from "@/features/contexts-tags/ui";
 import { useStartTimer } from "@/features/timers/api";
 import type { Commitment, Project } from "@/api/types";
-import { budgetUsed, deadline, withUnit } from "./plan";
+import { failure } from "./api";
+import { deadline, withUnit } from "./plan";
 
 /* Starts a timer on a project (optionally on some of its subprojects) with
    the usual toasts. Shared by every Start button on the projects pages. */
@@ -23,14 +24,13 @@ export function useStartProjectTimer() {
       },
       {
         onSuccess: () => toast.success(`Started ${[project.name, ...subprojects.map((s) => s.name)].join(" · ")}.`),
-        onError: (error) => toast.error(`Couldn't start the timer: ${errorMessage(error)}`),
+        onError: (error) => toast.error(failure("start the timer", error)),
       },
     );
   return { start, pending: mutation.isPending };
 }
 
-/* One project row (partials/project_band.html), also used by the Related
-   section. Its primary action starts a timer on the project. */
+/* One project card. Its primary action starts a timer on the project. */
 export function ProjectBand({
   project,
   running,
@@ -47,8 +47,6 @@ export function ProjectBand({
   const label = running
     ? `Start another timer on ${project.name}, one is already running`
     : `Start a timer on ${project.name}`;
-  const onStart = () => start(project);
-
   const period = commitment?.current_period;
   return (
     <li className="band project" id={`project-${project.id}`}>
@@ -76,19 +74,11 @@ export function ProjectBand({
                 {project.context.name}
               </AppLink>
             ) : null}
-            {project.tags.map((tag) => {
-              const color = tagColors.get(tag.id);
-              return (
-                <AppLink
-                  key={tag.id}
-                  className="tag-chip"
-                  href={urls.updateTag(tag.id)}
-                  style={color ? ({ "--tag": color } as React.CSSProperties) : undefined}
-                >
-                  {tag.name}
-                </AppLink>
-              );
-            })}
+            {project.tags.map((tag) => (
+              <AppLink key={tag.id} className="tag-chip" href={urls.updateTag(tag.id)} style={tagStyle(tagColors.get(tag.id))}>
+                {tag.name}
+              </AppLink>
+            ))}
           </div>
         ) : null}
 
@@ -125,7 +115,7 @@ export function ProjectBand({
         className={`project-start${running ? " is-running" : ""}`}
         type="button"
         title={running ? `Start ANOTHER timer on ${project.name} — one is already running` : `Start a timer on ${project.name}`}
-        onClick={onStart}
+        onClick={() => start(project)}
         disabled={pending}
       >
         <Icon icon={faPlay} />
@@ -144,7 +134,7 @@ function PlanLine({ project }: { project: Project }) {
     parts.push({ key: "due", text: when.days < 0 || when.label.startsWith("due") ? when.label : `due ${when.label}`, tone: when.tone });
   }
   if (project.estimate_minutes) {
-    const share = budgetUsed(project.total_minutes, project.estimate_minutes);
+    const share = project.total_minutes / project.estimate_minutes;
     parts.push({ key: "budget", text: `${Math.round(share * 100)}% of budget`, tone: share > 1 ? "late" : undefined });
   }
   const metric = project.metric;

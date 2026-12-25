@@ -62,9 +62,6 @@ def session_minute_totals_since(user, **windows):
     model's canonical behavior of rounding each session before summing it.
     """
 
-    if not windows:
-        return {}
-
     oldest_lower_bound = min(windows.values())
     aggregates = {
         name: Coalesce(
@@ -83,11 +80,11 @@ def session_minute_totals_since(user, **windows):
     ).aggregate(**aggregates)
 
 
-def _project_total_subquery(*, project_ref="pk"):
+def _project_total_subquery():
     return (
         Sessions.objects.filter(
             user_id=OuterRef("user_id"),
-            project_id=OuterRef(project_ref),
+            project_id=OuterRef("pk"),
             end_time__isnull=False,
         )
         .order_by()
@@ -246,9 +243,6 @@ def annotate_subproject_totals(queryset):
 def derived_project_totals(user, project_ids=None):
     queryset = Projects.objects.filter(user=user)
     if project_ids is not None:
-        project_ids = list(project_ids)
-        if not project_ids:
-            return {}
         queryset = queryset.filter(pk__in=project_ids)
     return dict(
         annotate_project_totals(queryset).values_list("pk", "derived_total_time")
@@ -258,9 +252,6 @@ def derived_project_totals(user, project_ids=None):
 def derived_subproject_totals(user, subproject_ids=None):
     queryset = SubProjects.objects.filter(user=user)
     if subproject_ids is not None:
-        subproject_ids = list(subproject_ids)
-        if not subproject_ids:
-            return {}
         queryset = queryset.filter(pk__in=subproject_ids)
     return dict(
         annotate_subproject_totals(queryset).values_list(
@@ -272,9 +263,6 @@ def derived_subproject_totals(user, subproject_ids=None):
 def derived_project_last_updated(user, project_ids=None):
     queryset = Projects.objects.filter(user=user)
     if project_ids is not None:
-        project_ids = list(project_ids)
-        if not project_ids:
-            return {}
         queryset = queryset.filter(pk__in=project_ids)
     return dict(
         annotate_project_totals(queryset).values_list(

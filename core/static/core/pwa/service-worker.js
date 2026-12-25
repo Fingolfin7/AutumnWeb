@@ -1,7 +1,5 @@
 const CACHE_PREFIX = "autumn-pwa";
-/* Bumped to v4 for the React app: the shell and app-asset caches below are
-   new, and installed clients hold the old list until the name changes. */
-/* v5: the journal's reading face, so notes keep it offline. */
+/* Changing a name makes installed clients drop that cache and start over. */
 const PRECACHE = `${CACHE_PREFIX}-precache-v5`;
 const RUNTIME = `${CACHE_PREFIX}-runtime-v4`;
 /* The last React page HTML (spa.html) this user loaded, served for any
@@ -14,14 +12,11 @@ const APP_MANIFEST = "/static/app/manifest.json";
 const OFFLINE_URL = "/static/core/pwa/offline.html";
 
 /* cache.addAll is all-or-nothing: one 404 rejects the install and the worker
-   never activates. So every entry here must exist. style.css, colours.css and
-   script.js were removed with the legacy shell. */
+   never activates. So every entry here must exist. */
 const PRECACHE_URLS = [
     OFFLINE_URL,
     "/static/core/css/focus_desk.css",
     "/static/core/fonts/newsreader-reading.woff2",
-    "/static/core/js/pwa.js",
-    "/static/core/js/page_loading.js",
     "/static/core/images/icons/autumn-icon-192.png",
     "/static/core/images/icons/autumn-icon-512.png",
     "/static/core/images/icons/autumn-maskable-512.png",
@@ -78,9 +73,6 @@ const NOTIFICATION_CATEGORY_PATHS = {
 
 function notificationCategory(value) {
     var category = typeof value === "string" ? value.trim().toLowerCase() : "timer";
-    if (category === "scheduled-reminder") category = "scheduled_reminder";
-    if (category === "commitment-check") category = "commitment_check";
-    if (category === "weekly-review") category = "weekly_review";
     return Object.prototype.hasOwnProperty.call(NOTIFICATION_CATEGORY_PATHS, category)
         ? category
         : "timer";
@@ -106,25 +98,8 @@ function defaultNotificationPath(category) {
     return "/timers/";
 }
 
-function safeNotificationUrl(value, category, fallback) {
-    var fallbackPath = fallback || defaultNotificationPath(category);
-    try {
-        if (typeof value === "string" && (!value.startsWith("/") || value.startsWith("//"))) {
-            return new URL(fallbackPath, self.location.origin).href;
-        }
-        var url = new URL(typeof value === "string" ? value : fallbackPath, self.location.origin);
-        if (url.origin !== self.location.origin) return new URL(fallbackPath, self.location.origin).href;
-        if (!safeNotificationPath(url.pathname)) return new URL(fallbackPath, self.location.origin).href;
-        if (!pathMatches(url.pathname, NOTIFICATION_PATH_PREFIXES)) {
-            return new URL(fallbackPath, self.location.origin).href;
-        }
-        if (!pathMatches(url.pathname, NOTIFICATION_CATEGORY_PATHS[category])) {
-            return new URL(fallbackPath, self.location.origin).href;
-        }
-        return url.pathname + url.search + url.hash;
-    } catch (error) {
-        return new URL(fallbackPath, self.location.origin).href;
-    }
+function safeNotificationUrl(value, category) {
+    return safeActionUrl(value, category) || defaultNotificationPath(category);
 }
 
 function safeActionUrl(value, category) {
@@ -143,7 +118,7 @@ function safeActionUrl(value, category) {
 }
 
 function safeNotificationIdentity(payload) {
-    var identity = payload.identity || payload.reminder_id || payload.schedule_id
+    var identity = payload.identity || payload.reminder_id
         || payload.commitment_id || payload.session_id || "general";
     return String(identity).replace(/[^A-Za-z0-9_.:+-]/g, "-").slice(0, 96) || "general";
 }
@@ -162,14 +137,13 @@ function notificationActions(payloadActions, category) {
     if (!Array.isArray(payloadActions)) return [];
     return payloadActions.slice(0, 2).reduce(function (actions, item, index) {
         if (!item || typeof item !== "object") return actions;
-        var title = typeof item.title === "string" ? item.title : item.label;
         var url = safeActionUrl(item.url, category);
-        if (!title || !url) return actions;
+        if (typeof item.title !== "string" || !item.title || !url) return actions;
         var action = typeof item.action === "string" && item.action
             ? item.action
             : "action-" + (index + 1);
         if (actions.some(function (existing) { return existing.action === action; })) return actions;
-        actions.push({ action: action, title: title.slice(0, 64), url: url });
+        actions.push({ action: action, title: item.title.slice(0, 64), url: url });
         return actions;
     }, []);
 }
@@ -182,7 +156,7 @@ self.addEventListener("push", function (event) {
         try { payload = { body: event.data ? event.data.text() : "" }; } catch (ignored) { payload = {}; }
     }
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) payload = {};
-    var category = notificationCategory(payload.kind || payload.event_type);
+    var category = notificationCategory(payload.kind);
     var identity = safeNotificationIdentity(payload);
     var actions = notificationActions(payload.actions, category);
     var tag = safeNotificationTag(payload.tag, category, identity);

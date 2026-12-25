@@ -55,15 +55,18 @@ class NotificationHistoryRetentionTests(TestCase):
         )
 
         self.assertEqual(
-            cleanup_notification_history(
-                now=self.now, retention_days=90, dry_run=True
-            ),
-            0,
+            cleanup_notification_history(now=self.now, retention_days=90), 0
         )
         self.assertTrue(NotificationEvent.objects.filter(pk=event.pk).exists())
 
         delivery.status = "delivered"
         delivery.save(update_fields=["status"])
+        self.assertEqual(
+            cleanup_notification_history(
+                now=self.now, retention_days=90, dry_run=True
+            ),
+            1,
+        )
         self.assertEqual(
             cleanup_notification_history(now=self.now, retention_days=90), 1
         )
@@ -82,7 +85,6 @@ class NotificationHistoryRetentionTests(TestCase):
         )
         self.assertTrue(NotificationEvent.objects.filter(pk=pending.pk).exists())
         self.assertTrue(NotificationEvent.objects.filter(pk=processing.pk).exists())
-
 
     def test_cleanup_batch_is_hard_bounded(self):
         events = [

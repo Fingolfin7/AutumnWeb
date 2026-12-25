@@ -6,7 +6,6 @@ class EventStreamRenderer(JSONRenderer):
 
     media_type = "text/event-stream"
     format = "event-stream"
-    render_style = "text"
 
     def render(self, data, accepted_media_type=None, renderer_context=None):
         payload = super().render(data, accepted_media_type, renderer_context)

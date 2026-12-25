@@ -9,12 +9,11 @@ import { errorMessage } from "@/api/errors";
 import { useContextById, useDeleteContext } from "./api";
 import { DeskHead } from "./ui";
 
-/* "Delete context?" confirmation (templates/core/delete_context.html). */
 export default function DeleteContextPage() {
   const id = Number(useParams().contextId);
   const finish = useFinishForm();
   const toast = useToast();
-  const { query, item, missing } = useContextById(id);
+  const { query, item } = useContextById(id);
   const remove = useDeleteContext();
 
   if (query.isPending) {
@@ -28,7 +27,7 @@ export default function DeleteContextPage() {
     );
   }
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  if (missing || !item) {
+  if (!item) {
     return (
       <>
         <DeskHead title="Delete context?" />

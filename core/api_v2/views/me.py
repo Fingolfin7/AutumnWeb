@@ -1,17 +1,27 @@
-from .base import *
+from drf_spectacular.utils import extend_schema
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from core.templatetags.background_images import (
-    bing_background,
-    bing_background_metadata,
-    nasa_apod_media,
+from core.api_v2.exceptions import V2APIView
+from core.api_v2.serializers import (
+    MeSerializer,
+    PreferencesRequestSerializer,
+    PreferencesResponseSerializer,
 )
+from core.models import Context, NotificationPreference
+from core.services.proactive_notifications import reschedule_notification_preferences
 from core.services.semantic_search import (
     SIMILARITY_CEILING,
     SIMILARITY_FLOOR,
     server_min_similarity,
 )
-from core.utils import ACTIVE_CONTEXT_SESSION_KEY
-from llm_insights.services.handlers import openai_connection_source
+from core.templatetags.background_images import (
+    bing_background,
+    bing_background_metadata,
+    nasa_apod_media,
+)
+from core.utils import ACTIVE_CONTEXT_SESSION_KEY, user_timezone
 
 
 def _background_payload(profile):
@@ -93,9 +103,8 @@ def _preferences_payload(user):
             "openai_chatgpt": bool(profile.openai_chatgpt_token_enc),
             "claude": bool(profile.claude_api_key_enc),
         },
-        "openai_source": openai_connection_source(user) or None,
         "contexts": [
-            {"id": context.pk, "name": context.name, "color": None}
+            {"id": context.pk, "name": context.name}
             for context in Context.objects.filter(user=user).order_by("name", "id")
         ],
     }
@@ -107,11 +116,6 @@ class MeView(V2APIView):
     @extend_schema(responses=MeSerializer)
     def get(self, request):
         profile = request.user.profile
-        try:
-            profile_timezone = profile.timezone
-            ZoneInfo(profile_timezone)
-        except (AttributeError, KeyError, ObjectDoesNotExist, ZoneInfoNotFoundError):
-            profile_timezone = settings.TIME_ZONE
         default_chart_start_date, default_chart_end_date = (
             profile.default_filter_date_range()
         )
@@ -134,7 +138,7 @@ class MeView(V2APIView):
                     "id": request.user.id,
                     "username": request.user.username,
                     "email": request.user.email,
-                    "timezone": profile_timezone,
+                    "timezone": user_timezone(request.user).key,
                 },
                 "default_chart_start_date": default_chart_start_date.isoformat(),
                 "default_chart_end_date": default_chart_end_date.isoformat(),
@@ -193,11 +197,6 @@ class PreferencesView(V2APIView):
         )
 
         if profile.timezone != previous_timezone:
-            from core.models import NotificationPreference
-            from core.services.proactive_notifications import (
-                reschedule_notification_preferences,
-            )
-
             preference = NotificationPreference.objects.filter(
                 user=request.user
             ).first()

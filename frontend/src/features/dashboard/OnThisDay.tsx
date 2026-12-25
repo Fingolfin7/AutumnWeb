@@ -15,7 +15,7 @@ export function OnThisDay() {
   const { data } = useOnThisDay();
   const [picked, setPicked] = useState<string | null>(null);
   if (!data?.days.length) return null;
-  const day = data.days.find((d) => d.date === picked) ?? openingDay(data.days)!;
+  const day = data.days.find((d) => d.date === picked) ?? openingDay(data.days);
   const today = parseDateish(data.date)!.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
 
   return (

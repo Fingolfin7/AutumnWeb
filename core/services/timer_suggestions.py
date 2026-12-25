@@ -9,7 +9,6 @@ from core.commitments import (
     commitment_applies_to_project,
     commitment_applies_to_subproject,
     get_commitment_progress,
-    reconcile_commitment,
 )
 from core.models import Commitment, Projects, Sessions, SubProjects
 from core.services.timer_recommendation_context import (
@@ -17,7 +16,7 @@ from core.services.timer_recommendation_context import (
     build_recommendation_context,
     recommendation_cache_key,
 )
-from core.utils import filter_by_active_context, get_active_context
+from core.utils import filter_by_context
 
 
 logger = logging.getLogger(__name__)
@@ -38,14 +37,13 @@ def timer_combo_key(project, subprojects):
 
 
 def session_combo_key(session):
-    return timer_combo_key(session.project, list(session.subprojects.all()))
+    return timer_combo_key(session.project, session.subprojects.all())
 
 
 def _build_timer_suggestion(
     *, kind, icon, title, detail, project, subprojects, metric=None,
-    progress=None, recommendation_detail=None,
+    recommendation_detail=None,
 ):
-    subprojects = list(subprojects)
     return {
         "kind": kind,
         "icon": icon,
@@ -53,11 +51,8 @@ def _build_timer_suggestion(
         "detail": detail,
         "recommendation_detail": recommendation_detail or detail,
         "project": project,
-        "subprojects": subprojects,
-        "subproject_names": [subproject.name for subproject in subprojects],
+        "subprojects": list(subprojects),
         "metric": metric,
-        "progress": progress,
-        "key": timer_combo_key(project, subprojects),
     }
 
 
@@ -100,8 +95,6 @@ def _timer_habit_suggestions(recent_sessions, active_keys, now, limit=3):
     habit_latest = {}
     habit_sessions = {}
     for session in recent_sessions:
-        if not session.start_time:
-            continue
         started_at = timezone.localtime(session.start_time)
         if started_at.weekday() != now_local.weekday():
             continue
@@ -183,13 +176,13 @@ def _pick_commitment_timer_combo(commitment, recent_sessions, available_projects
 
 
 def _timer_commitment_suggestions(
-    user, request, recent_sessions, active_keys, limit=4
+    user, selected_context, recent_sessions, active_keys, limit=4
 ):
     available_projects = list(
-        filter_by_active_context(
+        filter_by_context(
             Projects.objects.filter(user=user, status="active")
             .select_related("context").prefetch_related("tags"),
-            request,
+            selected_context,
         )
     )
     suggestions = []
@@ -207,7 +200,6 @@ def _timer_commitment_suggestions(
     )
     commitment_items = []
     for commitment in commitments:
-        reconcile_commitment(commitment)
         progress = get_commitment_progress(commitment)
         if progress["actual"] >= progress["target"]:
             continue
@@ -238,7 +230,6 @@ def _timer_commitment_suggestions(
                 project=project,
                 subprojects=subprojects,
                 metric=f"{progress['percentage']}%",
-                progress=progress,
                 recommendation_detail=(
                     f"{_commitment_remaining_label(progress)} with "
                     f"{days_remaining} days remaining"
@@ -250,27 +241,27 @@ def _timer_commitment_suggestions(
     return suggestions
 
 
-def build_timer_suggestions(user, request):
+def build_timer_suggestions(user, selected_context):
     now = timezone.now()
     lookback_start = now - timedelta(days=90)
-    active_timers = filter_by_active_context(
+    active_timers = filter_by_context(
         Sessions.objects.filter(user=user, end_time__isnull=True)
         .select_related("project").prefetch_related("subprojects"),
-        request,
+        selected_context,
     )
     active_keys = {session_combo_key(timer) for timer in active_timers}
-    recent_sessions_qs = filter_by_active_context(
+    recent_sessions_qs = filter_by_context(
         Sessions.objects.filter(
             user=user, end_time__isnull=False, end_time__gte=lookback_start
         )
         .select_related("project").prefetch_related("subprojects")
         .order_by("-end_time"),
-        request,
+        selected_context,
     )
     recent_sessions = list(recent_sessions_qs[:200])
     return {
         "commitments": _timer_commitment_suggestions(
-            user, request, recent_sessions, active_keys
+            user, selected_context, recent_sessions, active_keys
         ),
         "habits": _timer_habit_suggestions(recent_sessions, active_keys, now),
         "recent": _timer_recent_suggestions(recent_sessions, active_keys),
@@ -285,7 +276,7 @@ def recommendation_candidate_id(project, subprojects):
     return f"project:{project.id}:subprojects:{subproject_ids}"
 
 
-def build_luna_suggestions(user, request):
+def build_luna_suggestions(user, selected_context):
     from core.services.luna_recommendations import LUNA_MODEL, rank_luna_candidates
     from core.services.recommendation_cache import (
         RecommendationPending, StaleRecommendation, generation_in_progress,
@@ -317,13 +308,12 @@ def build_luna_suggestions(user, request):
 
     effort = profile.luna_recommendation_effort
     provider = "luna"
+    scope = f"single:{selected_context.id}" if selected_context else "all:all"
     try:
-        selected_context, mode = get_active_context(request)
-        scope = f"{mode}:{selected_context.id if selected_context else 'all'}"
         if generation_in_progress(user, provider, scope):
             return LunaSuggestionResult(suggestions=[], pending=True)
-        candidates = build_recommendation_candidates(user, request)
-        context = build_recommendation_context(user, request, candidates)
+        candidates = build_recommendation_candidates(user, selected_context)
+        context = build_recommendation_context(user, selected_context, candidates)
     except Exception as exc:
         logger.warning("Luna context unavailable category=%s", type(exc).__name__)
         return LunaSuggestionResult(
@@ -332,8 +322,12 @@ def build_luna_suggestions(user, request):
 
     candidate_map = {candidate["id"]: candidate for candidate in candidates}
     stale_since = None
+    unavailable = LunaSuggestionResult(
+        suggestions=[],
+        advice_status="Luna is unavailable right now. Try again on your next visit.",
+    )
     version = f"luna:{LUNA_MODEL}:{effort}:v4"
-    cache_key = recommendation_cache_key(user, request, candidates, context) + version
+    cache_key = recommendation_cache_key(user, candidates, context) + version
     try:
         result = get_or_generate(
             user, provider, scope, cache_key,
@@ -350,45 +344,28 @@ def build_luna_suggestions(user, request):
         logger.warning(
             "%s recommendation unavailable category=%s", provider, type(exc).__name__
         )
-        return LunaSuggestionResult(
-            suggestions=[],
-            advice_status="Luna is unavailable right now. Try again on your next visit.",
-        )
-
-    rows = result.get("recommendations", []) if isinstance(result, dict) else []
-    ranked_ids = []
-    scores = {}
-    explanations = {}
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        candidate_id = row.get("candidate_id")
-        candidate_key = str(candidate_id) if candidate_id is not None else ""
-        if candidate_key in candidate_map and candidate_key not in ranked_ids:
-            ranked_ids.append(candidate_key)
-            scores[candidate_key] = row.get("score")
-            explanations[candidate_key] = " ".join(
-                part for part in (row.get("reason", ""), row.get("next_step", "")) if part
-            )
-        if len(ranked_ids) >= 3:
-            break
+        return unavailable
 
     suggestions = []
     running_project_ids = set(
         Sessions.objects.filter(user=user, end_time__isnull=True)
         .values_list("project_id", flat=True)
     )
-    for candidate_id in ranked_ids:
-        candidate = candidate_map.get(candidate_id)
+    for row in result["recommendations"]:
+        # Stale advice can name a candidate that has since gone.
+        candidate = candidate_map.get(row["candidate_id"])
         if candidate is None:
             continue
-        if candidate_id == "no_activity":
+        explanation = " ".join(
+            part for part in (row.get("reason"), row.get("next_step")) if part
+        )
+        if candidate["id"] == "no_activity":
             suggestions.append({
                 "kind": "luna",
                 "title": "Start nothing for now",
                 "no_activity": True,
-                "recommendation_score": scores.get(candidate_id),
-                "detail": "No new timer. Leave this time open or continue what you're doing.",
+                "recommendation_score": row["score"],
+                "detail": explanation,
             })
             continue
         project = Projects.objects.filter(
@@ -406,27 +383,13 @@ def build_luna_suggestions(user, request):
             continue
         if project.id in running_project_ids:
             continue
-        suggestions.append(
-            _build_timer_suggestion(
-                kind="luna", icon="fa-lightbulb", title=project.name,
-                detail=f"Context: {candidate['reason']}" if candidate.get("reason") else "",
-                project=project, subprojects=subprojects,
-            )
+        suggestion = _build_timer_suggestion(
+            kind="luna", icon="fa-lightbulb", title=project.name,
+            detail=f"Context: {candidate['reason']}" if candidate["reason"] else "",
+            project=project, subprojects=subprojects,
         )
-        suggestions[-1]["recommendation_score"] = scores.get(candidate_id)
-        if len(suggestions) >= 3:
-            break
-    for suggestion in suggestions:
-        candidate_id = (
-            "no_activity" if suggestion.get("no_activity")
-            else recommendation_candidate_id(suggestion["project"], suggestion["subprojects"])
-        )
-        suggestion["detail"] = explanations.get(
-            candidate_id, suggestion.get("detail", "")
-        )
+        suggestion.update(detail=explanation, recommendation_score=row["score"])
+        suggestions.append(suggestion)
     if stale_since and not suggestions:
-        return LunaSuggestionResult(
-            suggestions=[],
-            advice_status="Luna is unavailable right now. Try again on your next visit.",
-        )
+        return unavailable
     return LunaSuggestionResult(suggestions=suggestions, stale_since=stale_since)

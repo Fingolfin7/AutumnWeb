@@ -1,12 +1,10 @@
-import type { paths } from "@/api/schema";
-import { accountSimilarity, fixed2, parseSimilarity, similarityScale } from "@/features/search/similarity";
+import { accountSimilarity, fixed2, parseSimilarity, relatedPill, similarityScale, type Pill, type RelatedState } from "@/features/search/similarity";
 import type { AttachmentView } from "./attachments";
-import type { ChatFiltersStored, ChatGroup, ChatMessage, InsightOptions, StreamRequest, Usage } from "./types";
+import type { ChatFiltersStored, ChatGroup, ChatMessage, InsightOptions, Source, StreamRequest, Usage } from "./types";
 
 /* ---- the session selection (the page's filters) --------------------------- */
 
-/* What the model is given: the sessions these filters select. The Insights
-   form's own fields, in the old page's names. */
+/* What the model is given: the sessions these filters select. */
 export interface SelectionFilters {
   search: string;
   related: boolean;
@@ -46,14 +44,13 @@ function contextValue(raw: string | null | undefined): string {
 const TRUTHY = new Set(["1", "true", "on", "yes"]);
 
 function ids(values: unknown): number[] {
-  const list = Array.isArray(values) ? values : values === undefined || values === null || values === "" ? [] : [values];
-  return list
+  return (Array.isArray(values) ? values : [values])
     .flatMap((value) => String(value).split(","))
     .map(Number)
     .filter((n) => Number.isInteger(n) && n > 0);
 }
 
-/* The old page's GET form: ?search=&related=on&start_date=&tags=1&tags=2&include_projects=... */
+/* The page's URL parameters: ?search=&related=on&start_date=&tags=1&tags=2&include_projects=... */
 export function readSelection(params: URLSearchParams, defaults: { start: string; end: string }): SelectionFilters {
   const include = ids(params.getAll("include_projects"));
   const exclude = ids(params.getAll("exclude_projects"));
@@ -89,8 +86,8 @@ export function selectionParams(filters: SelectionFilters): URLSearchParams {
 }
 
 /* The filters a chat was grounded in, as the server stored them. */
-export function selectionFromChat(stored: ChatFiltersStored | undefined, defaults: { start: string; end: string }): SelectionFilters {
-  const f = (stored ?? {}) as Record<string, unknown>;
+export function selectionFromChat(stored: ChatFiltersStored, defaults: { start: string; end: string }): SelectionFilters {
+  const f: Record<string, unknown> = stored;
   const include = ids(f.include_projects);
   const exclude = ids(f.exclude_projects);
   /* A stored null means the chat was grounded in every context. */
@@ -113,7 +110,9 @@ export function selectionFromChat(stored: ChatFiltersStored | undefined, default
 /* The filter fields of a stream request. Sent when the chat is new or the user
    re-selected sessions; otherwise the server keeps the chat's stored filters.
    The header's context is sent explicitly (the stream would otherwise fall
-   back to whatever the server session remembers). */
+   back to whatever the server session remembers). The same fields are the
+   query of GET /api/v2/insights/selection/, so its count is of exactly the
+   sessions the model will be handed. */
 export function selectionRequest(
   filters: SelectionFilters,
   defaults: { start: string; end: string },
@@ -142,45 +141,20 @@ export function selectionRequest(
 
 type Named = { id: number; name: string };
 
-/* Query for GET /api/v2/insights/selection/: the same filter fields the
-   stream takes, so the count is of exactly the sessions the model will be
-   handed (the server resolves the project name and the active context). */
-export type SelectionQuery = NonNullable<paths["/api/v2/insights/selection/"]["get"]["parameters"]["query"]>;
-
-export function selectionQuery(
-  filters: SelectionFilters,
-  defaults: { start: string; end: string },
-  activeContextId: number | null,
-): SelectionQuery {
-  return selectionRequest(filters, defaults, activeContextId);
-}
-
-export interface Pill {
-  label: string;
-  value: string;
-  title?: string;
-}
-
-export const RELATED_UNAVAILABLE_TITLE = "Meaning-based matches couldn't be added right now, so only keyword matches are counted.";
-
-/* Summary pills for the applied selection (utils.summarise_search_filters).
-   Dates only show when they differ from the profile's default range, so a
-   fresh page is not shouting its own defaults. */
+/* Summary pills for the applied selection. Dates only show when they differ
+   from the profile's default range, so a fresh page is not shouting its own
+   defaults. */
 export function describeSelection(
   filters: SelectionFilters,
   lookup: { projects: Named[]; tags: Named[]; contexts: Named[] },
   defaults: { start: string; end: string },
-  related: { available: boolean; state: "included" | "unavailable" | null },
+  related: { available: boolean; state: RelatedState },
 ): Pill[] {
   const names = (list: number[], items: Named[]) => list.map((id) => items.find((item) => item.id === id)?.name ?? `#${id}`).join(", ");
   const pills: Pill[] = [];
   if (filters.search) pills.push({ label: "Search", value: filters.search });
   if (related.available && filters.search && filters.related) {
-    pills.push(
-      related.state === "unavailable"
-        ? { label: "Related", value: "unavailable", title: RELATED_UNAVAILABLE_TITLE }
-        : { label: "Including", value: "related" },
-    );
+    pills.push(relatedPill(related.state));
     // The cutoff decides which sessions are included, so it is always on show.
     pills.push({ label: "Closeness", value: fixed2(filters.similarity ?? accountSimilarity()) });
   }
@@ -241,16 +215,15 @@ const MODEL_REPLACEMENTS: Record<string, Record<string, string>> = {
   },
 };
 
-/* The server's validate_selection: saved models follow their replacement;
-   an unknown provider or model falls back to
-   the first one the user actually has configured. */
+/* The server's validate_selection: saved models follow their replacement; an
+   unknown provider or model falls back to the first one the user has. */
 export function resolveSelection(
   options: InsightOptions,
   wanted: { provider?: string | null; model?: string | null; effort?: string | null },
 ): ModelSelection | null {
   const provider = options.providers.find((p) => p.provider === wanted.provider) ?? options.providers[0];
   if (!provider || !provider.models.length) return null;
-  const modelValue = wanted.model ? MODEL_REPLACEMENTS[provider.provider]?.[wanted.model] ?? wanted.model : wanted.model;
+  const modelValue = MODEL_REPLACEMENTS[provider.provider]?.[wanted.model ?? ""] ?? wanted.model;
   const model = provider.models.find((m) => m.value === modelValue) ?? provider.models[0]!;
   return { provider: provider.provider, model: model.value, effort: pickEffort(model.reasoning_efforts, wanted.effort) };
 }
@@ -300,11 +273,10 @@ export function nextChatOffset(pages: { total?: number; offset?: number; groups:
   return last.total !== undefined && loaded < last.total ? loaded : undefined;
 }
 
-/* Compact hover stamp (time_formats.chat_hover_stamp): a time for today and
-   yesterday, a short date after that, with the year once it is not this year. */
-export function chatStamp(value: string, now = new Date()): string {
+/* Compact hover stamp: a time for today and yesterday, a short date after
+   that, with the year once it is not this year. */
+export function chatStamp(value: string, now: Date): string {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
   const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((startOf(now) - startOf(date)) / 86_400_000);
   if (days <= 1) {
@@ -322,7 +294,7 @@ export interface Turn {
   content: string;
   html: string;
   model: string;
-  sources: { link: string; title: string }[];
+  sources: Source[];
   error: boolean;
   attachments: AttachmentView[];
 }
@@ -337,11 +309,10 @@ export function visibleTurns(messages: ChatMessage[], fallbackModel: string): Tu
       role: m.role as "user" | "assistant",
       content: m.content,
       html: m.html,
-      model: m.metadata?.model || fallbackModel,
-      sources: m.metadata?.sources ?? [],
-      error: !!m.metadata?.error,
-      /* Absent on a chat stub seeded before the server answered. */
-      attachments: m.attachments ?? [],
+      model: m.metadata.model || fallbackModel,
+      sources: m.metadata.sources ?? [],
+      error: !!m.metadata.error,
+      attachments: m.attachments,
     }));
 }
 
@@ -380,7 +351,7 @@ export function buildTranscript(turns: (Pick<Turn, "role" | "content" | "model">
     .join("\n\n---\n\n");
 }
 
-export interface UsageTotals {
+interface UsageTotals {
   prompt: number;
   response: number;
   cached: number;
@@ -405,15 +376,14 @@ export const USAGE_TITLE =
 
 /* ---- OpenAI connection note ----------------------------------------------- */
 
-export interface ConnectionNote {
+interface ConnectionNote {
   /** Text before the Profile link (the link is shown when `profileLink`). */
   text: string;
   title: string;
   profileLink: boolean;
 }
 
-/* The composer's note about where OpenAI models get their key
-   (insights.html's openai_connection_source branches). */
+/* The composer's note about where OpenAI models get their key. */
 export function openaiConnectionNote(source: InsightOptions["openai_source"], hasOpenaiProvider: boolean): ConnectionNote | null {
   switch (source) {
     case "codex_with_api_fallback":

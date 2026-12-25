@@ -14,30 +14,24 @@ from core.totals import (
 
 class DerivedTotalsTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(
-            username="derived", password="password"
-        )
-        self.client.login(username="derived", password="password")
+        self.user = User.objects.create_user(username="derived")
         self.stored_fallback = timezone.make_aware(datetime(2025, 1, 2, 12))
         self.project = Projects.objects.create(
             user=self.user,
             name="Derived Project",
             last_updated=self.stored_fallback,
-            total_time=999999,
         )
         self.subproject_a = SubProjects.objects.create(
             user=self.user,
             parent_project=self.project,
             name="Alpha",
             last_updated=self.stored_fallback,
-            total_time=999999,
         )
         self.subproject_b = SubProjects.objects.create(
             user=self.user,
             parent_project=self.project,
             name="Beta",
             last_updated=self.stored_fallback,
-            total_time=999999,
         )
 
     def _session(self, seconds, *, offset_minutes=0, completed=True, links=()):
@@ -49,7 +43,6 @@ class DerivedTotalsTests(TestCase):
             project=self.project,
             start_time=start,
             end_time=start + timedelta(seconds=seconds) if completed else None,
-            is_active=not completed,
         )
         session.subprojects.add(*links)
         return session
@@ -78,9 +71,8 @@ class DerivedTotalsTests(TestCase):
         self.assertEqual(subproject_totals[self.subproject_a.pk], expected_a)
         self.assertEqual(subproject_totals[self.subproject_b.pk], expected_b)
 
-
     def test_last_updated_uses_latest_completed_end_and_stored_fallback(self):
-        earlier = self._session(60, offset_minutes=0, links=(self.subproject_a,))
+        self._session(60, offset_minutes=0, links=(self.subproject_a,))
         latest = self._session(60, offset_minutes=20, links=(self.subproject_a,))
         self._session(
             60,
@@ -95,10 +87,5 @@ class DerivedTotalsTests(TestCase):
         )
 
         project_latest = derived_project_last_updated(self.user)
-        self.assertNotEqual(earlier.end_time, latest.end_time)
         self.assertEqual(project_latest[self.project.pk], latest.end_time)
         self.assertEqual(project_latest[empty_project.pk], self.stored_fallback)
-        self.assertEqual(
-            timezone.localdate(project_latest[self.project.pk]),
-            timezone.localdate(latest.end_time),
-        )

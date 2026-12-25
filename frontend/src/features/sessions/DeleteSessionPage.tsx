@@ -6,14 +6,12 @@ import { Empty, ErrorState, Skeleton } from "@/components/states";
 import { AppLink, urls } from "@/app/links";
 import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { ApiError } from "@/api/errors";
+import { DeskHead } from "@/features/contexts-tags/ui";
 import { formatDuration, formatTime } from "@/lib/format";
 import { parseSessionParam, useDeleteSession, useSession, type SessionRow } from "./api";
 
-/* /delete_session/<id>/ (delete_session.html): a confirm page showing the
-   session about to disappear in the same shape the lists show it. Back is the
-   quiet default; Delete wears the destructive colour. Unlike the old page the
-   toast that follows offers Undo (the session is re-recorded with the same
-   uuid, times, note and split). */
+/* A confirm page showing the session about to disappear in the same shape the
+   lists show it. The toast that follows offers Undo (useDeleteSession). */
 export default function DeleteSessionPage() {
   const { sessionId } = useParams();
   const query = useSession(sessionId);
@@ -35,11 +33,7 @@ export default function DeleteSessionPage() {
 
   return (
     <>
-      <div className="desk-head">
-        <div>
-          <h1 className="page-title">Delete session?</h1>
-        </div>
-      </div>
+      <DeskHead title="Delete session?" />
 
       <form
         onSubmit={(event) => {
@@ -49,7 +43,7 @@ export default function DeleteSessionPage() {
       >
         <section className="slab session-list">
           <ul className="band-list">
-            <SessionSummary session={session} html={session.note_html} />
+            <SessionSummary session={session} />
           </ul>
         </section>
 
@@ -82,7 +76,7 @@ function Gone() {
   );
 }
 
-function SessionSummary({ session, html }: { session: SessionRow; html?: string | null }) {
+function SessionSummary({ session }: { session: SessionRow }) {
   const crossesDst = !!session.end && new Date(session.start).getTimezoneOffset() !== new Date(session.end).getTimezoneOffset();
   return (
     <li className="band">
@@ -110,8 +104,8 @@ function SessionSummary({ session, html }: { session: SessionRow; html?: string 
             </Fragment>
           ))}
         </div>
-        {html ? (
-          <div className="session-note is-open" dangerouslySetInnerHTML={{ __html: html }} />
+        {session.note_html ? (
+          <div className="session-note is-open" dangerouslySetInnerHTML={{ __html: session.note_html }} />
         ) : session.note ? (
           <div className="session-note is-open" style={{ whiteSpace: "pre-wrap" }}>
             {session.note}

@@ -1,5 +1,7 @@
+import { parseInstant } from "@/lib/format";
+
 /* What a timer's reminder settings will do, for the "When this fires" rail on
-   the start page (timer_reminders.js updateRail). Pure, so it is testable. */
+   the start page. */
 
 export type ReminderMode = "none" | "after" | "interval" | "at";
 export type DurationUnit = "minutes" | "hours";
@@ -9,11 +11,11 @@ export interface ReminderInputs {
   stopAfter: { amount: number | null; unit: DurationUnit } | null;
   after: { amount: number | null; unit: DurationUnit };
   interval: { amount: number | null; unit: DurationUnit };
-  /** datetime-local value in the browser's zone. */
+  /** ISO instant, or "" while none is chosen. */
   at: string;
 }
 
-export interface RailTick {
+interface RailTick {
   at: Date;
   /** 0-100 along the rail. */
   x: number;
@@ -21,7 +23,7 @@ export interface RailTick {
   next: boolean;
 }
 
-export interface ReminderPlan {
+interface ReminderPlan {
   stopAt: Date | null;
   ticks: RailTick[];
   count: string;
@@ -30,13 +32,13 @@ export interface ReminderPlan {
 }
 
 export function minutesOf(value: { amount: number | null; unit: DurationUnit } | null): number | null {
-  if (!value || value.amount === null || !Number.isFinite(value.amount) || value.amount <= 0) return null;
+  if (!value || value.amount === null) return null;
   return value.amount * (value.unit === "hours" ? 60 : 1);
 }
 
 const clock = (date: Date) => new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(date);
 
-export function planReminders(inputs: ReminderInputs, now = new Date()): ReminderPlan {
+export function planReminders(inputs: ReminderInputs, now: Date): ReminderPlan {
   const stopMinutes = minutesOf(inputs.stopAfter);
   const stopAt = stopMinutes === null ? null : new Date(now.getTime() + stopMinutes * 60000);
   const fires: Date[] = [];
@@ -47,13 +49,12 @@ export function planReminders(inputs: ReminderInputs, now = new Date()): Reminde
   } else if (inputs.mode === "interval") {
     const interval = minutesOf(inputs.interval);
     if (interval !== null) {
-      const horizon = stopMinutes === null ? 120 : stopMinutes;
-      const max = Math.min(8, Math.floor(horizon / interval));
+      const max = Math.min(8, Math.floor((stopMinutes ?? 120) / interval));
       for (let i = 1; i <= max; i += 1) fires.push(new Date(now.getTime() + i * interval * 60000));
     }
-  } else if (inputs.mode === "at" && inputs.at) {
-    const candidate = new Date(inputs.at);
-    if (!Number.isNaN(candidate.getTime())) fires.push(candidate);
+  } else if (inputs.mode === "at") {
+    const at = parseInstant(inputs.at);
+    if (at) fires.push(at);
   }
 
   const ticks = fires.map((at, index) => {
@@ -64,7 +65,7 @@ export function planReminders(inputs: ReminderInputs, now = new Date()): Reminde
   });
 
   const visible = fires.filter((fire) => !stopAt || fire <= stopAt);
-  if (!fires.length || inputs.mode === "none") {
+  if (!fires.length) {
     return {
       stopAt,
       ticks: [],

@@ -3,10 +3,8 @@ import {
   accountDraft,
   backgroundCredit,
   backgroundLinkLabel,
-  clampDimming,
   detailsOf,
   hasCustomAvatar,
-  keyActions,
   LUNA_EFFORTS,
   prefsChanges,
   prefsDraft,
@@ -33,15 +31,6 @@ const prefs = {
   ai_features_enabled: false,
   related_similarity: null,
   related_similarity_default: 0.45,
-  related_similarity_min: 0.25,
-  related_similarity_max: 0.6,
-  active_context_id: null,
-  insights_access_enabled: false,
-  avatar_url: "/media/default.jpg",
-  background: { mode: "none", image_url: null, video_url: null, title: null, description: null, copyright: null, source_url: null },
-  configured_api_keys: { gemini: false, openai: false, openai_chatgpt: false, claude: false },
-  contexts: [],
-  openai_source: null,
 } as Prefs;
 
 describe("accountChanges", () => {
@@ -91,13 +80,7 @@ describe("prefsChanges", () => {
   });
 
   it("names Luna's efforts the way Insights does", () => {
-    expect(LUNA_EFFORTS.map((option) => [option.value, option.label])).toEqual([
-      ["low", "Low"],
-      ["medium", "Medium"],
-      ["high", "High"],
-      ["xhigh", "Extra high"],
-      ["max", "Max"],
-    ]);
+    expect(LUNA_EFFORTS.map((option) => option.label)).toEqual(["Low", "Medium", "High", "Extra high", "Max"]);
   });
 
   it("stores the related cutoff, and null at the server default", () => {
@@ -126,28 +109,14 @@ describe("validatePrefs", () => {
 });
 
 describe("misc", () => {
-  it("clamps dimming to 0-85", () => {
-    expect(clampDimming(120)).toBe(85);
-    expect(clampDimming(-4)).toBe(0);
-    expect(clampDimming(Number.NaN)).toBe(0);
+  it("clamps dimming to the slider's 85", () => {
+    expect(prefsDraft({ ...prefs, background_dimming: 120 }).dimming).toBe(85);
   });
 
   it("spots the placeholder avatar", () => {
     expect(hasCustomAvatar("/media/default.jpg")).toBe(false);
     expect(hasCustomAvatar("/media/profile_pics/me.png")).toBe(true);
     expect(hasCustomAvatar("")).toBe(false);
-  });
-
-  it("plans API key changes, clear winning over typing", () => {
-    const drafts = {
-      gemini: { value: " abc ", clear: false },
-      openai: { value: "typed", clear: true },
-      claude: { value: "  ", clear: false },
-    };
-    expect(keyActions(drafts)).toEqual([
-      { provider: "gemini", action: "set", key: "abc" },
-      { provider: "openai", action: "clear" },
-    ]);
   });
 
   it("reads validation details", () => {

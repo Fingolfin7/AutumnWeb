@@ -7,17 +7,15 @@ import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { formatDate, formatDurationWords } from "@/lib/format";
 import type { ProjectDetail } from "@/api/types";
+import { DeskHead } from "@/features/contexts-tags/ui";
 import { failure, useDeleteProject, useProject } from "./api";
 import { conflictCurrent, splitErrors } from "./forms";
-import { ConflictBanner, FormErrors, LoadState, PageHead } from "./Parts";
+import { ConflictBanner, FormErrors, LoadState } from "./Parts";
 
-/* "Are you sure?" page kept at its old URL. The server refuses (409) while a
-   commitment targets the project; its message is shown as is. */
+/* The server refuses (409) while a commitment targets the project; its message is shown as is. */
 export default function DeleteProjectPage() {
   const projectId = Number(useParams().projectId);
   const [deleting, setDeleting] = useState(false);
-  /* `deleting` stops the record being refetched (and answering 404) between
-     the delete and the navigation away. */
   const project = useProject(projectId, !deleting);
   return (
     <LoadState query={project}>
@@ -57,7 +55,7 @@ function ConfirmDelete({ project, setDeleting }: { project: ProjectDetail; setDe
 
   return (
     <>
-      <PageHead title="Delete project?" />
+      <DeskHead title="Delete project?" />
       {conflicted || changedElsewhere ? (
         <ConflictBanner
           noun="project"

@@ -5,9 +5,7 @@ from datetime import timedelta
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import (
-    Projects,
-)
+from core.models import Projects
 from core.test_semantic_search import SemanticSearchTestCase
 
 
@@ -68,7 +66,6 @@ class RelatedSummaryApiTests(SemanticSearchTestCase):
                     summary["X-Autumn-Related-Similarity"], f"{cutoff:.2f}"
                 )
 
-
     def test_session_summary_applies_list_filters_before_scoring(self):
         old = (timezone.localdate() - timedelta(days=5)).isoformat()
         cases = (
@@ -120,22 +117,15 @@ class RelatedSummaryApiTests(SemanticSearchTestCase):
         ).json()
         self.assertNotIn(foreign_project.pk, [row["id"] for row in listed["projects"]])
 
-
     def test_project_counts_agree_with_related_minus_keyword_list(self):
         for cutoff in (0.25, 0.45, 0.60):
             with self.subTest(cutoff=cutoff):
                 params = {"search": "sign-in failure", "similarity": cutoff}
                 summary = self._summary("projects", **params).json()
-                keyword = self.client.get(
-                    reverse("api_v2:projects"), params
-                ).json()["total"]
-                related = self.client.get(
-                    reverse("api_v2:projects"),
-                    {**params, "related": "true"},
-                ).json()["total"]
+                related_count = self._project_related_total(**params)
                 index = round((cutoff - 0.25) / 0.01)
-                self.assertEqual(summary["counts"][index], related - keyword)
-                self.assertEqual(summary["count"], related - keyword)
+                self.assertEqual(summary["counts"][index], related_count)
+                self.assertEqual(summary["count"], related_count)
 
     def _project_related_total(self, **params):
         """Related-only projects the list gives for these params."""

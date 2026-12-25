@@ -6,12 +6,13 @@ import { AppLink, urls } from "@/app/links";
 import { BackLink } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
 import { formatDate, formatDurationWords } from "@/lib/format";
-import type { Subproject } from "@/api/types";
+import type { ProjectDetail, Subproject } from "@/api/types";
 import { useCommitmentsAppliedTo } from "@/features/commitments/api";
+import { DeskHead } from "@/features/contexts-tags/ui";
 import { failure, useFirstSessionDate, useProject, useSubproject, useUpdateSubproject } from "./api";
 import { CommitmentsPanel } from "./CommitmentsPanel";
 import { conflictCurrent, splitErrors } from "./forms";
-import { ConflictBanner, FieldError, FormErrors, LoadState, PageHead } from "./Parts";
+import { ConflictBanner, FieldError, FormErrors, LoadState } from "./Parts";
 
 const FIELDS = ["name", "description"];
 
@@ -19,20 +20,18 @@ export default function UpdateSubprojectPage() {
   const subprojectId = Number(useParams().subprojectId);
   const subproject = useSubproject(subprojectId);
   const project = useProject(subproject.data?.project_id ?? 0);
-  const ready = subproject.data && project.data;
   /* The parent project is only needed once the subproject is known. */
   const query = subproject.isError || !subproject.data ? subproject : project;
   return (
     <LoadState query={query}>
-      {ready ? <SubprojectView key={subprojectId} subproject={subproject.data!} projectName={project.data!.name} /> : null}
+      {subproject.data && project.data ? <SubprojectView key={subprojectId} subproject={subproject.data} project={project.data} /> : null}
     </LoadState>
   );
 }
 
-function SubprojectView({ subproject, projectName }: { subproject: Subproject; projectName: string }) {
+function SubprojectView({ subproject, project }: { subproject: Subproject; project: ProjectDetail }) {
   const toast = useToast();
   const update = useUpdateSubproject(subproject.id);
-  const { data: project } = useProject(subproject.project_id);
   const related = useCommitmentsAppliedTo("subproject", subproject.id).data ?? [];
   const first = useFirstSessionDate(subproject.id, subproject.session_count);
   /* The subproject as the form was opened (or last saved/reloaded): the edit
@@ -52,7 +51,7 @@ function SubprojectView({ subproject, projectName }: { subproject: Subproject; p
     update.reset();
   };
 
-  const known = useMemo(() => new Map((project?.subprojects ?? []).map((sub) => [sub.id, sub.name] as const)), [project]);
+  const known = useMemo(() => new Map(project.subprojects.map((sub) => [sub.id, sub.name] as const)), [project.subprojects]);
 
   const save = (patch: { name?: string; description?: string }, version: number | undefined) => {
     update.mutate(
@@ -95,10 +94,10 @@ function SubprojectView({ subproject, projectName }: { subproject: Subproject; p
   return (
     <>
       <BackLink fallback={urls.updateProject(subproject.project_id)} />
-      <PageHead
+      <DeskHead
         eyebrow={
           <AppLink className="text-red" href={urls.updateProject(subproject.project_id)}>
-            {projectName}
+            {project.name}
           </AppLink>
         }
         title={subproject.name}
@@ -147,7 +146,7 @@ function SubprojectView({ subproject, projectName }: { subproject: Subproject; p
             <div className="meta-row">
               <span className="meta-label">Project</span>
               <AppLink className="meta-value text-red" href={urls.updateProject(subproject.project_id)}>
-                {projectName}
+                {project.name}
               </AppLink>
             </div>
             <div className="meta-row">
@@ -162,7 +161,6 @@ function SubprojectView({ subproject, projectName }: { subproject: Subproject; p
               <span className="meta-label">Average session</span>
               <span className="meta-value text-green">{formatDurationWords(average)}</span>
             </div>
-            {/* The API has no creation date for subprojects: show the first session instead. */}
             <div className="meta-row">
               <span className="meta-label">First session</span>
               <span className="meta-value text-cyan">{first.data ? formatDate(first.data) : "—"}</span>

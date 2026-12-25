@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router";
 import { faExclamationTriangle, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { ErrorState, Skeleton } from "@/components/states";
+import { DeskHead } from "@/features/contexts-tags/ui";
 import { AppLink, urls } from "@/app/links";
 import { BackLink, useFinishForm } from "@/app/PageHistory";
 import { useToast } from "@/app/toasts";
@@ -10,8 +11,8 @@ import { errorMessage } from "@/api/errors";
 import { elapsedSeconds, formatDurationWords } from "@/lib/format";
 import { useDeleteTimer, useNow, useTimers } from "./api";
 
-/* "Remove timer?" (remove_timer.html). The cards remove inline with a
-   confirm dialog; this page keeps the old URL working. */
+/* The cards remove inline with a confirm dialog; this page serves
+   /remove_timer/<id>/ links. */
 export default function RemoveTimerPage() {
   const { sessionId } = useParams();
   const id = Number(sessionId);
@@ -53,11 +54,7 @@ export default function RemoveTimerPage() {
 
   return (
     <>
-      <div className="desk-head">
-        <div>
-          <h1 className="page-title">Remove timer?</h1>
-        </div>
-      </div>
+      <DeskHead title="Remove timer?" />
       <form onSubmit={submit}>
         <section className="slab slab-pad" id={`timer-${timer.id}`}>
           <div className="project-top">

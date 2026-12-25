@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { clearNoteDraft, holdNoteDraft, mergeNote, readNoteDraft, resetNoteDraftsForTests, syncNoteDrafts, waitingNoteDrafts, writeNoteDraft } from "./noteDrafts";
+import { holdNoteDraft, mergeNote, readNoteDraft, resetNoteDraftsForTests, syncNoteDrafts, waitingNoteDrafts, writeNoteDraft } from "./noteDrafts";
 
 const UUID = "1b6d8a54-0c7e-4e2a-9a52-0d6b1f3f7c11";
 const draft = (note: string, base = "") => ({ uuid: UUID, project: "Piano", note, base });
@@ -15,7 +15,7 @@ function server(session: { id: number; version: number; note: string } | null, r
         return new Response("{}", { status: 200 });
       }
       const here = session && running === url.startsWith("/api/v2/timers/") ? [{ ...session, uuid: UUID }] : [];
-      return new Response(JSON.stringify(running === url.startsWith("/api/v2/timers/") ? { timers: here, sessions: here } : { timers: [], sessions: [] }), { status: 200 });
+      return new Response(JSON.stringify({ timers: here, sessions: here }), { status: 200 });
     }),
   );
   return saved;
@@ -79,5 +79,4 @@ it("leaves a draft alone while its editor is open or the server can't be reached
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
   await syncNoteDrafts();
   expect(readNoteDraft(UUID)?.note).toBe("still typing");
-  clearNoteDraft(UUID);
 });

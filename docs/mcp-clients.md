@@ -30,7 +30,7 @@ Manage and revoke clients or unlink accounts at [MCP connections](https://autumn
 
 Call `list_accounts` first. Every API tool accepts an optional `account` name returned by that tool. Omission uses the connection's chosen default. Set it explicitly when comparing accounts; an unknown/unavailable account never falls back to another one. Resolve numeric IDs in the same account. Responses identify `_autumn_account`; durations are minutes, timestamps include timezone offsets, and paginated reads expose count/total.
 
-The server exposes the same 46 API-v2 operations plus `list_accounts` for either permission level, so clients can discover their scopes before asking for additional consent. Read-only tokens still cannot change records: both the token's write scope and the user's active write consent are required at execution. Existing API ownership checks remain enforced.
+The server exposes the same API-v2 operations plus `list_accounts` for either permission level, so clients can discover their scopes before asking for additional consent. Read-only tokens still cannot change records: both the token's write scope and the user's active write consent are required at execution. Existing API ownership checks remain enforced.
 
 ## Implementation and security
 
