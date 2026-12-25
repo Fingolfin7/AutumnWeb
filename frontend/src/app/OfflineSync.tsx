@@ -54,6 +54,12 @@ export function OfflineSync() {
           if (report.kept) {
             toast.info(`${pluralize(report.kept, "stopped timer")} had a note or reading Autumn didn't save. It's kept on this device for you to add or copy.`);
           }
+          for (const stop of report.unassigned) {
+            toast.info(
+              `The ${stop.display?.projectName ?? "offline"} timer stopped when you asked, but a subproject you gave time to no longer exists. Its share isn't on any subproject.`,
+              { duration: 0 },
+            );
+          }
           for (const drop of report.dropped) {
             /* What was typed must not go with it: the message stays up and
                offers the note (a stop's is kept in UnsentStops instead). */
