@@ -1,12 +1,14 @@
 from typing import AsyncIterator
 
-from anthropic import AsyncAnthropic
+import httpx
+from anthropic import AnthropicError, AsyncAnthropic
 
 from .attachments import claude_content
 from .base_handler import NO_USAGE, BaseLLMHandler
 
 
 class ClaudeHandler(BaseLLMHandler):
+    PROVIDER_ERRORS = (AnthropicError, httpx.HTTPError)
     # max_tokens is required by the Messages API — there is no way to leave it
     # unset — so each model gets its documented output ceiling instead of an
     # arbitrary cap.
@@ -28,13 +30,10 @@ class ClaudeHandler(BaseLLMHandler):
         return self.MAX_OUTPUT_TOKENS.get(self.model, self.DEFAULT_MAX_OUTPUT_TOKENS)
 
     @staticmethod
-    def _refusal_text(response) -> str | None:
-        """Claude Opus 5 and Fable 5 can decline via safety classifiers: HTTP 200,
-        stop_reason "refusal", and an empty or partial content list."""
-        if response.stop_reason != "refusal":
-            return None
-        details = getattr(response, "stop_details", None)
-        category = getattr(details, "category", None)
+    def _refusal_text(stop_details) -> str:
+        """Claude can decline via safety classifiers: HTTP 200, stop_reason
+        "refusal", and an empty or partial content list."""
+        category = (stop_details or {}).get("category")
         suffix = f" (category: {category})" if category else ""
         return (
             "Claude declined this request via its safety classifiers"
@@ -89,24 +88,29 @@ class ClaudeHandler(BaseLLMHandler):
 
     async def _stream_answer(self, messages, system_text) -> AsyncIterator[str | dict]:
         text = ""
+        stop_details = None
         async with self.client.messages.stream(
             model=self.model,
             system=self._system_param(system_text),
             messages=messages,
             max_tokens=self._max_tokens(),
         ) as stream:
-            async for delta in stream.text_stream:
-                text += delta
-                yield delta
+            async for event in stream:
+                if event.type == "text":
+                    text += event.text
+                    yield event.text
+                elif event.type == "message_delta":
+                    # anthropic 0.74 leaves these out of the final message.
+                    stop_details = getattr(event.delta, "stop_details", None)
             response = await stream.get_final_message()
 
-        refusal = self._refusal_text(response)
-        if refusal:
-            text = f"{text}\n\n{refusal}".strip()
+        refused = response.stop_reason == "refusal"
+        if refused:
+            text = f"{text}\n\n{self._refusal_text(stop_details)}".strip()
         yield {
             "content": text or "(No content)",
             "usage": self._usage_from_response(response),
-            "refusal": bool(refusal),
+            "refusal": refused,
         }
 
     def _failed_answer(self, exc) -> dict:

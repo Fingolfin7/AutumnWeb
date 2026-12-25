@@ -94,6 +94,9 @@ class LunaApiTests(TestCase):
         self.assertEqual(self._refresh({"luna_effort": "bogus"}).status_code, 400)
         self.user.profile.refresh_from_db()
         self.assertEqual(self.user.profile.luna_recommendation_effort, "xhigh")
+        self.assertEqual(self._refresh({"luna_effort": "low"}).status_code, 200)
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.luna_recommendation_effort, "low")
         self.user.profile.ai_features_enabled = False
         self.user.profile.save(update_fields=["ai_features_enabled"])
         self.assertEqual(self._refresh({"luna_effort": "high"}).status_code, 403)

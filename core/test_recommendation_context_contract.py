@@ -71,6 +71,22 @@ class RecommendationContextContractTests(TestCase):
 
         self.assertNotIn("FOREIGN", serialized)
 
+    def test_a_session_with_too_many_subprojects_only_loses_its_own_candidate(self):
+        end = timezone.now() - timedelta(days=1)
+        session = Sessions.objects.create(
+            user=self.user, project=self.project, start_time=end - timedelta(minutes=10), end_time=end,
+        )
+        session.subprojects.set([
+            SubProjects.objects.create(user=self.user, parent_project=self.project, name=f"Part {n}")
+            for n in range(60)
+        ])
+        payload = self.payload()
+        self.assertEqual(
+            [candidate["id"] for candidate in payload["candidates"]],
+            [f"project:{self.project.id}:subprojects:", "no_activity"],
+        )
+        self.assertEqual(len(payload["recent_completed_sessions"][0]["subproject_ids"]), 60)
+
     def test_oversized_core_metadata_fails_closed(self):
         self.project.description = "x" * 70_000
         self.project.save()

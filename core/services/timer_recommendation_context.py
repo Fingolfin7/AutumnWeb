@@ -13,7 +13,7 @@ from core.commitments import _SCOPE_RULES, _snapshot_ids, get_commitment_evaluat
 from core.models import Commitment, Projects, Sessions, SubProjects
 from core.utils import filter_by_context
 
-from .recommendation_state import MAX_CANDIDATES
+from .recommendation_state import MAX_CANDIDATES, MAX_ID_LENGTH
 
 
 def _iso(value):
@@ -209,6 +209,8 @@ def build_recommendation_candidates(user, selected_context):
         if project.id in running_projects:
             return
         candidate_id = recommendation_candidate_id(project, subs)
+        if len(candidate_id) > MAX_ID_LENGTH:
+            return  # The project itself is still offered below.
         if candidate_id in by_id:
             signals = by_id[candidate_id]["signals"]
             if signal not in signals:

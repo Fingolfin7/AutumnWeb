@@ -120,8 +120,6 @@ def _state_bytes(state):
 
 
 def _candidate_evidence(candidate):
-    if len(candidate["id"]) > MAX_ID_LENGTH:
-        raise RecommendationContextError("A candidate ID is too long.")
     return {
         "id": candidate["id"],
         "project_id": candidate["project_id"],

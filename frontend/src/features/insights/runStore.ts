@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import { ApiError, toApiError } from "@/api/errors";
+import { ApiError, errorMessage, toApiError } from "@/api/errors";
 import { redirectToLogin } from "@/api/client";
 import { csrfToken } from "@/lib/csrf";
 import { insightKeys } from "./keys";
@@ -40,14 +40,16 @@ export function dismissRun(id: number) {
   if (current?.id === id) set(null);
 }
 
-/* A non-200 answer is either the API's JSON error or, for a refused stream,
-   a single SSE `error` event. */
+/* A non-200 answer is the API's error, as JSON or as one SSE message, or for a
+   refused stream a single SSE `error` event. */
 async function streamError(response: Response): Promise<ApiError> {
   const text = await response.text();
   if (/^\s*(event|data):/.test(text)) {
     const parser = createSseParser();
     const [event] = [...parser.push(text), ...parser.flush()];
-    const { message } = parsePayload(event?.data ?? "");
+    const payload = parsePayload(event?.data ?? "");
+    if (payload.error) return toApiError(response.status, payload);
+    const { message } = payload;
     return new ApiError(response.status, "stream_error", typeof message === "string" ? message : "The request failed.");
   }
   let body: unknown;
@@ -99,8 +101,8 @@ interface StartArgs {
   attachments: AttachmentView[];
 }
 
-/* Begin answering. Resolves when the stream has ended, however it ended. */
-export async function startRun({ client, body, baseCount, chatModel, seedFilters, attachments }: StartArgs): Promise<void> {
+/* Begin answering. Resolves with the run when the stream has ended, however it ended. */
+export async function startRun({ client, body, baseCount, chatModel, seedFilters, attachments }: StartArgs): Promise<Run> {
   controller?.abort();
   const abort = new AbortController();
   controller = abort;
@@ -149,7 +151,7 @@ export async function startRun({ client, body, baseCount, chatModel, seedFilters
     }
   } catch (error) {
     if (abort.signal.aborted) update(stopped(run));
-    else update(failRun(run, error instanceof Error ? error.message : "Streaming failed."));
+    else update(failRun(run, errorMessage(error)));
   } finally {
     if (controller === abort) controller = null;
     void client.invalidateQueries({ queryKey: insightKeys.chats() });
@@ -157,6 +159,7 @@ export async function startRun({ client, body, baseCount, chatModel, seedFilters
     /* A saved answer is in the chat's own data now; let the run go. */
     if (run.status === "done") dismissRun(id);
   }
+  return run;
 }
 
 /* Stop reading. The server finishes and saves what it was asked, so the chat

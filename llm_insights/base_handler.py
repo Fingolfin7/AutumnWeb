@@ -1,8 +1,16 @@
+import logging
 from typing import AsyncIterator
 
 from .session_context import SESSION_DATA_SLOT, encode_session_data, render_session_prompt
 
 NO_USAGE = {"prompt": 0, "response": 0, "cached": 0}
+
+logger = logging.getLogger(__name__)
+
+
+def crash_info(exc):
+    """exc_info for the log without the error's text, which can quote a prompt."""
+    return type(exc), None, exc.__traceback__
 
 
 class BaseLLMHandler:
@@ -10,6 +18,8 @@ class BaseLLMHandler:
     provider's format and stream its answer."""
 
     SEARCH_NOTE = ""
+    # What the SDK raises when the provider, not Autumn, is at fault.
+    PROVIDER_ERRORS = ()
     # session_context recognises stored prompts by this text and its indentation.
     SYSTEM_PROMPT = """
         You are an expert project and time tracking analyst. Your job is to analyze projects, sessions,
@@ -100,17 +110,32 @@ class BaseLLMHandler:
         return self._stream_turn(user_prompt, attachments)
 
     async def _stream_turn(self, message, attachments) -> AsyncIterator[str]:
+        text = ""
         try:
             async for part in self._stream_answer(
                 self._messages(message, attachments), self._active_system_text()
             ):
                 if isinstance(part, str):
+                    text += part
                     yield part
                 else:
                     answer = part
         except Exception as exc:
+            if isinstance(exc, self.PROVIDER_ERRORS):
+                logger.warning(
+                    "Insights provider error: %s model=%s code=%s",
+                    type(exc).__name__,
+                    self.model,
+                    getattr(exc, "status_code", None) or getattr(exc, "code", None),
+                )
+            else:
+                logger.error(
+                    "Insights answer crashed: %s", type(exc).__name__, exc_info=crash_info(exc)
+                )
             answer = self._failed_answer(exc)
-            yield answer["content"]
+            failure = f"\n\n{answer['content']}" if text else answer["content"]
+            yield failure
+            answer.update(content=text + failure, error=True)
         self.conversation_history += [
             self._user_entry(message, attachments),
             {"role": "assistant", "model": self.model, **answer},
