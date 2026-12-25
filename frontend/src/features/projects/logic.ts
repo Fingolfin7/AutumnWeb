@@ -235,6 +235,9 @@ export function commitmentRuleLines(commitment: Commitment, names: NameLookup): 
   ];
   const lines: string[] = [];
   for (const [title, include, exclude, map, fallback] of groups) {
+    if (commitment.lost_filters.includes(`include_${fallback.toLowerCase()}_ids`)) {
+      lines.push(`Include ${title}: all deleted, so nothing counts`);
+    }
     if (include.length) lines.push(`Include ${title}: ${label(map, include, fallback)}`);
     if (exclude.length) lines.push(`Exclude ${title}: ${label(map, exclude, fallback)}`);
   }

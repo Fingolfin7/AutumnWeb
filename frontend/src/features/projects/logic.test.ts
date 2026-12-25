@@ -48,6 +48,7 @@ const commitment = (over: Partial<Commitment> & { id: number }): Commitment =>
     aggregation_type: "project",
     target: { kind: "project", id: 1, name: "P1" },
     filters: noFilters,
+    lost_filters: [],
     ...over,
   }) as Commitment;
 

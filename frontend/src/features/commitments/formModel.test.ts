@@ -62,6 +62,7 @@ const commitment = (over: Partial<Commitment> = {}): Commitment =>
     min_balance: -240,
     current_surplus: 0,
     filters,
+    lost_filters: [],
     pending_revision: null,
     ...over,
   }) as Commitment;
@@ -217,6 +218,29 @@ describe("request building", () => {
     const body = definitionPayload(next);
     expect(body).toMatchObject({ aggregation_type: "project", project_id: 1, period: "monthly", target_value: 180, active: true });
     expect(body.include_subproject_ids).toEqual([]);
+  });
+});
+
+describe("a limit whose entries were all deleted", () => {
+  const base = stateFromCommitment(commitment({ lost_filters: ["include_subproject_ids"] }));
+  const restarting = { ...ctx, restarting: true };
+
+  it("never turns into counting everything by itself", () => {
+    expect(patchPayload(base, { ...base, target: "240" })).toEqual({ target_value: 240 });
+    expect(definitionPayload(base)).not.toHaveProperty("include_subproject_ids");
+    expect(validateForm(base, ctx)).toEqual({ fields: {}, general: [] });
+    expect(validateForm(base, restarting).fields.rules).toHaveLength(1);
+  });
+
+  it("is settled by new entries or by choosing to count everything", () => {
+    const picked = { ...base, rules: { ...base.rules, include_subproject_ids: [20] } };
+    const everything = { ...base, lost: [] };
+    for (const [next, ids] of [[picked, [20]], [everything, []]] as const) {
+      expect(patchPayload(base, next)).toEqual({ include_subproject_ids: ids });
+      expect(classifyChanges(base, next).nextPeriod).toEqual(["Rules"]);
+      expect(definitionPayload(next).include_subproject_ids).toEqual(ids);
+      expect(validateForm(next, restarting).fields).toEqual({});
+    }
   });
 });
 

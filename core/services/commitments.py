@@ -14,6 +14,7 @@ from core.commitments import (
     _revision_period_bounds,
     _snapshot_ids,
     current_balance,
+    lost_include_fields,
     recompute_commitment,
     snapshot_commitment_definition,
 )
@@ -265,6 +266,16 @@ class CommitmentEditService:
 
         _validate_balances(commitment.min_balance, commitment.max_balance)
         _validate_target(commitment.target)
+        undecided = {
+            field.removesuffix("s") + "_ids": (
+                "Everything this commitment was limited to here has been deleted. "
+                "Choose a new limit, or send an empty list to count everything."
+            )
+            for field in lost_include_fields(commitment, current_revision)
+            if field not in changes
+        }
+        if undecided:
+            raise ValidationError(undecided)
         commitment.generation += 1
         commitment.ledger_start_at = now
         commitment.__dict__.pop("_current_balance", None)

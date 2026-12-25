@@ -54,6 +54,45 @@ class V2CommitmentsTests(TestCase):
         self.assertEqual(filters["include_tag_ids"], [])
         self.assertEqual(len(filters), 8)
 
+    def test_a_limit_whose_projects_were_all_deleted_never_becomes_no_limit(self):
+        area = Context.objects.create(user=self.user, name="Area")
+        doomed = Projects.objects.create(user=self.user, name="Doomed", context=area)
+        unrelated = Projects.objects.create(user=self.user, name="Unrelated", context=area)
+        commitment_id = self.client.post(
+            reverse("api_v2:commitments"),
+            {
+                "aggregation_type": "context", "context_id": area.pk, "commitment_type": "time",
+                "period": "weekly", "target_value": 60, "include_project_ids": [doomed.pk],
+            },
+            format="json",
+        ).json()["id"]
+        detail = reverse("api_v2:commitment-detail", args=[commitment_id])
+        restart = reverse("api_v2:commitment-restart", args=[commitment_id])
+        self.assertEqual(self.client.get(detail).json()["lost_filters"], [])
+        self.client.delete(reverse("api_v2:project-detail", args=[doomed.pk]))
+
+        self.assertEqual(self.client.get(detail).json()["lost_filters"], ["include_project_ids"])
+
+        def listed(applies_to):
+            url = reverse("api_v2:commitments")
+            return self.client.get(url, {"applies_to": applies_to}).json()["count"]
+
+        self.assertEqual(listed(f"project:{unrelated.pk}"), 0)
+        self.assertEqual(listed(f"context:{area.pk}"), 1)  # Its own target still leads to it.
+        suggestions = self.client.get("/api/v2/recommendations/timers/").json()
+        self.assertEqual(suggestions["commitments"], [])
+
+        refused = self.client.post(restart, {"keep_balance": True}, format="json")
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("include_project_ids", refused.json()["error"]["details"])
+        self.assertEqual(self.client.get(detail).json()["generation"], 1)
+        for chosen in ([unrelated.pk], []):
+            restarted = self.client.post(
+                restart, {"keep_balance": True, "changes": {"include_project_ids": chosen}}, format="json"
+            ).json()
+            self.assertEqual(restarted["lost_filters"], [])
+            self.assertEqual(restarted["filters"]["include_project_ids"], chosen)
+
     def create_payload(self, **overrides):
         payload = {
             "aggregation_type": "project",

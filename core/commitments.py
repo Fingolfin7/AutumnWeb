@@ -66,7 +66,7 @@ def commitment_applies_to_project(commitment: Commitment, project: Projects) -> 
     ):
         return False
 
-    return True
+    return not lost_include_fields(commitment)
 
 
 def commitment_applies_to_subproject(
@@ -121,15 +121,19 @@ def commitment_applies_to_subproject(
     ):
         return False
 
-    return True
+    return not lost_include_fields(commitment)
 
 
 def commitment_applies_to_context(commitment: Commitment, context_obj: Context) -> bool:
+    if lost_include_fields(commitment):
+        return False
     projects = Projects.objects.filter(user=commitment.user, context=context_obj)
     return any(commitment_applies_to_project(commitment, project) for project in projects)
 
 
 def commitment_applies_to_tag(commitment: Commitment, tag_obj: Tag) -> bool:
+    if lost_include_fields(commitment):
+        return False
     projects = Projects.objects.filter(user=commitment.user, tags=tag_obj).distinct()
     return any(commitment_applies_to_project(commitment, project) for project in projects)
 
@@ -271,6 +275,23 @@ def _ensure_ledger_initialized(commitment: Commitment):
 
 def _snapshot_ids(revision, field):
     return [item["id"] for item in revision.filters_snapshot.get(field, [])]
+
+
+def lost_include_fields(commitment, revision=None):
+    """Include filters whose entries were all deleted, so nothing can match them.
+
+    Only the revision still knows there was a limit. An exclude filter that
+    empties has nothing left to exclude, so it isn't lost.
+    """
+    revision = revision or _active_revisions(commitment).last()
+    if revision is None:
+        return []
+    fields = [f"include_{rule}s" for rule in _SCOPE_RULES[commitment.aggregation_type]]
+    return [
+        field
+        for field in fields
+        if _snapshot_ids(revision, field) and not getattr(commitment, field).exists()
+    ]
 
 
 def _revision_sessions_queryset(revision, period_start, period_end):

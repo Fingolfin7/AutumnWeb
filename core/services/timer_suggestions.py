@@ -8,6 +8,7 @@ from django.utils import timezone
 from core.commitments import (
     commitment_applies_to_project,
     commitment_applies_to_subproject,
+    lost_include_fields,
     get_commitment_evaluation,
 )
 from core.models import Commitment, Projects, Sessions, SubProjects
@@ -208,6 +209,7 @@ def _timer_commitment_suggestions(
     commitment_items = [
         (commitment, progress) for commitment, progress in commitments
         if progress["actual"] < progress["target"]
+        and not lost_include_fields(commitment, progress["revision"])
     ]
     commitment_items.sort(key=lambda item: item[1]["percentage"])
 
