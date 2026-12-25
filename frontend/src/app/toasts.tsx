@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   faCheckCircle,
   faExclamationCircle,
@@ -52,7 +52,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
   const nextId = useRef(toasts.length + 1);
 
-  const dismiss = (id: number) => setToasts((current) => current.filter((toast) => toast.id !== id));
+  const dismiss = useCallback((id: number) => setToasts((current) => current.filter((toast) => toast.id !== id)), []);
 
   const api = useMemo<ToastApi>(() => {
     const show =
@@ -69,23 +69,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <section className="toast-region" aria-live="polite" aria-label="Notifications">
         {toasts.map((toast) => (
-          <ToastView key={toast.id} toast={toast} onDismiss={() => dismiss(toast.id)} />
+          <ToastView key={toast.id} toast={toast} dismiss={dismiss} />
         ))}
       </section>
     </ToastContext.Provider>
   );
 }
 
-function ToastView({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
-  const { kind } = toast;
+function ToastView({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => void }) {
+  const { id, kind } = toast;
   const ref = useRef<HTMLDivElement>(null);
   const duration = toast.duration ?? (kind === "error" ? 8000 : toast.action ? 7000 : 4000);
 
   useEffect(() => {
     if (!duration) return;
-    const timer = window.setTimeout(onDismiss, duration);
+    const timer = window.setTimeout(() => dismiss(id), duration);
     return () => window.clearTimeout(timer);
-  }, [duration, onDismiss]);
+  }, [id, duration, dismiss]);
 
   useEffect(() => {
     if (toast.celebration && ref.current) playCelebration(toast.celebration, ref.current);
@@ -107,13 +107,13 @@ function ToastView({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
           className="toast-action"
           onClick={() => {
             toast.action?.run();
-            onDismiss();
+            dismiss(id);
           }}
         >
           {toast.action.label}
         </button>
       ) : null}
-      <button type="button" className="toast-close" onClick={onDismiss} aria-label="Dismiss">
+      <button type="button" className="toast-close" onClick={() => dismiss(id)} aria-label="Dismiss">
         <Icon icon={faTimes} />
       </button>
     </div>

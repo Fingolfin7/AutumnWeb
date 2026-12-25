@@ -9,6 +9,7 @@ import { ErrorState } from "@/components/states";
 import { AppLink, urls } from "@/app/links";
 import { useActiveContext } from "@/app/context";
 import { useAllProjects, useContexts, useTags } from "@/api/meta";
+import { errorMessage } from "@/api/errors";
 import { bootstrap } from "@/bootstrap";
 import { ChartCanvas } from "./ChartCanvas";
 import { semanticSearchAvailable, useChartData } from "./api";
@@ -61,15 +62,17 @@ export default function ChartsPage() {
   const previousChart = useChartData(shifted(query), !!before);
   const totals = useChartData(totalsQuery, !!before);
   const previousTotals = useChartData(shifted(totalsQuery), !!before);
+  const missing = [previousChart, totals, previousTotals].filter((part) => !part.data);
+  const compareError = missing.find((part) => part.isError)?.error;
 
   /* One chart, or with a "panels" comparison one per period, on one shared
-     scale (an empty previous period still gets its panel, drawn empty). */
+     scale (an empty previous period still gets its panel, drawn empty). This
+     period stands alone while the previous one is missing. */
   const panels = useMemo((): { built: ReturnType<typeof buildChart>; label?: string }[] | null => {
     if (!chart.data) return null;
     const options = { projectLimit: bootstrap().profile.default_chart_project_count, subprojects: !!applied.project_name, range };
     const previous = before ? previousChart.data?.data : undefined;
-    if (compare?.draw !== "panels" || !before || !range) return [{ built: buildChart(kind, chart.data.data, { ...options, previous }) }];
-    if (previous === undefined) return [];
+    if (compare?.draw !== "panels" || !before || !range || previous === undefined) return [{ built: buildChart(kind, chart.data.data, { ...options, previous }) }];
     const [lo1, hi1] = valueExtent(kind, chart.data.data);
     const [lo2, hi2] = valueExtent(kind, previous);
     const extent: [number, number] = [Math.min(lo1, lo2), Math.max(hi1, hi2)];
@@ -325,14 +328,21 @@ export default function ChartsPage() {
           </div>
         ) : null}
 
-        {before && !empty && !waitingOffline && !chart.isError ? (
+        {!before || empty || waitingOffline || chart.isError ? null : compareError ? (
+          <ErrorState
+            error={new Error(`Couldn't load the comparison: ${errorMessage(compareError)}`)}
+            onRetry={() => void Promise.all(missing.map((part) => part.refetch()))}
+          />
+        ) : missing.some((part) => part.isPaused) ? (
+          <p className="chart-compare muted">You're offline, and the previous period hasn't been saved on this device yet.</p>
+        ) : (
           <CompareSummary
             now={totals.data ? totalHours(totals.data.data) : null}
             previous={previousTotals.data ? totalHours(previousTotals.data.data) : null}
             previousRange={before}
             note={compare?.key}
           />
-        ) : null}
+        )}
 
         {chart.isError ? <ErrorState error={chart.error} onRetry={() => void chart.refetch()} /> : null}
 

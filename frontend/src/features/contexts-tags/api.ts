@@ -18,9 +18,7 @@ export function useTagById(id: number) {
 
 /* Context and tag lists feed pickers, filters and the commitment form, and a
    rename changes what commitments and projects show, so every write
-   refreshes the whole "meta" family here and in other tabs. The header's
-   context switcher is seeded from the bootstrap blob and is not part of
-   this. */
+   refreshes the whole "meta" family here and in other tabs. */
 export function useCreateContext() {
   const invalidate = useInvalidate();
   return useMutation({

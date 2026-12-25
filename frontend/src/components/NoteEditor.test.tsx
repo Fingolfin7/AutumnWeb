@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NoteEditor } from "./NoteEditor";
 
@@ -60,4 +60,27 @@ it("disables dictation where the browser has no speech recognition", () => {
   render(<Harness />);
   expect(screen.getByRole("button", { name: /Unavailable/ })).toBeDisabled();
   expect(screen.getByText("Dictation unavailable in this browser.")).toBeInTheDocument();
+});
+
+it("stays stopped after the browser aborts dictation", async () => {
+  const start = vi.fn();
+  let recognition!: { onstart(): void; onerror(event: { error: string }): void; onend(): void };
+  vi.stubGlobal("SpeechRecognition", class {
+    constructor() { recognition = this as never; }
+    start = start;
+    abort() {}
+  });
+  vi.useFakeTimers();
+  render(<Harness />);
+  fireEvent.click(screen.getByRole("button", { name: "Dictate" }));
+  act(() => {
+    recognition.onstart();
+    recognition.onerror({ error: "aborted" });
+    recognition.onend();
+    vi.advanceTimersByTime(1000);
+  });
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Dictation stopped.")).toBeInTheDocument();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });

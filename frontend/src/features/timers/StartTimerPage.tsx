@@ -7,6 +7,7 @@ import { useToast } from "@/app/toasts";
 import { errorMessage } from "@/api/errors";
 import { bootstrap } from "@/bootstrap";
 import { parseInstant } from "@/lib/format";
+import { formatInstant } from "@/features/notifications/dates";
 import { LastSessionNote } from "@/features/sessions/LastSessionNote";
 import { useStartTimer, type StartTimerInput } from "./api";
 import { minutesOf, planReminders, type DurationUnit, type ReminderMode } from "./reminderPlan";
@@ -26,9 +27,16 @@ const MODES: { value: ReminderMode; label: string }[] = [
   { value: "at", label: "At" },
 ];
 
-const numberOrNull = (value: string) => {
+/* The longest the server accepts, in minutes: 7 days until the auto-stop,
+   365 until a reminder. */
+const MAX_STOP = 10_080;
+const MAX_REMINDER = 525_600;
+const maxAmount = (minutes: number, unit: DurationUnit) => (unit === "hours" ? minutes / 60 : minutes);
+
+/* Out of range plans nothing; the input's own min and max block the submit. */
+const amountOrNull = (value: string, max: number) => {
   const n = Number(value);
-  return value.trim() && Number.isFinite(n) && n > 0 ? n : null;
+  return n > 0 && n <= max ? n : null;
 };
 
 /* ?start=&end= (ISO instants) open Log past on that stretch; ?next= (an app
@@ -120,13 +128,13 @@ function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean 
     return () => window.clearInterval(id);
   }, []);
 
-  const stopAfter = autoStop ? { amount: numberOrNull(stopAmount), unit: stopUnit } : null;
+  const stopAfter = autoStop ? { amount: amountOrNull(stopAmount, maxAmount(MAX_STOP, stopUnit)), unit: stopUnit } : null;
   const plan = planReminders(
     {
       mode,
       stopAfter,
-      after: { amount: numberOrNull(afterAmount), unit: afterUnit },
-      interval: { amount: numberOrNull(intervalAmount), unit: intervalUnit },
+      after: { amount: amountOrNull(afterAmount, maxAmount(MAX_REMINDER, afterUnit)), unit: afterUnit },
+      interval: { amount: amountOrNull(intervalAmount, maxAmount(MAX_REMINDER, intervalUnit)), unit: intervalUnit },
       at: atTime.instant ?? "",
     },
     now,
@@ -140,12 +148,13 @@ function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean 
     if (!project) return;
     let reminder: StartTimerInput["reminder"];
     if (mode === "after" || mode === "interval") {
-      const amount = numberOrNull(mode === "after" ? afterAmount : intervalAmount);
+      const unit = mode === "after" ? afterUnit : intervalUnit;
+      const amount = amountOrNull(mode === "after" ? afterAmount : intervalAmount, maxAmount(MAX_REMINDER, unit));
       if (amount === null) {
         toast.error("Enter how long until the reminder.");
         return;
       }
-      reminder = { mode, amount, unit: mode === "after" ? afterUnit : intervalUnit, message };
+      reminder = { mode, amount, unit, message };
     } else if (mode === "at") {
       const iso = atTime.instant;
       if (!iso) {
@@ -154,20 +163,19 @@ function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean 
       }
       reminder = { mode, at: iso, message };
     }
-    start.mutate(
-      {
+    /* mutateAsync, because mutate's own callbacks are dropped once this page
+       closes. */
+    start
+      .mutateAsync({
         project_id: project.id,
         subproject_ids: chosen.map((s) => s.id),
         ...(stopMinutes ? { stop_after_minutes: stopMinutes } : {}),
         ...(notifyOnAutoStop ? { notify_on_auto_stop: true } : {}),
         ...(reminder ? { reminder } : {}),
         optimistic: { projectName: project.name, subprojects: chosen.map((s) => ({ id: s.id, name: s.name })) },
-      },
-      {
-        onSuccess: () => toast.success("Started timer"),
-        onError: (error) => toast.error(`Couldn't start the timer: ${errorMessage(error)}`),
-      },
-    );
+      })
+      .then(() => toast.success("Started timer"))
+      .catch((error) => toast.error(`Couldn't start the timer: ${errorMessage(error)}`));
     /* Optimistic: the new card is already on the Timers page. */
     finish(urls.timers());
   };
@@ -219,6 +227,7 @@ function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean 
                 type="number"
                 id="stop-after-amount"
                 min={1}
+                max={maxAmount(MAX_STOP, stopUnit)}
                 step={1}
                 inputMode="numeric"
                 placeholder="No limit"
@@ -283,7 +292,7 @@ function StartForm({ pick, autoFocus }: { pick: ProjectPick; autoFocus: boolean 
                   <LocalTimeNotice field={atTime} label="the reminder" />
                 </div>
                 <p className="rm-note" id="reminder-timezone">
-                  {atTime.instant ? `${new Date(atTime.instant).toLocaleString([], { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}, ${zone} (profile timezone)` : `Your profile timezone: ${zone}`}
+                  {atTime.instant ? `${formatInstant(atTime.instant, zone)}, ${zone} (profile timezone)` : `Your profile timezone: ${zone}`}
                 </p>
               </div>
             ) : null}
@@ -376,7 +385,7 @@ function AmountUnit({
     <div className="two-up">
       <div className="field">
         <label htmlFor={`${id}-amount`}>{label}</label>
-        <input type="number" id={`${id}-amount`} min={1} step={1} inputMode="numeric" value={amount} onChange={(event) => onAmount(event.target.value)} />
+        <input type="number" id={`${id}-amount`} min={1} max={maxAmount(MAX_REMINDER, unit)} step={1} inputMode="numeric" value={amount} onChange={(event) => onAmount(event.target.value)} />
       </div>
       <div className="field">
         <label htmlFor={`${id}-unit`}>Unit</label>
