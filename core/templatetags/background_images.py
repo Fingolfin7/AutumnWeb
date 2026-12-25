@@ -11,6 +11,9 @@ from django.utils.html import strip_tags
 register = template.Library()
 logger = logging.getLogger('main')
 
+# After a failed fetch, keep the last image this long before asking again.
+RETRY_DELAY = timedelta(minutes=1)
+
 # Bing cache
 _cached_bing_url = None
 _bing_expiry = timezone.now() - timedelta(days=1)
@@ -58,8 +61,8 @@ def bing_background():
     global _cached_bing_url, _bing_expiry, _cached_bing_data
     now = timezone.now()
 
-    if _cached_bing_url and _bing_expiry and now < _bing_expiry:
-        return _cached_bing_url
+    if now < _bing_expiry:
+        return _cached_bing_url or ""
 
     try:
         resp = requests.get(
@@ -86,10 +89,8 @@ def bing_background():
 
     except Exception as e:
         logger.warning("Failed to fetch Bing background: %s", e)
-        if _cached_bing_url:
-            logger.info("Using cached Bing background image URL")
-            return _cached_bing_url
-        return ""
+        _bing_expiry = timezone.now() + RETRY_DELAY
+        return _cached_bing_url or ""
 
 
 @register.simple_tag
@@ -139,6 +140,7 @@ def nasa_apod_media():
         return _cached_nasa_data
     except Exception as e:
         logger.warning("Failed to fetch NASA APOD: %s", e)
+        _nasa_expiry = timezone.now() + RETRY_DELAY
         return _cached_nasa_data
 
 

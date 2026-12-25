@@ -668,8 +668,9 @@ def matching_passages(user, sessions, vector):
     sources = session_sources(
         Sessions.objects.filter(user=user, pk__in=[s.pk for s in sessions]), note_chars=MAX_PASSAGE_NOTE_CHARS
     )
+    current = {pk: (passage_digest(*source), split_passages(source[2])) for pk, source in sources.items()}
     best = {}
-    rows = SessionPassageEmbedding.objects.filter(session__user=user, session_id__in=sources, model=MODEL)
+    rows = SessionPassageEmbedding.objects.filter(session__user=user, session_id__in=current, model=MODEL)
     # A page is bounded, but a journal may be very long: keep vector batches bounded too.
     for chunk in _chunks(list(rows.order_by("pk").values_list("pk", flat=True)), SCORE_BATCH_ROWS):
         kept, matrix = _stack(
@@ -678,11 +679,8 @@ def matching_passages(user, sessions, vector):
         if matrix is None:
             continue
         for (position, pk, digest), score in zip(kept, (matrix @ vector).tolist()):
-            project, names, note = sources[pk]
-            if digest != passage_digest(project, names, note):
-                continue
-            passages = split_passages(note)
-            if position < len(passages) and (pk not in best or score > best[pk][0]):
+            fresh_digest, passages = current[pk]
+            if digest == fresh_digest and position < len(passages) and (pk not in best or score > best[pk][0]):
                 best[pk] = (score, passages[position])
     return {pk: passage for pk, (_, passage) in best.items()}
 

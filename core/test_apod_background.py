@@ -8,6 +8,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.template.loader import render_to_string
 from django.test import RequestFactory, TestCase
 from django.utils import timezone
+from freezegun import freeze_time
 
 from core.templatetags import background_images as apod
 
@@ -70,7 +71,22 @@ class ApodBackgroundTests(TestCase):
         self.assertIn('poster="https://assets.science.nasa.gov/comet.png"', html)
         self.assertIn('src="https://assets.science.nasa.gov/comet.mp4"', html)
 
-    def test_failed_refresh_keeps_last_good_background(self):
-        apod._cached_nasa_data = {"image_url": "https://assets.science.nasa.gov/last.jpg"}
-        with patch.object(apod.requests, "get", side_effect=ConnectionError("offline")):
-            self.assertEqual(apod.nasa_apod_media()["image_url"], "https://assets.science.nasa.gov/last.jpg")
+    def test_failed_refresh_keeps_last_good_background_and_waits_to_retry(self):
+        good = "https://assets.science.nasa.gov/last.jpg"
+        apod._cached_nasa_data = {"image_url": good}
+        for fetch, shown in (
+            (apod.nasa_apod_media, {"image_url": good}),
+            (apod.bing_background, good),
+        ):
+            with (
+                self.subTest(fetch.__name__),
+                patch.object(apod, "_cached_bing_url", good),
+                patch.object(apod, "_bing_expiry", timezone.now() - timedelta(days=1)),
+                patch.object(apod.requests, "get", side_effect=ConnectionError("offline")) as get,
+                freeze_time(timezone.now()) as clock,
+            ):
+                self.assertEqual([fetch(), fetch()], [shown, shown])
+                self.assertEqual(get.call_count, 1)
+                clock.tick(apod.RETRY_DELAY)
+                self.assertEqual(fetch(), shown)
+                self.assertEqual(get.call_count, 2)
