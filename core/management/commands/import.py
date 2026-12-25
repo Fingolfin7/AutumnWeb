@@ -107,19 +107,15 @@ class Command(BaseCommand):
             autumn_import=options['autumn_import'],
             import_into_context=import_into_context,
         )
-        mismatch_error = None
         while True:
             try:
                 message = next(generator)
             except StopIteration as stop:
                 summary = stop.value
                 break
+            except ValueError as exc:
+                raise CommandError(str(exc))
             self.stdout.write(message)
-            if message.startswith('Error: Total time mismatch'):
-                mismatch_error = message.removeprefix('Error: ')
-
-        if mismatch_error:
-            raise CommandError(mismatch_error)
 
         self.stdout.write(
             self.style.SUCCESS(
@@ -129,7 +125,7 @@ class Command(BaseCommand):
                 f"{summary['sessions_imported']} sessions imported."
             )
         )
-        if summary['skipped']:
+        if summary.get('skipped'):
             self.stdout.write(
                 self.style.WARNING(
                     'Skipped existing projects: ' + ', '.join(summary['skipped'])

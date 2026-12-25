@@ -5,10 +5,9 @@
 export type LogKind = "error" | "success" | "warning" | "info";
 
 export function classifyMessage(message: string): LogKind {
-  const lower = message.toLowerCase();
-  if (lower.includes("error")) return "error";
-  if (lower.includes("success")) return "success";
-  if (lower.includes("warning")) return "warning";
+  if (message.startsWith("Error:")) return "error";
+  if (message.startsWith("Import completed successfully")) return "success";
+  if (message.startsWith("Warning:")) return "warning";
   return "info";
 }
 
@@ -19,11 +18,11 @@ export function projectPercent(message: string): number | null {
   return match && (Number(match[1]) / Number(match[2])) * 100;
 }
 
-/* The stream ends after a completion line or an error line. */
-export function isFinal(message: string): boolean {
-  return message.includes("completed") || message.toLowerCase().includes("error");
+export function succeeded(message: string): boolean {
+  return message.startsWith("Import completed");
 }
 
-export function succeeded(message: string): boolean {
-  return message.includes("completed successfully");
+/* The stream ends after a completion line or an error line. */
+export function isFinal(message: string): boolean {
+  return succeeded(message) || message.startsWith("Error:");
 }
