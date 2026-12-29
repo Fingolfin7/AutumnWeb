@@ -1,4 +1,6 @@
 import "../styles/session-media.css";
+import { faDownload, faImage, faMicrophone, faPlay, faStop, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { Icon } from "./Icon";
 import { useEffect, useRef, useState } from "react";
 import { bootstrap } from "@/bootstrap";
 import { api, fetchOk, unwrap } from "@/api/client";
@@ -11,11 +13,63 @@ import { recordClip } from "@/lib/recordClip";
 
 function permissions() {
   const { media, profile } = bootstrap();
-  return { ...media, transcription: media?.transcription && profile.ai_features_enabled && profile.openai_key_configured };
+  const reason = !media?.transcription || !profile.ai_features_enabled
+    ? "Transcription is turned off for this account."
+    : !profile.openai_key_configured ? "Add an OpenAI API key in Settings → AI to transcribe." : "";
+  return { ...media, transcription: !reason, reason };
 }
 
 export type Media = components["schemas"]["SessionMedia"];
 const clock = (s: number) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+
+function LiveWaveform({ peaks }: { peaks: number[] }) {
+  const bars = peaks.map((peak, i) => {
+    const height = Math.max(0.5, peak * 17);
+    return `M${2 + i * 4} ${18 - height}v${height * 2}`;
+  });
+  return <svg className="live-waveform" viewBox="0 0 288 36" preserveAspectRatio="none" aria-hidden="true">
+    <path d={bars.join(" ")} stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+  </svg>;
+}
+
+// Keep the caption in the gallery, on the roomier side of the focused image.
+function placeCaption(button: HTMLButtonElement) {
+  const gallery = button.offsetParent;
+  const caption = button.parentElement?.querySelector("figcaption");
+  if (!gallery || !caption) return;
+  const right = button.offsetLeft + button.offsetWidth;
+  const useRight = gallery.clientWidth - right >= button.offsetLeft;
+  caption.style.left = useRight ? right + 10 + "px" : "auto";
+  caption.style.right = useRight ? "auto" : gallery.clientWidth - button.offsetLeft + 10 + "px";
+  caption.style.top = button.offsetTop + "px";
+}
+
+function RecordingOptions({ draft, change }: { draft: Draft; change: (next: Draft) => void }) {
+  const flags = permissions();
+  const choices = [
+    { mode: "store", label: "Audio only", disabled: !flags.audio },
+    { mode: "both", label: "Audio + transcript", disabled: !flags.audio || !flags.transcription },
+    { mode: "text", label: "Transcript only", disabled: !flags.transcription },
+  ] as const;
+  return <>
+    <fieldset className="recording-options" aria-describedby={draft.id + "-hint"}>
+      <legend className="sr-only">Recording options</legend>
+      {choices.map(({ mode, label, disabled }) =>
+        <label key={mode}>
+          <input type="radio" name={"clip-" + draft.id} value={mode} disabled={disabled}
+            checked={!disabled && draft.mode === mode} onChange={() => change({ ...draft, mode })} />
+          <span>{label}</span>
+        </label>
+      )}
+    </fieldset>
+    <small id={draft.id + "-hint"}>
+      {flags.reason || (draft.mode === "store"
+        ? "Keep the recording. You can transcribe it later."
+        : "After confirmation, OpenAI will transcribe this clip using your API key. Charges apply. " +
+          (draft.mode === "text" ? "Keep only the appended text after success." : "Keep the audio and append the text to your note."))}
+    </small>
+  </>;
+}
 
 function Preview({ draft, change }: { draft: Draft; change: (next?: Draft) => void }) {
   const [url, setUrl] = useState("");
@@ -24,25 +78,19 @@ function Preview({ draft, change }: { draft: Draft; change: (next?: Draft) => vo
     setUrl(src);
     return () => URL.revokeObjectURL(src);
   }, [draft.file]);
-  const flags = permissions();
   const audio = draft.file.type.startsWith("audio/");
-  return <div className="media-draft">
-    {audio ? <>
+  if (audio) return <div className="media-draft clip-review">
+    <div className="clip-controls">
       <audio controls src={url} />
-      {flags?.transcription && <select aria-label="Recording options" value={draft.mode}
-        onChange={event => change({ ...draft, mode: event.target.value as Draft["mode"] })}>
-        {flags.audio && <option value="store">Audio only</option>}
-        {!flags.audio && <option value="store">Choose before saving…</option>}
-        {flags.audio && <option value="both">Send to OpenAI · keep both</option>}
-        <option value="text">Send to OpenAI · transcript only</option>
-      </select>}
-      {draft.mode !== "store" && <small>Saving sends this clip to OpenAI using your API key. Charges apply. The transcript is appended to your note.</small>}
-      <a href={url} download="note.wav" className="quiet-link">Download clip</a>
-    </> : <>
+      <a href={url} download="note.wav" className="quiet-link"><Icon icon={faDownload} /> Download clip</a>
+      <button className="quiet-link" type="button" onClick={() => change()}><Icon icon={faTrash} /> Discard</button>
+    </div>
+    <RecordingOptions draft={draft} change={change} />
+  </div>;
+  return <div className="media-draft">
       <img src={url} alt="Image preview" />
       <input placeholder="Caption (optional)" aria-label="Image caption" maxLength={500} value={draft.caption}
         onChange={event => change({ ...draft, caption: event.target.value })}/>
-    </>}
     <button className="quiet-link" type="button" onClick={() => change()}>Discard</button>
   </div>;
 }
@@ -54,6 +102,8 @@ export function useSessionMedia(uuid?: string | null, existing: Media[] = []) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [remaining, setRemaining] = useState<number | null>(null);
+  const [peaks, setPeaks] = useState<number[]>([]);
+  const [requesting, setRequesting] = useState(false);
   const stop = useRef<(() => void) | null>(null);
   const alive = useRef(false);
   const invalidate = useInvalidate();
@@ -79,18 +129,22 @@ export function useSessionMedia(uuid?: string | null, existing: Media[] = []) {
     void replace([...items, { id: crypto.randomUUID(), file, caption: "", mode: "store" }]);
   };
   const record = async () => {
-    setRemaining(120);
+    setRequesting(true);
+    setPeaks(Array(72).fill(0));
+    setError("");
     try {
       stop.current = await recordClip(setRemaining, clip => {
         stop.current = null;
         setRemaining(null);
         if (clip) add(clip);
         else setError("No sound captured. Try recording again.");
-      });
+      }, next => setPeaks(previous => [...previous.slice(next.length), ...next]));
       if (!alive.current) stop.current();
     } catch {
       setRemaining(null);
       setError("Microphone unavailable. Check site permissions and use HTTPS or localhost.");
+    } finally {
+      setRequesting(false);
     }
   };
   const save = async () => {
@@ -122,16 +176,24 @@ export function useSessionMedia(uuid?: string | null, existing: Media[] = []) {
   };
   const blocked = items.some(d => d.file.type.startsWith("audio/")
     ? (d.mode !== "text" && !flags.audio) || (d.mode !== "store" && !flags.transcription) : !flags.images);
-  const busy = (loading && !!uuid) || saving || remaining !== null || blocked;
+  const busy = (loading && !!uuid) || saving || requesting || remaining !== null || blocked;
   const full = items.length + existing.length >= 8;
   const editor = uuid && (enabled || items.length > 0) ? <fieldset className="media-editor" disabled={saving || loading}>
-    <legend className="field-label">Attachments</legend>
-    {remaining !== null ? <button className="btn btn--stop" type="button" onClick={() => stop.current?.()}>
-      Stop recording · {clock(remaining)} left
-    </button> : <>
-      {items.map(draft => <Preview key={draft.id} draft={draft} change={next =>
-        void replace(items.flatMap(row => row !== draft ? [row] : next ? [next] : []))} />)}
-      {!full && flags?.images && <label className="btn btn--quiet">Add image
+    <legend className="sr-only">Attachments</legend>
+    {requesting ? <span role="status">Waiting for microphone access…</span> : remaining !== null ?
+      <div className="live-recording">
+        <button className="btn btn--stop" type="button" onClick={() => stop.current?.()}>
+          <Icon icon={faStop} /> Stop recording
+        </button>
+        <LiveWaveform peaks={peaks} />
+        <span className="live-countdown" role="timer">{clock(remaining)} left</span>
+      </div> : <>
+      {!!items.length && <div className="media-drafts">
+        {items.map(draft => <Preview key={draft.id} draft={draft} change={next =>
+          void replace(items.flatMap(row => row !== draft ? [row] : next ? [next] : []))} />)}
+      </div>}
+      {!full && flags?.images && <label className="media-action">
+        <Icon icon={faImage} /> Add image
         <input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => {
           const file = event.target.files?.[0];
           if (file) add(file);
@@ -139,7 +201,9 @@ export function useSessionMedia(uuid?: string | null, existing: Media[] = []) {
         }} />
       </label>}
       {!full && (flags?.audio || flags?.transcription) &&
-        <button type="button" className="btn btn--quiet" onClick={record}>Record · 2 min max</button>}
+        <button type="button" className="media-action" onClick={record}>
+          <Icon icon={faMicrophone} /> Record <span className="media-limit">2 min max</span>
+        </button>}
       {blocked && <small>Storage disabled. Choose transcript only if available, or discard the draft before saving.</small>}
       {items.length > 0 && <small>{saving ? "Saving attachments…" : "Draft on this device. Save to attach."}</small>}
     </>}
@@ -171,28 +235,29 @@ function Saved({ item, edit, refresh }: { item: Media; edit: boolean; refresh?: 
     finally { setBusy(false); }
   }
   const [view, setView] = useState(false);
-  return <figure>
+  return <figure className={item.duration_ms ? "media-clip" : "media-photo"}>
     {item.duration_ms ? <>
       <audio ref={player} hidden={!playing} controls preload="none" />
-      {!playing && <button className="btn btn--quiet" type="button" onClick={() => {
+      {!playing && <button className="media-play" type="button" onClick={() => {
         const audio = player.current!;
         audio.src = path;
         setPlaying(true);
         void audio.play().catch(() => setError("Could not play clip."));
-      }}>▶ Play {clock(Math.ceil(item.duration_ms / 1000))}</button>}
+      }}><Icon icon={faPlay} /> Play {clock(Math.max(1, Math.floor(item.duration_ms / 1000)))}</button>}
       {item.transcribed && <small>Transcribed</small>}
-      {edit && !item.transcribed && permissions()?.transcription && <>
+      {edit && !item.transcribed && (permissions().transcription ? <>
         <button type="button" disabled={busy} className="quiet-link" onClick={() => act("both")}>Transcribe · keep both</button>
         <button type="button" disabled={busy} className="quiet-link" onClick={() => act("text")}>Transcript only</button>
-      </>}
+      </> : <small>{permissions().reason}</small>)}
     </> : <>
-      <button type="button" className="media-thumb" onClick={() => { setView(true); dialog.current?.showModal(); }}>
+      <button type="button" className="media-thumb" onMouseEnter={e => placeCaption(e.currentTarget)}
+        onFocus={e => placeCaption(e.currentTarget)} onClick={() => { setView(true); dialog.current?.showModal(); }}>
         <img loading="lazy" src={path + "?thumb=1"} alt={item.caption || "View image"} />
       </button>
       <dialog ref={dialog} onClose={() => setView(false)} aria-label="Image viewer">
         <button className="btn" type="button" onClick={() => dialog.current?.close()}>Close</button>
         {view && <img src={path} alt={item.caption || "Session image"} />}
-        {item.caption}
+        {view && item.caption && <p>{item.caption}</p>}
       </dialog>
     </>}
     {item.caption && <figcaption>{item.caption}</figcaption>}
@@ -202,6 +267,12 @@ function Saved({ item, edit, refresh }: { item: Media; edit: boolean; refresh?: 
 }
 
 export function Attachments({ media, edit = false, refresh }: { media?: Media[]; edit?: boolean; refresh?: () => void }) {
-  return media?.length ? <div className="session-media">{media.map(item =>
-    <Saved key={item.id} item={item} edit={edit} refresh={refresh} />)}</div> : null;
+  if (!media?.length) return null;
+  const images = media.filter(item => !item.duration_ms);
+  const clips = media.filter(item => item.duration_ms);
+  const render = (item: Media) => <Saved key={item.id} item={item} edit={edit} refresh={refresh} />;
+  return <div className="session-media">
+    {!!images.length && <div className="media-images">{images.map(render)}</div>}
+    {clips.map(render)}
+  </div>;
 }

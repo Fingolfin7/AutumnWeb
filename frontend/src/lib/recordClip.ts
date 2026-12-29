@@ -20,7 +20,24 @@ export function encodeWav(samples: Float32Array, rate: number) {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
-export async function recordClip(tick: (seconds: number) => void, finish: (clip: Blob | null) => void) {
+// A 32 ms envelope from the exact PCM being saved. Silence stays flat.
+export function waveformPeaks(input: Float32Array) {
+  const peaks: number[] = [];
+  for (let start = 0; start < input.length; start += 512) {
+    let peak = 0;
+    for (let i = start; i < Math.min(start + 512, input.length); i++) {
+      peak = Math.max(peak, Math.abs(input[i]!));
+    }
+    peaks.push(Math.min(1, Math.sqrt(peak)));
+  }
+  return peaks;
+}
+
+export async function recordClip(
+  tick: (seconds: number) => void,
+  finish: (clip: Blob | null) => void,
+  showPeaks: (peaks: number[]) => void,
+) {
   const context = new AudioContext({ sampleRate: 16000 });
   let stream: MediaStream | undefined;
   function release() {
@@ -51,9 +68,11 @@ export async function recordClip(tick: (seconds: number) => void, finish: (clip:
       finish(offset ? encodeWav(samples.subarray(0, offset), context.sampleRate) : null);
     }
     processor.onaudioprocess = event => {
+      if (done) return;
       const input = event.inputBuffer.getChannelData(0).subarray(0, samples.length - offset);
       samples.set(input, offset);
       offset += input.length;
+      showPeaks(waveformPeaks(input));
       if (offset >= samples.length) stop();
     };
     stream.getAudioTracks()[0]!.onended = stop;

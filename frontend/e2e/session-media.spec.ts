@@ -3,7 +3,7 @@ import { discardTimers, pickProject } from "./helpers";
 
 test.use({ launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } });
 
-test("review and recover media, stop without text and play on demand", async ({ page }) => {
+test("review and recover media, stop without text and play on demand", async ({ page, isMobile }) => {
   test.setTimeout(80000);
   await discardTimers(page);
   await page.goto("/start_timer/");
@@ -21,11 +21,16 @@ test("review and recover media, stop without text and play on demand", async ({ 
     buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEklEQVR4nGNkaGCAAyYEEx8HABoEAIgBCl8RAAAAAElFTkSuQmCC", "base64")
   });
   await page.getByLabel("Image caption").fill("Forest trail");
-  await page.getByRole("button", { name: /Record ·/ }).click();
+  await page.getByRole("button", { name: /Record 2 min max/ }).click();
   await expect(page.getByText(/Stop recording/)).toBeVisible();
-  await page.waitForTimeout(1400);
+  const wave = page.locator(".live-waveform path");
+  await expect(wave).toBeVisible();
+  await expect.poll(() => wave.getAttribute("d")).toMatch(/v\d+\./);
   await page.getByText(/Stop recording/).click();
   await expect(page.getByText("Download clip")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Audio only" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Audio + transcript" })).toBeDisabled();
+  await expect(page.getByRole("radio", { name: "Transcript only" })).toBeDisabled();
   await page.reload();
   await expect(page.getByLabel("Image caption")).toHaveValue("Forest trail");
   await expect(page.locator(".media-draft audio")).toHaveCount(1);
@@ -34,13 +39,21 @@ test("review and recover media, stop without text and play on demand", async ({ 
   const urls: string[] = [];
   page.on("request", r => { if (r.url().includes("session-media/")) urls.push(r.url()); });
   await page.goto("/update_session/" + id + "/");
-  await expect(page.getByText("Forest trail", { exact: true }).first()).toBeVisible();
+  const thumb = page.locator(".media-thumb");
+  const caption = page.locator(".media-photo figcaption");
+  await expect(thumb).toBeVisible();
+  await expect(caption).toBeHidden();
+  if (!isMobile) {
+    await thumb.hover();
+    await expect(caption).toBeVisible();
+  }
   await expect(page.getByRole("button", { name: /Play 0:/ })).toBeVisible();
   expect(urls.filter(u => !u.includes("thumb"))).toEqual([]);
   await page.getByRole("button", { name: /Play 0:/ }).click();
   await expect.poll(() => urls.filter(u => !u.includes("thumb")).length).toBeGreaterThan(0);
   await page.locator(".media-thumb").click();
   await expect(page.getByRole("dialog", { name: "Image viewer" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Image viewer" })).toContainText("Forest trail");
   await page.keyboard.press("Escape");
   await page.goto("/sessions/");
   await page.getByRole("radio", { name: "2-line preview" }).check();
@@ -64,7 +77,7 @@ test("two minute auto-stop retains a playable clip and the server accepts it", a
   const sessions = await (await page.request.get("/api/v2/sessions/?limit=1")).json();
   const id = sessions.sessions[0].id;
   await page.goto("/update_session/" + id + "/");
-  await page.getByRole("button", { name: /Record ·/ }).click();
+  await page.getByRole("button", { name: /Record 2 min max/ }).click();
   await expect(page.getByText(/Stop recording/)).toBeVisible();
   await expect(page.getByText("Download clip")).toBeVisible({ timeout: 132000 });
   const seconds = await page.locator(".media-draft audio").evaluate(el => (el as HTMLAudioElement).duration);
