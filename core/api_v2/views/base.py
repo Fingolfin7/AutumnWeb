@@ -49,6 +49,7 @@ def _session_prefetches():
     # Only the name is rendered. Avoid a queryset and a full subproject
     # (including its description) for every allocation in a list.
     return (
+        "media",
         Prefetch(
             "subproject_links",
             queryset=SessionSubproject.objects.select_related("subproject").only(

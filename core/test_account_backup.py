@@ -41,6 +41,10 @@ def fixture_zip(manifest):
     buffer = io.BytesIO()
     with ZipFile(buffer, "w") as archive:
         archive.writestr("manifest.json", json.dumps(manifest))
+        for row in records.get("session_media", []):
+            archive.writestr(row["file"]["path"], base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEklEQVR4nGNkaGCAAyYEEx8HABoEAIgBCl8RAAAAAElFTkSuQmCC"
+            ))
         archive.writestr(records["profile"][0]["image"]["path"], base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEklEQVR4nGNkaGCAAyYEEx8HABoEAIgBCl8RAAAAAElFTkSuQmCC"
         ))
@@ -201,6 +205,32 @@ class AccountBackupTests(TransactionTestCase):
         self.assertTrue(preference.weekly_review_email)
         self.assertEqual(preference.weekly_recap_model, "gpt-6-astra")
         self.assertEqual(preference.weekly_recap_effort, "high")
+
+    def test_original_v1_export_web_and_command(self):
+        # Unmodified manifest from git 032f150, exported on a blank SQLite DB
+        # with one fictional user, project and session. No external assets.
+        manifest = frozen_manifest(1)
+        self.assertEqual(manifest["version"], 1)
+        buffer = io.BytesIO()
+        with ZipFile(buffer, "w") as archive:
+            archive.writestr("manifest.json", json.dumps(manifest))
+        data = buffer.getvalue()
+        report = self.preview(data)
+        self.assertTrue(report["can_restore"])
+        self.assertEqual(self.submit("restore", data, report["preview_token"]).status_code, 200)
+        for user in [self.destination, self.recover(data)]:
+            session = Sessions.objects.get(user=user)
+            self.assertEqual(session.note, "Written by Autumn 032f150")
+            self.assertEqual(session.project.name, "Old journal")
+            self.assertFalse(session.media.exists())
+
+    def test_frozen_v2_web_and_command(self):
+        data = fixture_zip(frozen_manifest(2))
+        preview = self.preview(data)
+        self.assertEqual(preview["counts"]["session_media"]["add"], 0)
+        self.assertEqual(self.submit("restore", data, preview["preview_token"]).status_code, 200)
+        recovered = self.recover(data)
+        self.assertEqual(Sessions.objects.get(user=recovered).note, Sessions.objects.get(user=self.destination).note)
 
     def test_backup_omits_existing_insights_by_default(self):
         LLMChat.objects.create(user=self.source, title="Private discussion", model="example")

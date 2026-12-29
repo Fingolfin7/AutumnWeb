@@ -7,6 +7,8 @@ from django.utils import timezone
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 
+from .private_storage import private_path, private_storage
+
 
 status_choices = (
     ('active', 'Active'),
@@ -1143,3 +1145,40 @@ class CommitmentAdjustment(models.Model):
                 name='unique_commitment_adjustment_seq',
             ),
         ]
+
+
+class MediaAccess(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE)
+    images = models.BooleanField(default=False)
+    audio = models.BooleanField(default=False)
+    transcription = models.BooleanField(default=False)
+
+
+class SessionMedia(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    session = models.ForeignKey(Sessions, null=True, on_delete=models.SET_NULL, related_name="media")
+    detached_uuid = models.UUIDField(null=True)
+    detached_at = models.DateTimeField(null=True)
+    request_id = models.UUIDField(default=uuid.uuid4)
+    file = models.FileField(storage=private_storage, upload_to=private_path)
+    mime = models.CharField(max_length=32)
+    size = models.PositiveIntegerField()
+    caption = models.CharField(max_length=500, blank=True)
+    duration_ms = models.PositiveIntegerField(default=0)
+    transcribed = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "request_id"], name="media_request_once")]
+
+
+class TranscriptionAttempt(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    job = models.UUIDField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    duration_ms = models.PositiveIntegerField()
+    status = models.CharField(max_length=16, default="pending")
+    estimated_usd = models.DecimalField(max_digits=12, decimal_places=9, null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "job"], condition=models.Q(status__in=["pending", "done"]),
+                                               name="one_live_transcription")]

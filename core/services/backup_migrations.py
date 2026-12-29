@@ -42,8 +42,14 @@ def _v1_to_v2(records):
             row.update(defaults)
 
 
+def _v2_to_v3(records):
+    if "session_media" in records:
+        raise BackupError("Unexpected media in a legacy backup.")
+    records["session_media"] = []
+
+
 # Entry N-1 upgrades version N to N+1. Append only. See docs/account-backups.md.
-MIGRATIONS = (_v1_to_v2,)
+MIGRATIONS = (_v1_to_v2, _v2_to_v3)
 VERSION = 1 + len(MIGRATIONS)
 
 

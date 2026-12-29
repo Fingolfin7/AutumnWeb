@@ -39,6 +39,9 @@ AWS_S3_CUSTOM_DOMAIN = env("AWS_S3_CUSTOM_DOMAIN", default="")
 AWS_LOCATION = env("AWS_LOCATION", default="")
 USE_S3 = env.bool("USE_S3", default=bool(AWS_STORAGE_BUCKET_NAME))
 
+PRIVATE_MEDIA_ROOT = env("PRIVATE_MEDIA_ROOT", default=BASE_DIR / ".private-media")
+SESSION_MEDIA_BUCKET = env("SESSION_MEDIA_BUCKET", default="")
+
 STORAGES = {
     "default": {
         "BACKEND": (

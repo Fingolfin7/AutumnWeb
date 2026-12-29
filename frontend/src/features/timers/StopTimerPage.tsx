@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { faStopwatch } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { LocalTimeNotice, useLocalTime } from "@/components/LocalTimeNotice";
+import { useSessionMedia } from "@/components/SessionMedia";
 import { NoteEditor } from "@/components/NoteEditor";
 import { AllocationEditor } from "@/components/AllocationEditor";
 import { ErrorState, Skeleton } from "@/components/states";
@@ -63,6 +64,7 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
   const toast = useToast();
   const invalidate = useInvalidate();
   const stop = useStopTimer();
+  const media = useSessionMedia(timer.uuid);
 
   const initialStart = toDateTimeLocal(timer.start);
   const [start, setStart] = useState(initialStart);
@@ -93,6 +95,7 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (media.busy || busy) return;
     const startIso = startTime.instant;
     const endIso = endTouched ? endTime.instant : new Date(requestedAt).toISOString();
     const nextErrors: Record<string, string[]> = {};
@@ -133,6 +136,12 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
         end: endIso!,
       });
       clearNoteDraft(timer.uuid);
+      if (media.pending && (result.pending_sync || !await media.save())) {
+        toast.info("Stopped. Attachments remain on this device. Open the saved session to retry.");
+        invalidate("sessions");
+        finish(result.pending_sync ? urls.sessions() : urls.updateSession(result.id));
+        return;
+      }
       if (result.pending_sync) {
         toast.info("Stopped. Saved on this device; it syncs when Autumn is reachable.");
       } else if (result.celebration) {
@@ -214,12 +223,13 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
             </div>
           </div>
           <NoteEditor id="id_note" value={note} onChange={setNote} placeholder="Session Note..." error={errors.note} />
+          {media.editor}
           <ReadingField projectId={timer.project.id} value={reading} onChange={setReading} error={errors.reading?.[0]} />
           <AllocationEditor items={items} onChange={setAllocations} collapsible />
         </section>
         <div className="form-actions">
           <BackLink fallback={urls.timers()} />
-          <button className="btn btn--stop btn--lg btn--spacer" type="submit" disabled={busy}>
+          <button className="btn btn--stop btn--lg btn--spacer" type="submit" disabled={busy || media.busy}>
             <Icon icon={faStopwatch} /> Stop timer
           </button>
         </div>

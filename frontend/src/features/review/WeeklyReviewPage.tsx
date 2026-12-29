@@ -294,7 +294,7 @@ function ProjectNotes({ project, timeZone, sessions, error, retry, request }: {
                 <AppLink href={urls.updateSession(session.id)}>{formatInstant(session.end, timeZone)}</AppLink>
                 <span className="muted mono">{formatJournalDuration(session.duration_minutes)}</span>
               </div>
-              <SessionNote id={`${id}-${session.id}`} html={session.note_html} text={session.note} />
+              <SessionNote media={session.media} id={`${id}-${session.id}`} html={session.note_html} text={session.note} />
             </li>
           ))}
         </ul>

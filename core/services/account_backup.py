@@ -32,6 +32,7 @@ from core.services.reminder_dispatcher import wake_dispatcher_on_commit
 from llm_insights.attachments import MAX_STORED_BYTES_PER_USER, stored_bytes
 from llm_insights.session_context import SESSION_FILTERS_KEY, compact_session_prompt
 from users.models import Profile
+from core.services import session_media as media
 
 
 INSIGHTS = ("insight_chats", "insight_messages", "insight_attachments")
@@ -55,6 +56,8 @@ def _query(section, user, lock=False):
     queryset = spec.model.objects.filter(**{spec.owner: user}).order_by("pk")
     if section == "sessions":
         queryset = queryset.filter(end_time__isnull=False).prefetch_related("subproject_links")
+    if section == "session_media":
+        queryset = queryset.filter(session__user=user, session__end_time__isnull=False).select_related("session")
     if section == "insight_attachments":
         queryset = queryset.filter(message__chat__user=user)
     if spec.many:
@@ -325,6 +328,8 @@ def _validate_links(section, row, indexed):
     for key, target in spec.many.items():
         if any(item not in indexed[target] for item in row[key]):
             raise BackupError(f"A {section} record references a missing {target} record.")
+    if section == "session_media" and row["session"] is None:
+        raise BackupError("Media requires a session.")
     if section == 'project_readings' and row['session'] is not None and indexed['sessions'][row['session']]['project'] != row['project']:
         raise BackupError('A reading session must belong to its project.')
     if section == "sessions":
@@ -537,6 +542,26 @@ class RestorePlan:
                     self._add_conflict(section, row)
                 counts[status] += 1
                 self.entries[section].append((row, obj, status))
+
+        if self.counts["session_media"]["add"]:
+            flags = media.access(self.user, lock)
+            total = media.used_bytes(self.user)
+            counts = defaultdict(int)
+            for row, obj, status in self.entries["session_media"]:
+                if status != "add":
+                    continue
+                total += row["size"]
+                key = row["session"]
+                if key not in counts:
+                    target = self.matches["sessions"].get(key)
+                    counts[key] = target.media.count() if target else 0
+                counts[key] += 1
+                allowed = flags.audio if row["duration_ms"] else flags.images
+                if not allowed or total > media.ACCOUNT_BYTES or counts[key] > media.SESSION_COUNT:
+                    label = "Session media permission required" if not allowed else "Session media limit exceeded"
+                    self._add_conflict("session_media", row, label=label)
+                    self.counts["session_media"]["add"] -= 1
+                    self.counts["session_media"]["conflict"] += 1
 
         existing_bytes = stored_bytes(self.user)
         added_bytes = sum(row["size"] for row, _, status in self.entries["insight_attachments"] if status == "add")

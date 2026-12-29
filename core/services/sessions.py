@@ -103,6 +103,9 @@ def _validate_allocations(session, allocations):
 def _relink_detached_readings(session):
     """Re-recording a deleted session (same uuid, same project and account)
     takes back the readings that were logged with it."""
+    from core.models import SessionMedia
+    SessionMedia.objects.filter(user=session.user, detached_uuid=session.uuid, session=None).update(
+        session=session, detached_uuid=None, detached_at=None)
     ProjectReading.objects.filter(
         project_id=session.project_id,
         project__user_id=session.user_id,
@@ -350,6 +353,8 @@ class SessionMutationService:
         second.full_clean()
         second.save()
         _set_allocations(second, second_allocations)
+        if note_to == "second":
+            session.media.update(session=second)
 
         readings = ProjectReading.objects.filter(session=session)
         if second_project.pk == original_project.pk:

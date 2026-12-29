@@ -1,8 +1,16 @@
 # Account backup compatibility
 
-The integer `version` in `manifest.json` describes the account ZIP. It is independent of Django migrations, record revision numbers and the CLI JSON import format. New exports use version 2. Installations that only understand version 1 will reject them.
+The integer `version` in `manifest.json` describes the account ZIP. It is independent of Django migrations, record revision numbers and the CLI JSON import format. New exports use version 3. Older installations reject newer formats.
 
 The website and `restore_account_backup` both call `validate_backup` for preview and apply. The archive reader checks the ZIP envelope, JSON and supported version. The migration chain upgrades the parsed records in memory. Strict validation then checks the current schema, references, assets and membership before conflict detection. The report uses the upgraded version. The preview token remains bound to the exact uploaded bytes.
+
+## Version 3 session originals
+
+The new session_media section references completed sessions. Each row has an independent portable ID, upload UUID, caption, MIME type, size, duration in milliseconds, transcription flag and a checksummed original at `assets/session_media/<id>/file`. Editable transcripts are in the session note. The archive is self-contained and includes originals even with Insights disabled. Protect the ZIP as private data. CLI JSON exports remain text only.
+
+Versions 1 and 2 migrate to an empty media section. Supplying that section in a legacy archive is invalid. The web preview and command validate membership, decoded content, duration, references and destination quotas. Both recompute permissions on apply. New images and audio require their respective operator grants. Restoring existing text never calls a transcription provider. Usage ledgers and grants stay local to the destination.
+
+For a new account with media, create the destination user first and enable the required [session media permissions](session-media.md). A fresh `--create-user` has no grants. Preview with `python manage.py restore_account_backup USER ARCHIVE.zip` and repeat with `--apply` after reviewing the counts. No source bucket access is required. Fresh storage paths are allocated on restore and cleaned on failure. Replaying a matching archive adds nothing.
 
 ## Version 1 layouts
 
@@ -12,7 +20,7 @@ The website and `restore_account_backup` both call `validate_backup` for preview
 | Project plans and readings, before weekly email settings | `weekly_review_email=false`, `weekly_recap_model="gpt-6-luna"`, `weekly_recap_effort="medium"` |
 | Project plans, readings and all three email settings | No record changes |
 
-The exporter introduced all three email fields together. Partial groups and mixed layouts are invalid. An older archive cannot recover values its exporter omitted. Version 2 requires every current section and field, including empty lists and nullable fields.
+The exporter introduced all three email fields together. Partial groups and mixed layouts are invalid. An older archive cannot recover values its exporter omitted. Version 2 requires every pre-media section and field, including empty lists and nullable fields.
 
 ## Changing the record schema
 

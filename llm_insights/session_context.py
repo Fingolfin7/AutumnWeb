@@ -37,7 +37,7 @@ _PROJECT_FIELDS = {
 
 def encode_session_data(sessions, *, username, force_refresh=False):
     """Reuse TOON encoding only when the current model-visible data matches."""
-    projects = build_project_json_from_sessions(sessions, autumn_compatible=True)
+    projects = build_project_json_from_sessions(sessions, autumn_compatible=True, include_media=True)
     if len(sessions) < MIN_CACHE_SESSIONS:
         return encode(projects)
 

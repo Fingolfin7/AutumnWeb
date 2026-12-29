@@ -288,3 +288,7 @@ See [MCP client setup](docs/mcp-clients.md) and the
 ---
 
 Built with care. Use it if it is useful to you.
+
+## Session attachments
+
+See [private session images and voice notes](docs/session-media.md) for access controls, local storage, transcription and usage. [Account ZIP backups](docs/account-backups.md) include all saved session originals.

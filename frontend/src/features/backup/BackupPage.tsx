@@ -58,7 +58,7 @@ function BackupDownload() {
       </h2>
       <p className="backup-lede">
         One ZIP with your contexts, tags, projects, completed sessions, commitments and their history, planned reminders and
-        settings, including your profile photo and backdrop.
+        settings, including your profile photo and backdrop. Session images and audio are always included.
       </p>
       <div className="backup-options">
         <Toggle

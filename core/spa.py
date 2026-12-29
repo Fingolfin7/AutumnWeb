@@ -107,6 +107,8 @@ def bootstrap_payload(request):
     """Data the app needs before its first render; everything else is fetched
     through /api/v2/."""
     user = request.user
+    from core.services.session_media import access
+    flags = access(user)
     profile = user.profile
     default_chart_start_date, default_chart_end_date = (
         profile.default_filter_date_range()
@@ -116,6 +118,8 @@ def bootstrap_payload(request):
         Context.objects.filter(user=user).order_by("name").values("id", "name")
     )
     return {
+        "media": {"images": flags.images, "audio": flags.audio,
+                  "transcription": flags.transcription},
         "user": {"id": user.id, "username": user.username},
         "profile": {
             "avatar_url": profile.image_url,

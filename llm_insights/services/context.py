@@ -44,7 +44,7 @@ def filter_insights_sessions(request, current_filters, outcome):
     queryset = (
         Sessions.objects.filter(end_time__isnull=False, user=user)
         .select_related("project", "project__context")
-        .prefetch_related("subprojects", "project__tags")
+        .prefetch_related("subprojects", "project__tags", "media")
         .order_by("-end_time", "-pk")
     )
     context_filter = current_filters["context"] or "all"

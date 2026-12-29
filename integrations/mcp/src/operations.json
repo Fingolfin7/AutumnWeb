@@ -3954,6 +3954,48 @@
     }
   },
   {
+    "name": "get_session_media",
+    "method": "GET",
+    "path": "/api/v2/session-media/{media_id}/",
+    "parameters": [
+      {
+        "in": "path",
+        "name": "media_id",
+        "schema": {
+          "type": "integer"
+        },
+        "required": true,
+        "argument": "media_id"
+      }
+    ],
+    "bodyKeys": [],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "media_id": {
+          "type": "integer"
+        },
+        "account": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Authorized Autumn account name from list_accounts. Omit to use your selected default. Set explicitly when comparing accounts."
+        }
+      },
+      "required": [
+        "media_id"
+      ],
+      "additionalProperties": false
+    },
+    "description": "Retrieve a private original as base64 only when explicitly requested. Use the media_id from the session metadata. Set account explicitly for another Autumn account; resolve IDs in that same account.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "list_sessions",
     "method": "GET",
     "path": "/api/v2/sessions/",

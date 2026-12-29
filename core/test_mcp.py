@@ -75,9 +75,29 @@ class MCPTests(TestCase):
         oversized = self.client.post("/mcp", "x" * (1024 * 1024 + 1), content_type="application/json", **self.headers)
         self.assertEqual(oversized.status_code, 413)
 
+    def test_session_media_is_explicit_and_account_scoped(self):
+        from tempfile import TemporaryDirectory
+        from django.core.files.base import ContentFile
+        from core.models import Sessions, SessionMedia
+        from core.test_session_media import picture
+        import base64
+
+        with TemporaryDirectory() as root, self.settings(PRIVATE_MEDIA_ROOT=root):
+            project = Projects.objects.create(name="Lake", user=self.kuda)
+            session = Sessions.objects.create(user=self.kuda, project=project, end_time=timezone.now())
+            image = SessionMedia.objects.create(user=self.kuda, session=session, mime="image/png",
+                caption="Swans", size=len(picture()), file=ContentFile(picture(), name="original"))
+            listing = self.tool("list_sessions")
+            self.assertIn("Swans", json.dumps(listing))
+            self.assertNotIn("base64", json.dumps(listing))
+            args = {"media_id": image.pk}
+            self.assertTrue(self.tool("get_session_media", {**args, "account": "Henry"})["isError"])
+            result = self.tool("get_session_media", args)["structuredContent"]
+            self.assertEqual(base64.b64decode(result["base64"]), picture())
+
     def test_discovery_and_read_only_scope(self):
         tools = self.rpc("tools/list").json()["result"]["tools"]
-        self.assertEqual(len(tools), 58)
+        self.assertEqual(len(tools), 59)
         for tool in tools:
             scopes = ["autumn:read"] + ([] if tool["annotations"]["readOnlyHint"] else ["autumn:write"])
             self.assertEqual(tool["securitySchemes"], [{"type": "oauth2", "scopes": scopes}])
