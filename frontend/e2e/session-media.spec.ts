@@ -11,7 +11,9 @@ test("review and recover media, stop without text and play on demand", async ({ 
   await page.getByRole("button", { name: "Start timer" }).click();
   await expect(page).toHaveURL(/timers\/$/);
   const stop = page.getByRole("article", { name: "Running timer: Garden Planner App" }).getByRole("link", { name: "Stop" });
-  await page.goto((await stop.getAttribute("href"))!);
+  // Offline-first starts use a temporary negative ID until the server responds.
+  await expect(stop).toHaveAttribute("href", /^\/stop_timer\/\d+\/$/);
+  await stop.click();
   await expect(page).toHaveURL(/stop_timer/);
   const id = page.url().split("/").at(-2);
   await page.locator(".media-editor input[type=file]").setInputFiles({
@@ -82,7 +84,9 @@ test("failed upload survives navigation and retries without another stop", async
   await page.getByRole("button", { name: "Start timer" }).click();
   await expect(page).toHaveURL(/timers\/$/);
   const stop = page.getByRole("article", { name: "Running timer: Garden Planner App" }).getByRole("link", { name: "Stop" });
-  await page.goto((await stop.getAttribute("href"))!);
+  // Offline-first starts use a temporary negative ID until the server responds.
+  await expect(stop).toHaveAttribute("href", /^\/stop_timer\/\d+\/$/);
+  await stop.click();
   await page.locator(".media-editor input[type=file]").setInputFiles({
     name: "repeat.png", mimeType: "image/png",
     buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEklEQVR4nGNkaGCAAyYEEx8HABoEAIgBCl8RAAAAAElFTkSuQmCC", "base64")
