@@ -7,6 +7,7 @@ import { useAccount, useProfilePreferences } from "@/features/profile/api";
 import { AppLink } from "@/app/links";
 import { ReturnLink } from "@/app/PageHistory";
 import { Icon } from "@/components/Icon";
+import RecommendationUsagePage from "@/features/timers/RecommendationUsagePage";
 import ProfilePage from "@/features/profile/ProfilePage";
 import ContextsPage from "@/features/contexts-tags/ContextsPage";
 import TagsPage from "@/features/contexts-tags/TagsPage";
@@ -24,7 +25,7 @@ const sections = [
   { id: "contexts", title: "Contexts", description: "Separate work, study and the rest of life", icon: faLayerGroup },
   { id: "tags", title: "Tags", description: "Connect projects with a shared theme", icon: faTags },
   { id: "notifications", title: "Reminders & notifications", description: "A nudge at the right time", icon: faBell },
-  { id: "ai", title: "AI connections", description: "Model providers, related search and connected apps", icon: faPlug },
+  { id: "ai", title: "AI", description: "Usage, model providers, related search and connected apps", icon: faPlug },
   { id: "import", title: "Import", description: "Bring your existing time into Autumn", icon: faFileImport },
   { id: "export", title: "Export", description: "Take your projects and journal with you", icon: faFileExport },
   { id: "backup", title: "Backup & restore", description: "A complete copy of your account, and putting one back", icon: faFileExport },
@@ -76,6 +77,7 @@ export default function SettingsPage() {
       </nav>
       <div className="settings-content" key={id ?? "index"}>
         {DATA_SECTIONS.includes(id ?? "") ? <nav className="settings-data-links" aria-label="Data">{DATA_SECTIONS.map((dataId) => <AppLink key={dataId} className="text-link" aria-current={id === dataId ? "page" : undefined} href={`/settings/${dataId}/`}>{sections.find((item) => item.id === dataId)?.title}</AppLink>)}</nav> : null}
+        {id === "ai" && <RecommendationUsagePage embedded />}
         {["account", "appearance", "defaults", "search", "ai"].includes(id ?? "") ? <ProfilePage section={id as "account" | "appearance" | "defaults" | "search" | "ai"} /> : id === "contexts" ? <ContextsPage /> : id === "tags" ? <TagsPage /> : id === "notifications" ? <NotificationsPage /> : id === "import" ? <ImportPage /> : id === "export" ? <ExportPage /> : id === "backup" ? <BackupPage /> :<section className="settings-overview slab slab-pad"><h2>Your workspace</h2><dl><div><dt>Signed in as</dt><dd>{account.data?.username ?? bootstrap().user.username}</dd></div><div><dt>Timezone</dt><dd>{prefs.data?.timezone ?? bootstrap().profile.timezone}</dd></div><div><dt>Backdrop</dt><dd>{prefs.data?.automatic_background ? "A new photo every day" : prefs.data?.background.image_url ? "Your uploaded photo" : "Night Ledger"}</dd></div><div><dt>Reporting range</dt><dd>{prefs.data ? prefs.data.default_filter_unit.endsWith("_to_date") ? prefs.data.default_filter_unit.replaceAll("_", " ") : `${prefs.data.default_filter_value} ${prefs.data.default_filter_value === 1 ? prefs.data.default_filter_unit.slice(0, -1) : prefs.data.default_filter_unit}` : "Loading…"}</dd></div></dl><AppLink className="btn" href="/settings/account/">Edit account</AppLink></section>}
       </div>
     </div>

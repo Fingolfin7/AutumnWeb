@@ -1,0 +1,95 @@
+{
+  "format": "autumn-account-backup",
+  "version": 1,
+  "source": {
+    "account_id": "da6a3588-c545-4440-9f00-a899fbb2427f",
+    "username": "fictional"
+  },
+  "includes_insights": false,
+  "includes_attachments": false,
+  "records": {
+    "contexts": [
+      {
+        "id": "1dc9f564-adc8-5ef4-8338-f4f82ab176f4",
+        "name": "General",
+        "description": "Default context"
+      }
+    ],
+    "tags": [],
+    "projects": [
+      {
+        "id": "8ef7582c-57b8-56e8-875a-7e45241fe06b",
+        "name": "Old journal",
+        "start_date": "2026-12-29T02:54:52.904717+00:00",
+        "last_updated": "2026-12-29T02:54:52.904730+00:00",
+        "status": "active",
+        "description": null,
+        "version": 1,
+        "due_date": null,
+        "estimate_minutes": null,
+        "metric_name": "",
+        "metric_unit": "",
+        "metric_kind": "latest",
+        "metric_start": null,
+        "metric_target": null,
+        "context": "1dc9f564-adc8-5ef4-8338-f4f82ab176f4",
+        "tags": []
+      }
+    ],
+    "subprojects": [],
+    "sessions": [
+      {
+        "id": "b730c00a-2c9b-46d0-bccb-8afc86d91677",
+        "uuid": "b730c00a-2c9b-46d0-bccb-8afc86d91677",
+        "start_time": "2026-12-29T02:50:52.961139+00:00",
+        "end_time": "2026-12-29T02:54:52.961154+00:00",
+        "note": "Written by Autumn 032f150",
+        "version": 1,
+        "project": "8ef7582c-57b8-56e8-875a-7e45241fe06b",
+        "allocations": []
+      }
+    ],
+    "project_readings": [],
+    "commitments": [],
+    "commitment_revisions": [],
+    "commitment_periods": [],
+    "commitment_adjustments": [],
+    "profile": [
+      {
+        "id": "067f73cc-68ca-57a3-9a63-6b0888060d23",
+        "timezone": "Europe/Prague",
+        "background_dimming": 55,
+        "automatic_background": false,
+        "bing_background": false,
+        "nasa_apod_background": false,
+        "luna_recommendation_effort": "xhigh",
+        "search_ranker": "off",
+        "default_filter_value": 1,
+        "default_filter_unit": "months",
+        "insights_default_filter_value": 1,
+        "insights_default_filter_unit": "months",
+        "default_chart_project_count": 7,
+        "related_similarity": null,
+        "active_context": null,
+        "image": null,
+        "background_image": null
+      }
+    ],
+    "notification_preferences": [
+      {
+        "id": "65003921-7deb-59e5-b21a-2876d02d4504",
+        "scheduled_reminders_enabled": true,
+        "commitment_checks_enabled": false,
+        "weekly_review_enabled": false,
+        "commitment_check_time": "18:00:00",
+        "weekly_review_weekday": 0,
+        "weekly_review_time": "09:00:00"
+      }
+    ],
+    "reminder_schedules": [],
+    "insight_chats": [],
+    "insight_messages": [],
+    "insight_attachments": []
+  },
+  "created_at": "2026-12-29T02:56:23.809914+00:00"
+}

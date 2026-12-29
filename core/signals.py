@@ -103,6 +103,9 @@ def cancel_commitment_events_before_delete(sender, instance, **kwargs):
 def remember_reading_sessions_before_delete(sender, instance, **kwargs):
     """A deleted session's readings stay on the project (SET_NULL); remember
     which session they came with, so re-recording it relinks them."""
+    from core.models import SessionMedia
+    from django.utils.timezone import now
+    SessionMedia.objects.filter(session=instance).update(detached_uuid=instance.uuid, detached_at=now())
     ProjectReading.objects.filter(session_id=instance.pk).update(
         detached_session_uuid=instance.uuid
     )

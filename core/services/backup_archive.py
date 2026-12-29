@@ -15,6 +15,7 @@ from django.core.files.base import ContentFile
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
+from core.services.session_media import ACCOUNT_BYTES, MAX_BYTES, inspect_media
 from core.services.backup_migrations import VERSION
 from core.services.backup_records import BackupError, encode, require_keys, uuid_string
 from llm_insights.attachments import (
@@ -29,10 +30,10 @@ MAX_MANIFEST_BYTES = 32 * 1024 * 1024
 # Profile photos and backdrops are uploaded through a plain ImageField with no
 # size cap; a phone photo can be well past 20 MB.
 MAX_PROFILE_BYTES = 50 * 1024 * 1024
-MAX_ARCHIVE_BYTES = MAX_MANIFEST_BYTES + 2 * MAX_PROFILE_BYTES + MAX_STORED_BYTES_PER_USER + 16 * 1024 * 1024
+MAX_ARCHIVE_BYTES = ACCOUNT_BYTES + MAX_MANIFEST_BYTES + 2 * MAX_PROFILE_BYTES + MAX_STORED_BYTES_PER_USER + 16 * 1024 * 1024
 MAX_MEMBERS = 60_000
 CHUNK_BYTES = 128 * 1024
-ASSET_PATH = re.compile(r"assets/(profile|insight_attachments)/[a-f0-9-]{36}/(image|background_image|file)")
+ASSET_PATH = re.compile(r"assets/(profile|insight_attachments|session_media)/[a-f0-9-]{36}/(image|background_image|file)")
 IMAGE_FORMATS = {
     "JPEG": ("jpg", "image/jpeg"), "PNG": ("png", "image/png"),
     "WEBP": ("webp", "image/webp"), "GIF": ("gif", "image/gif"),
@@ -49,12 +50,14 @@ def asset_path(section, record_id, field):
 
 def describe_asset(field, path, archive=None):
     """Hash bytes from Django storage, also writing them into an outgoing ZIP."""
+    if not field and path.startswith("assets/session_media/"):
+        raise BackupError("A session original is missing.")
     if not field or (field.field.name == "image" and field.name == "default.jpg"):
         return None
     digest = hashlib.sha256()
     size = 0
     is_attachment = field.field.name == "file"
-    limit = MAX_FILE_BYTES if is_attachment else MAX_PROFILE_BYTES
+    limit = MAX_BYTES if path.startswith("assets/session_media/") else MAX_FILE_BYTES if is_attachment else MAX_PROFILE_BYTES
     try:
         # A profile photo or backdrop whose file has gone from storage (or is
         # empty) is shown as no image, so it is backed up as none rather than
@@ -78,7 +81,7 @@ def describe_asset(field, path, archive=None):
         # OSError locally; S3 raises botocore errors instead.
         raise BackupError("A stored file could not be read for this backup.") from exc
     if not size:
-        raise BackupError("An Insights file is empty in storage, so it can't be backed up.")
+        raise BackupError("A required file is empty in storage, so it can't be backed up.")
     return {"path": path, "size": size, "sha256": digest.hexdigest()}
 
 
@@ -231,7 +234,7 @@ class ArchiveReader:
         require_keys(descriptor, ("path", "size", "sha256"))
         path = asset_path(section, row["id"], field)
         info = self.members.get(path)
-        limit = MAX_PROFILE_BYTES if section == "profile" else MAX_FILE_BYTES
+        limit = MAX_BYTES if section == "session_media" else MAX_PROFILE_BYTES if section == "profile" else MAX_FILE_BYTES
         if (
             descriptor["path"] != path or info is None or path in self.asset_names
             or type(descriptor["size"]) is not int or info.file_size != descriptor["size"]
@@ -241,7 +244,13 @@ class ArchiveReader:
         raw = self.archive.read(info)
         if hashlib.sha256(raw).hexdigest() != descriptor["sha256"]:
             raise BackupError("A backup file does not match its checksum.")
-        if section == "profile":
+        if section == "session_media":
+            mime, duration = inspect_media(raw)
+            if (mime != row["mime"] or duration != row["duration_ms"] or row["size"] != len(raw)
+                    or not duration and row["transcribed"]):
+                raise BackupError("Invalid session media metadata.")
+            name = "original"
+        elif section == "profile":
             name = f"{field}.{_profile_image_extension(raw)}"
         else:
             name = _validate_attachment(raw, row)
@@ -261,7 +270,13 @@ class ArchiveReader:
         name = self.asset_names[path]
         if field.field.name != "file":
             name = f"backup-{record.backup_namespace.hex}-{name}"
-        field.save(name, ContentFile(self.archive.read(path)), save=False)
+        raw = self.archive.read(path)
+        if hashlib.sha256(raw).hexdigest() != descriptor["sha256"]:
+            raise BackupError("A backup file changed after validation.")
+        try:
+            field.save(name, ContentFile(raw), save=False)
+        except Exception as exc:
+            raise BackupError("A backup file could not be stored.") from exc
         rollback_files.append((field.storage, field.name))
         return field.name
 

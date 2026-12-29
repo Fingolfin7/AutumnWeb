@@ -18,7 +18,7 @@ import type { components } from "@/api/schema";
 import { errorMessage } from "@/api/errors";
 import { useToast } from "@/app/toasts";
 import { useActiveContext } from "@/app/context";
-import { AppLink, urls } from "@/app/links";
+import { AppLink } from "@/app/links";
 import { bootstrap } from "@/bootstrap";
 import { effortLabel } from "@/lib/effort";
 import { useStartTimer } from "./api";
@@ -153,7 +153,7 @@ export function Suggestions() {
           <Icon icon={faSyncAlt} spin={refresh.isPending} />
           <span className="sr-only">Refresh recommendations</span>
         </button>
-        <AppLink className="luna-usage-link" href={urls.recommendationUsage()}>
+        <AppLink className="luna-usage-link" href="/settings/ai/">
           Usage
         </AppLink>
       </form>

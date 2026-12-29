@@ -5,6 +5,7 @@ import { AllocationEditor } from "@/components/AllocationEditor";
 import { Icon } from "@/components/Icon";
 import { LocalTimeNotice, useLocalTime } from "@/components/LocalTimeNotice";
 import { ProjectCombobox } from "@/components/ProjectCombobox";
+import { Attachments, useSessionMedia } from "@/components/SessionMedia";
 import { NoteEditor } from "@/components/NoteEditor";
 import { parseNumber } from "@/features/projects/plan";
 import { ReadingField } from "@/features/projects/ReadingField";
@@ -40,7 +41,7 @@ export default function UpdateSessionPage() {
   }
   /* A running timer is edited through its stop page, which also ends it. */
   if (query.data.active) return <Navigate to={urls.stopTimer(query.data.id)} replace />;
-  return <SessionForm session={query.data} />;
+  return <SessionForm key={query.data.uuid} session={query.data} refresh={async () => (await query.refetch()).data} />;
 }
 
 function Missing() {
@@ -79,7 +80,8 @@ function initialState(session: SessionRow): FormState {
   };
 }
 
-function SessionForm({ session }: { session: SessionRow }) {
+function SessionForm({ session, refresh }: { session: SessionRow; refresh: () => Promise<SessionRow | undefined> }) {
+  const media = useSessionMedia(session.uuid, session.media);
   const navigate = useNavigate();
   const toast = useToast();
   const update = useUpdateSession();
@@ -182,6 +184,13 @@ function SessionForm({ session }: { session: SessionRow }) {
     return Object.keys(errors).length ? { errors } : { body };
   };
 
+  const saveMedia = async () => {
+    if (!await media.save()) return;
+    const updated = await refresh();
+    if (updated) reset(updated);
+    toast.success("Saved attachments");
+  };
+
   const save = (body: SessionPatch, version?: number) => {
     setBanner(null);
     setFieldErrors({});
@@ -191,6 +200,7 @@ function SessionForm({ session }: { session: SessionRow }) {
         onSuccess: (saved) => {
           toast.success("Updated session");
           reset(saved);
+          if (media.pending) void saveMedia();
           /* The page may have been opened by uuid. */
           navigate(urls.updateSession(saved.id), { replace: true });
         },
@@ -216,6 +226,7 @@ function SessionForm({ session }: { session: SessionRow }) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (media.busy || update.isPending) return;
     const built = buildPatch();
     if ("errors" in built) {
       setFieldErrors(built.errors);
@@ -223,7 +234,8 @@ function SessionForm({ session }: { session: SessionRow }) {
       return;
     }
     if (!Object.keys(built.body).length) {
-      toast.info("No changes to save.");
+      if (media.pending) void saveMedia();
+      else toast.info("No changes to save.");
       return;
     }
     save(built.body);
@@ -304,6 +316,15 @@ function SessionForm({ session }: { session: SessionRow }) {
           </div>
 
           <NoteEditor rows={10} value={form.note} onChange={(note) => setForm((current) => ({ ...current, note }))} error={fieldErrors.note} />
+          <Attachments media={session.media} edit refresh={() => {
+            void refresh().then(updated => {
+              if (updated && form.note === initial.note && updated.version !== baseline.version) {
+                setBaseline(updated);
+                setForm(current => current.note === initial.note ? { ...current, note: updated.note ?? "" } : current);
+              }
+            });
+          }} />
+          {media.editor}
           {form.projectId !== null ? (
             <ReadingField
               projectId={form.projectId}
@@ -345,7 +366,7 @@ function SessionForm({ session }: { session: SessionRow }) {
 
         <div className="form-actions">
           <BackLink fallback={urls.sessions()} />
-          <button className="btn btn--primary btn--spacer" type="submit" disabled={update.isPending}>
+          <button className="btn btn--primary btn--spacer" type="submit" disabled={update.isPending || media.busy}>
             <Icon icon={faCheckCircle} /> {update.isPending ? "Saving..." : "Save changes"}
           </button>
         </div>

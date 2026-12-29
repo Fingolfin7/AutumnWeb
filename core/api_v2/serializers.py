@@ -139,7 +139,17 @@ class TimerReminderSerializer(serializers.Serializer):
     created_at = UTCDateTimeField()
 
 
+class SessionMediaSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    mime = serializers.CharField()
+    size = serializers.IntegerField()
+    duration_ms = serializers.IntegerField()
+    caption = serializers.CharField()
+    transcribed = serializers.BooleanField()
+
+
 class SessionResourceSerializer(serializers.Serializer):
+    media = SessionMediaSerializer(many=True, required=False)
     id = serializers.IntegerField()
     uuid = serializers.UUIDField(allow_null=True)
     version = serializers.IntegerField()
@@ -233,6 +243,8 @@ class SessionResourceSerializer(serializers.Serializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
+        if not data.get("media"):
+            data.pop("media", None)
         if not self.context.get("include_note", True):
             data.pop("note", None)
         if not self.context.get("include_note_html", False):
@@ -1419,7 +1431,19 @@ class RecommendationUsageCacheHitsSerializer(serializers.Serializer):
     count = serializers.IntegerField()
 
 
+class TranscriptionUsageSerializer(serializers.Serializer):
+    jobs = serializers.IntegerField()
+    attempts = serializers.IntegerField()
+    completed = serializers.IntegerField()
+    pending = serializers.IntegerField()
+    failures = serializers.IntegerField()
+    minutes = serializers.FloatField()
+    estimated_usd = serializers.FloatField()
+
+
 class RecommendationUsageSerializer(serializers.Serializer):
+    transcription = TranscriptionUsageSerializer()
+    insights_tokens = serializers.DictField(child=serializers.IntegerField())
     days = serializers.IntegerField()
     attempts = RecommendationUsageAttemptsSerializer(many=True)
     cache_hits = RecommendationUsageCacheHitsSerializer(many=True)

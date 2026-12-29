@@ -57,6 +57,7 @@ const SECTION_LABELS: Record<string, string> = {
   projects: "Projects",
   subprojects: "Subprojects",
   sessions: "Sessions",
+  session_media: "Session images and audio",
   commitments: "Commitments",
   commitment_revisions: "Commitment changes",
   commitment_periods: "Commitment periods",

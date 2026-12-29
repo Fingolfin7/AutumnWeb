@@ -36,6 +36,7 @@ const env = {
   // reading and then writes while another writes. IMMEDIATE ones wait their turn.
   DATABASE_URL: `sqlite:///${dbFile}?transaction_mode=IMMEDIATE`,
   MEDIA_ROOT: mediaDir,
+  PRIVATE_MEDIA_ROOT: path.join(workDir, "private"),
   DEBUG: "TRUE",
   VITE_DEV_SERVER: "",
   RUN_REMINDER_DISPATCHER: "FALSE",
@@ -93,6 +94,8 @@ if (!resolved.debug || resolved.vite || resolved.s3 || normalise(resolved.db) !=
 
 run("migrate", python, ["manage.py", "migrate", "--noinput"], { cwd: repoRoot });
 run("seed_demo --reset", python, ["manage.py", "seed_demo", "--reset"], { cwd: repoRoot });
+
+run("enable local session media", python, ["manage.py", "session_media_access", "demo", "--images", "on", "--audio", "on"], { cwd: repoRoot });
 
 console.log(`[e2e server] serving http://127.0.0.1:${port}`);
 const server = spawn(python, ["manage.py", "runserver", `127.0.0.1:${port}`, "--noreload"], {

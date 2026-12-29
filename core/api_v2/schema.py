@@ -3,6 +3,7 @@ def v2_endpoints_only(endpoints):
 
 
 MCP_INCLUDED_OPERATION_IDS = {
+    "session_media_retrieve",
     'projects_readings_list', 'projects_readings_create', 'projects_readings_partial_update', 'projects_readings_destroy',
     "commitments_adjustments_create",
     "commitments_create",
@@ -60,6 +61,7 @@ MCP_INCLUDED_OPERATION_IDS = {
 }
 
 MCP_EXCLUDED_OPERATION_IDS = {
+    "session_media_upload", "session_media_file", "session_media_destroy", "session_media_transcribe",
     "client_errors_create",
     "on_this_day_retrieve",
     "backup_retrieve",

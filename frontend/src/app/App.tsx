@@ -15,6 +15,7 @@ import { setPageTitle } from "./title";
 import { LiveTitle } from "./LiveTitle";
 import { CommandPalette } from "./CommandPalette";
 import { OfflineSync } from "./OfflineSync";
+import { MediaDraftNotice } from "./MediaDraftNotice";
 import { UnsentStops } from "./UnsentStops";
 import { MAX_AGE, useSavedQueries } from "./persist";
 import { savedDataCache, useWarmSavedData } from "./savedData";
@@ -64,6 +65,7 @@ function Layout() {
       <PageHistory>
         <Shell>
           <UnsentStops />
+          <MediaDraftNotice />
           <Suspense fallback={<Skeleton lines={5} />}>
             <Outlet />
           </Suspense>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Attachments, type Media } from "./SessionMedia";
 import { SegmentedControl } from "./ui";
 
 /* Full notes or a 2-line preview: one choice per device, shared by every
@@ -86,7 +87,7 @@ function plainHtml(text: string) {
    search, the note opens at the matching paragraph (or the passage a related
    match was found by) and marks the words; "Read full note" shows the rest.
    `clamp` opens it as a preview whatever the device's journal density. */
-export function SessionNote({ html, text, id, passage, search, clamp }: { html?: string | null; text?: string | null; id: string; passage?: string | null; search?: string; clamp?: boolean }) {
+export function SessionNote({ html, text, id, passage, search, clamp, media }: { media?: Media[]; html?: string | null; text?: string | null; id: string; passage?: string | null; search?: string; clamp?: boolean }) {
   const [open, setOpen] = useState(false);
   const compact = useSyncExternalStore(subscribeDensity, readDensity) === "preview" || !!clamp;
   const [overflow, setOverflow] = useState(false);
@@ -117,7 +118,7 @@ export function SessionNote({ html, text, id, passage, search, clamp }: { html?:
     observer.observe(node);
     return () => observer.disconnect();
   }, [rendered, compact, open]);
-  if (!html && !text) return null;
+  if (!html && !text && !media?.length) return null;
   const clipped = excerpt !== full || overflow;
   const toggle = (event: React.MouseEvent) => {
     if ((event.target as HTMLElement).closest("a, button")) return;
@@ -126,6 +127,10 @@ export function SessionNote({ html, text, id, passage, search, clamp }: { html?:
   return (
     <div className={`session-note${open ? " is-open" : ""}${compact ? " is-compact" : ""}`}>
       <div id={id} ref={body} className="session-note-body" onClick={toggle} dangerouslySetInnerHTML={{ __html: rendered }} />
+      {compact && !open && media?.length ?
+        <button type="button" className="note-expand quiet-link" aria-expanded={false} onClick={() => setOpen(true)}>
+          {media.length} attachment{media.length === 1 ? "" : "s"}
+        </button> : <Attachments media={media} />}
       {clipped && !open ? <button type="button" className="note-expand quiet-link" aria-expanded={false} aria-controls={id} onClick={() => setOpen(true)}>Read full note</button> : null}
       {open && (clipped || compact) ? <button type="button" className="note-expand quiet-link" aria-expanded aria-controls={id} onClick={() => setOpen(false)}>Collapse</button> : null}
     </div>

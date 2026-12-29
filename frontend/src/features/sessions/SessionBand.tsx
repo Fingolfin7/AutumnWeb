@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { faEllipsisH, faPen, faRedo, faSlidersH, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "@/components/Icon";
 import { ConfirmDialog, Sheet } from "@/components/Sheet";
+import { useSessionMedia } from "@/components/SessionMedia";
 import { NoteEditor } from "@/components/NoteEditor";
 import { SessionNote } from "@/components/SessionNote";
 import { AppLink, urls } from "@/app/links";
@@ -40,7 +41,7 @@ export function SessionBand({ session, showDate, search, clamp }: { session: Ses
   const [editing, setEditing] = useState(false);
   const row = useRef<HTMLLIElement>(null);
   const pending = !!session.pending_sync;
-  const hasNote = !!(session.note || session.note_html);
+  const hasNote = !!(session.note || session.note_html || session.media?.length);
 
   useEffect(() => {
     const node = row.current;
@@ -151,7 +152,7 @@ export function SessionBand({ session, showDate, search, clamp }: { session: Ses
       {editing ? (
         <InlineNoteWriter session={session} onDone={() => setEditing(false)} />
       ) : hasNote ? (
-        <SessionNote id={`note-${session.id}`} html={session.note_html} text={session.note} passage={session.match_passage} search={search} clamp={clamp} />
+        <SessionNote media={session.media} id={`note-${session.id}`} html={session.note_html} text={session.note} passage={session.match_passage} search={search} clamp={clamp} />
       ) : !pending ? (
         <button className="journal-add-note quiet-link" type="button" onClick={editNote}>Add a note</button>
       ) : null}
@@ -202,10 +203,15 @@ function InlineNoteWriter({ session, onDone }: { session: SessionRow; onDone: ()
   const [reading, setReading] = useState(savedReading);
   const [error, setError] = useState<string | null>(null);
   const [readingError, setReadingError] = useState<string | undefined>();
+  const media = useSessionMedia(session.uuid, session.media);
   const changed = value !== (session.note ?? "") || reading !== savedReading;
   const save = (event: FormEvent) => {
     event.preventDefault();
-    if (!changed) return onDone();
+    if (media.busy) return;
+    if (!changed) {
+      void media.save().then(ok => { if (ok) onDone(); });
+      return;
+    }
     const body: { note?: string; reading?: number | null } = {};
     if (value !== (session.note ?? "")) body.note = value;
     if (reading !== savedReading) {
@@ -218,7 +224,8 @@ function InlineNoteWriter({ session, onDone }: { session: SessionRow; onDone: ()
     update.mutate(
       { session, body },
       {
-        onSuccess: () => {
+        onSuccess: async () => {
+          if (!await media.save()) return;
           toast.success(body.note !== undefined ? "Note saved." : "Reading saved.");
           onDone();
         },
@@ -234,9 +241,10 @@ function InlineNoteWriter({ session, onDone }: { session: SessionRow; onDone: ()
   return (
     <form className="journal-note-edit fields" onSubmit={save}>
       <NoteEditor id={`note-edit-${session.id}`} label={null} value={value} onChange={setValue} rows={5} autoFocus error={error} />
+      {media.editor}
       <ReadingField id={`reading-edit-${session.id}`} projectId={session.project.id} value={reading} onChange={setReading} error={readingError} />
       <div className="journal-edit-actions">
-        <button className="btn btn--primary" type="submit" aria-busy={update.isPending} disabled={update.isPending}>Save</button>
+        <button className="btn btn--primary" type="submit" aria-busy={update.isPending} disabled={update.isPending || media.busy}>Save</button>
         <button className="btn btn--quiet" type="button" onClick={() => { if (!changed || window.confirm("Discard your changes?")) onDone(); }}>Cancel</button>
         <AppLink className="btn btn--quiet" href={urls.updateSession(session.id)}>Time &amp; allocation</AppLink>
       </div>

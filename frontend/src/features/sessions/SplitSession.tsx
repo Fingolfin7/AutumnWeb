@@ -86,13 +86,13 @@ export function SplitSession({ session, projects, onSplit }: { session: SessionR
             </div>
           ))}
         </div>
-        {session.note ? (
+        {session.note || session.media?.length ? (
           <div className="field">
             <label htmlFor={`${id}-note`}>The note stays with</label>
             <select id={`${id}-note`} value={noteTo} onChange={(e) => setNoteTo(e.target.value as SplitInput["note_to"])}>
               <option value="first">the first half</option>
               <option value="second">the second half</option>
-              <option value="both">both halves</option>
+              <option value="both">{session.media?.length ? "both halves (attachments on first)" : "both halves"}</option>
             </select>
           </div>
         ) : null}

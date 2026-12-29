@@ -55,3 +55,5 @@ frontend/e2e/.auth/
 recovered_json_data/
 *.xml
 *.rar
+
+.private-media/

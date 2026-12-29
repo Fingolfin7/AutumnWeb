@@ -231,7 +231,8 @@ self.addEventListener("fetch", function (event) {
     // Django-served assets (admin, DRF) have no ?v= cache-buster, so caching
     // them here would serve stale styles forever after a Django upgrade.
     if (
-        requestUrl.pathname.startsWith("/admin/")
+        requestUrl.pathname.startsWith("/api/v2/session-media/")
+        || requestUrl.pathname.startsWith("/admin/")
         || requestUrl.pathname.startsWith("/static/admin/")
         || requestUrl.pathname.startsWith("/static/rest_framework/")
     ) {

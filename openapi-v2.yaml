@@ -2876,6 +2876,107 @@ paths:
                 $ref: '#/components/schemas/WeeklyReview'
           description: ''
       x-autumn-mcp: include
+  /api/v2/session-media/{media_id}/:
+    get:
+      operationId: session_media_retrieve
+      description: Explicitly retrieve one private original as base64.
+      parameters:
+      - in: path
+        name: media_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - session-media
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Original'
+          description: ''
+      x-autumn-mcp: include
+    post:
+      operationId: session_media_transcribe
+      description: Send this saved clip to OpenAI and append the transcript. With
+        keep_audio=false delete only on success.
+      parameters:
+      - in: path
+        name: media_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - session-media
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Transcript'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Transcript'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Transcript'
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+          description: ''
+      x-autumn-mcp: exclude
+    delete:
+      operationId: session_media_destroy
+      parameters:
+      - in: path
+        name: media_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - session-media
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '204':
+          description: No response body
+      x-autumn-mcp: exclude
+  /api/v2/session-media/{media_id}/file/:
+    get:
+      operationId: session_media_file
+      parameters:
+      - in: path
+        name: media_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - session-media
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
+          description: ''
+      x-autumn-mcp: exclude
   /api/v2/sessions/:
     get:
       operationId: sessions_list
@@ -3190,6 +3291,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SessionSplitResponse'
+          description: ''
+      x-autumn-mcp: exclude
+  /api/v2/sessions/{session_uuid}/media/:
+    post:
+      operationId: session_media_upload
+      description: |-
+        Attach to a completed session. Reuse request_id only for the same file.
+        Modes both and text explicitly send the clip to OpenAI using the account key.
+        Text mode appends the transcript without retaining the audio.
+      parameters:
+      - in: path
+        name: session_uuid
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - sessions
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SessionMediaUpload'
+        required: true
+      security:
+      - basicAuth: []
+      - cookieAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
           description: ''
       x-autumn-mcp: exclude
   /api/v2/sessions/best-match-order/:
@@ -6079,6 +6214,16 @@ components:
         * `codex` - codex
         * `profile` - profile
         * `codex_with_api_fallback` - codex_with_api_fallback
+    Original:
+      type: object
+      properties:
+        mime:
+          type: string
+        base64:
+          type: string
+      required:
+      - base64
+      - mime
     PatchedAccountPatch:
       type: object
       properties:
@@ -7108,9 +7253,22 @@ components:
           maxLength: 2048
       required:
       - endpoint
+    Receipt:
+      type: object
+      properties:
+        saved:
+          type: boolean
+      required:
+      - saved
     RecommendationUsage:
       type: object
       properties:
+        transcription:
+          $ref: '#/components/schemas/TranscriptionUsage'
+        insights_tokens:
+          type: object
+          additionalProperties:
+            type: integer
         days:
           type: integer
         attempts:
@@ -7125,6 +7283,8 @@ components:
       - attempts
       - cache_hits
       - days
+      - insights_tokens
+      - transcription
     RecommendationUsageAttempts:
       type: object
       description: Totals are null when no attempt reported them, which isn't zero.
@@ -7516,6 +7676,7 @@ components:
       - projects
       - subprojects
       - sessions
+      - session_media
       - project_readings
       - commitments
       - commitment_revisions
@@ -7534,6 +7695,7 @@ components:
         * `projects` - projects
         * `subprojects` - subprojects
         * `sessions` - sessions
+        * `session_media` - session_media
         * `project_readings` - project_readings
         * `commitments` - commitments
         * `commitment_revisions` - commitment_revisions
@@ -7563,6 +7725,10 @@ components:
     SessionListItem:
       type: object
       properties:
+        media:
+          type: array
+          items:
+            $ref: '#/components/schemas/SessionMedia'
         id:
           type: integer
         uuid:
@@ -7673,6 +7839,60 @@ components:
       - count
       - sessions
       - total
+    SessionMedia:
+      type: object
+      properties:
+        id:
+          type: integer
+        mime:
+          type: string
+        size:
+          type: integer
+        duration_ms:
+          type: integer
+        caption:
+          type: string
+        transcribed:
+          type: boolean
+      required:
+      - caption
+      - duration_ms
+      - id
+      - mime
+      - size
+      - transcribed
+    SessionMediaUpload:
+      type: object
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        file:
+          type: string
+          format: binary
+          description: Still JPEG, PNG, WebP or 16-bit PCM WAV, at most 8 MiB and
+            120 seconds.
+        caption:
+          type: string
+          default: ''
+          maxLength: 500
+        mode:
+          allOf:
+          - $ref: '#/components/schemas/SessionMediaUploadModeEnum'
+          default: store
+      required:
+      - file
+      - request_id
+    SessionMediaUploadModeEnum:
+      enum:
+      - store
+      - both
+      - text
+      type: string
+      description: |-
+        * `store` - store
+        * `both` - both
+        * `text` - text
     SessionReading:
       type: object
       description: The reading logged with a session, in its project's metric.
@@ -7694,6 +7914,10 @@ components:
     SessionResource:
       type: object
       properties:
+        media:
+          type: array
+          items:
+            $ref: '#/components/schemas/SessionMedia'
         id:
           type: integer
         uuid:
@@ -8510,6 +8734,39 @@ components:
         * `habit` - habit
         * `commitment` - commitment
         * `luna` - luna
+    Transcript:
+      type: object
+      properties:
+        keep_audio:
+          type: boolean
+          default: true
+    TranscriptionUsage:
+      type: object
+      properties:
+        jobs:
+          type: integer
+        attempts:
+          type: integer
+        completed:
+          type: integer
+        pending:
+          type: integer
+        failures:
+          type: integer
+        minutes:
+          type: number
+          format: double
+        estimated_usd:
+          type: number
+          format: double
+      required:
+      - attempts
+      - completed
+      - estimated_usd
+      - failures
+      - jobs
+      - minutes
+      - pending
     UnitEnum:
       enum:
       - minutes

@@ -12,7 +12,7 @@ from django.utils.dateparse import parse_date, parse_datetime
 from core.models import (
     Commitment, CommitmentAdjustment, CommitmentPeriod, CommitmentRevision,
     Context, NotificationPreference, Projects, ScheduledReminder, Sessions,
-    SubProjects, Tag, ProjectReading,
+    SubProjects, Tag, ProjectReading, SessionMedia,
 )
 from llm_insights.models import LLMAttachment, LLMChat, LLMMessage
 from users.models import Profile, validate_iana_timezone
@@ -58,6 +58,10 @@ SECTIONS = {
     "sessions": Section(
         Sessions, "uuid start_time end_time note version", refs={"project": "projects"},
         extras=("allocations",), natural=("uuid",),
+    ),
+    "session_media": Section(
+        SessionMedia, "request_id mime size caption duration_ms transcribed",
+        refs={"session": "sessions"}, assets=("file",), natural=("request_id",),
     ),
     "project_readings": Section(
         ProjectReading, "recorded_at value note created_at", refs={"project": "projects", "session": "sessions"}, owner="project__user",

@@ -371,11 +371,14 @@ def apply_context_and_tags_to_project(
             project.tags.add(*tag_objs)  # union
 
 
-def build_project_json_from_sessions(sessions, autumn_compatible=False):
+def build_project_json_from_sessions(sessions, autumn_compatible=False, include_media=False):
     """
     Build the nested export‐JSON given a flat iterable of Session instances.
     Only subprojects that actually appear in those sessions are emitted.
     """
+    if include_media:
+        from django.db.models import prefetch_related_objects
+        prefetch_related_objects(sessions, "media")
     projects_data = {}
     sessions_by_project = defaultdict(list)
     for sess in reversed(sessions):
@@ -396,6 +399,9 @@ def build_project_json_from_sessions(sessions, autumn_compatible=False):
                     "Sub-Projects": [sp.name for sp in s.subprojects.all()],
                     "Duration": s.duration,
                     "Note": s.note or "",
+                    **({"Attachments": [{"format": m.mime, "caption": m.caption, "duration_ms": m.duration_ms,
+                                       "transcribed": m.transcribed} for m in s.media.all()]}
+                       if include_media and s.media.all() else {}),
                 }
             )
 

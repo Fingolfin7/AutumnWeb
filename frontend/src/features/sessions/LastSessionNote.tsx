@@ -63,8 +63,8 @@ export function LastSessionNote({ projectId }: { projectId: number }) {
         </p>
       ) : !session ? (
         <p className="last-note-empty">No finished sessions on this project yet.</p>
-      ) : session.note?.trim() || session.note_html ? (
-        <SessionNote id={`last-note-${session.id}`} html={session.note_html} text={session.note} clamp />
+      ) : session.note?.trim() || session.note_html || session.media?.length ? (
+        <SessionNote media={session.media} id={`last-note-${session.id}`} html={session.note_html} text={session.note} clamp />
       ) : (
         <p className="last-note-empty">That session has no note.</p>
       )}

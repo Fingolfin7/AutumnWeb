@@ -996,6 +996,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/session-media/{media_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Explicitly retrieve one private original as base64. */
+        get: operations["session_media_retrieve"];
+        put?: never;
+        /** @description Send this saved clip to OpenAI and append the transcript. With keep_audio=false delete only on success. */
+        post: operations["session_media_transcribe"];
+        delete: operations["session_media_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/session-media/{media_id}/file/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["session_media_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/sessions/": {
         parameters: {
             query?: never;
@@ -1038,6 +1072,27 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["sessions_split"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/sessions/{session_uuid}/media/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Attach to a completed session. Reuse request_id only for the same file.
+         *     Modes both and text explicitly send the clip to OpenAI using the account key.
+         *     Text mode appends the transcript without retaining the audio.
+         */
+        post: operations["session_media_upload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2211,6 +2266,10 @@ export interface components {
          * @enum {string}
          */
         OpenaiSourceEnum: "codex" | "profile" | "codex_with_api_fallback";
+        Original: {
+            mime: string;
+            base64: string;
+        };
         PatchedAccountPatch: {
             username?: string;
             /** Format: email */
@@ -2609,7 +2668,14 @@ export interface components {
             /** Format: uri */
             endpoint: string;
         };
+        Receipt: {
+            saved: boolean;
+        };
         RecommendationUsage: {
+            transcription: components["schemas"]["TranscriptionUsage"];
+            insights_tokens: {
+                [key: string]: number;
+            };
             days: number;
             attempts: components["schemas"]["RecommendationUsageAttempts"][];
             cache_hits: components["schemas"]["RecommendationUsageCacheHits"][];
@@ -2778,6 +2844,7 @@ export interface components {
          *     * `projects` - projects
          *     * `subprojects` - subprojects
          *     * `sessions` - sessions
+         *     * `session_media` - session_media
          *     * `project_readings` - project_readings
          *     * `commitments` - commitments
          *     * `commitment_revisions` - commitment_revisions
@@ -2791,13 +2858,14 @@ export interface components {
          *     * `insight_attachments` - insight_attachments
          * @enum {string}
          */
-        SectionEnum: "contexts" | "tags" | "projects" | "subprojects" | "sessions" | "project_readings" | "commitments" | "commitment_revisions" | "commitment_periods" | "commitment_adjustments" | "profile" | "notification_preferences" | "reminder_schedules" | "insight_chats" | "insight_messages" | "insight_attachments";
+        SectionEnum: "contexts" | "tags" | "projects" | "subprojects" | "sessions" | "session_media" | "project_readings" | "commitments" | "commitment_revisions" | "commitment_periods" | "commitment_adjustments" | "profile" | "notification_preferences" | "reminder_schedules" | "insight_chats" | "insight_messages" | "insight_attachments";
         SessionBestMatchOrderResponse: {
             reranked: boolean;
             added: number;
             sessions: components["schemas"]["SessionListItem"][];
         };
         SessionListItem: {
+            media?: components["schemas"]["SessionMedia"][];
             id: number;
             /** Format: uuid */
             uuid: string | null;
@@ -2846,6 +2914,34 @@ export interface components {
             total: number;
             sessions: components["schemas"]["SessionListItem"][];
         };
+        SessionMedia: {
+            id: number;
+            mime: string;
+            size: number;
+            duration_ms: number;
+            caption: string;
+            transcribed: boolean;
+        };
+        SessionMediaUpload: {
+            /** Format: uuid */
+            request_id: string;
+            /**
+             * Format: binary
+             * @description Still JPEG, PNG, WebP or 16-bit PCM WAV, at most 8 MiB and 120 seconds.
+             */
+            file: string;
+            /** @default  */
+            caption?: string;
+            /** @default store */
+            mode?: components["schemas"]["SessionMediaUploadModeEnum"];
+        };
+        /**
+         * @description * `store` - store
+         *     * `both` - both
+         *     * `text` - text
+         * @enum {string}
+         */
+        SessionMediaUploadModeEnum: "store" | "both" | "text";
         /** @description The reading logged with a session, in its project's metric. */
         SessionReading: {
             id: number;
@@ -2855,6 +2951,7 @@ export interface components {
             unit: string;
         };
         SessionResource: {
+            media?: components["schemas"]["SessionMedia"][];
             id: number;
             /** Format: uuid */
             uuid: string | null;
@@ -3230,6 +3327,21 @@ export interface components {
          * @enum {string}
          */
         TimerSuggestionKindEnum: "recent" | "habit" | "commitment" | "luna";
+        Transcript: {
+            /** @default true */
+            keep_audio?: boolean;
+        };
+        TranscriptionUsage: {
+            jobs: number;
+            attempts: number;
+            completed: number;
+            pending: number;
+            failures: number;
+            /** Format: double */
+            minutes: number;
+            /** Format: double */
+            estimated_usd: number;
+        };
         /**
          * @description * `minutes` - minutes
          *     * `hours` - hours
@@ -5525,6 +5637,95 @@ export interface operations {
             };
         };
     };
+    session_media_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                media_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Original"];
+                };
+            };
+        };
+    };
+    session_media_transcribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                media_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Transcript"];
+                "application/x-www-form-urlencoded": components["schemas"]["Transcript"];
+                "multipart/form-data": components["schemas"]["Transcript"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+        };
+    };
+    session_media_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                media_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    session_media_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                media_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+        };
+    };
     sessions_list: {
         parameters: {
             query?: {
@@ -5720,6 +5921,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionSplitResponse"];
+                };
+            };
+        };
+    };
+    session_media_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["SessionMediaUpload"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
                 };
             };
         };

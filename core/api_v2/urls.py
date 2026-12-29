@@ -91,7 +91,12 @@ from core.api_v2.views.timers import (
 
 app_name = "api_v2"
 
+from .media import MediaUpload, MediaDetail, MediaFile
+
 urlpatterns = [
+    path("sessions/<uuid:session_uuid>/media/", MediaUpload.as_view()),
+    path("session-media/<int:media_id>/", MediaDetail.as_view()),
+    path("session-media/<int:media_id>/file/", MediaFile.as_view()),
     path('projects/<int:project_id>/readings/', ProjectReadingsView.as_view(), name='project-readings'),
     path('projects/<int:project_id>/readings/<int:reading_id>/', ProjectReadingDetailView.as_view(), name='project-reading-detail'),
     path("me/", MeView.as_view(), name="me"),

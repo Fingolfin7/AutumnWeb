@@ -1,0 +1,25 @@
+.media-editor, .media-draft, .session-media {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2, .5rem);
+  margin: .6rem 0;
+  min-width: 0;
+  padding: 0;
+  border: none;
+}
+.media-editor legend { margin-bottom: .4rem; }
+.media-editor label.btn { position: relative; overflow: hidden; cursor: pointer; }
+.media-editor label.btn:focus-within { outline: 2px solid currentColor; }
+.media-editor input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.media-draft { width: 100%; }
+.media-draft img { width: 4rem; height: 4rem; object-fit: cover; border-radius: .5rem; }
+.media-draft input, .media-draft select { min-width: 0; max-width: 100%; flex: 1 1 12rem; }
+.media-draft audio, .session-media audio { max-width: 100%; height: 2.5rem; }
+.session-media figure { margin: 0; display: grid; gap: .3rem; max-width: 100%; min-width: 0; }
+.session-media figcaption { max-width: 16rem; font-size: .9rem; overflow-wrap: anywhere; }
+.media-thumb { border: none; background: none; padding: 0; cursor: zoom-in; text-align: left; }
+.media-thumb img { height: 6rem; width: auto; max-width: 100%; object-fit: contain; border-radius: .5rem; }
+.session-media dialog { max-width: 95vw; border: 0; border-radius: 1rem; color: white; background: #17191c; overflow-wrap: anywhere; }
+.session-media dialog::backdrop { background: #08090bd9; }
+.session-media dialog img { display: block; max-width: 100%; max-height: 75dvh; margin-block: .6rem; }

@@ -109,6 +109,32 @@ def recent_usage(user, days):
     )
 
 
+def media_usage(user, days):
+    from core.models import TranscriptionAttempt
+    from llm_insights.models import LLMMessage
+    since = timezone.now() - timedelta(days=days)
+    jobs = TranscriptionAttempt.objects.filter(user=user, created_at__gte=since)
+    summary = jobs.aggregate(
+        jobs=Count("job", distinct=True), attempts=Count("pk"),
+        completed=Count("pk", filter=Q(status="done")),
+        pending=Count("pk", filter=Q(status="pending")),
+        failures=Count("pk", filter=Q(status__in=["failed", "unsaved"])),
+        ms=Sum("duration_ms", filter=Q(estimated_usd__isnull=False)),
+        cost=Sum("estimated_usd"),
+    )
+    summary["minutes"] = (summary.pop("ms") or 0) / 60000
+    summary["estimated_usd"] = float(summary.pop("cost") or 0)
+    tokens = {"prompt": 0, "response": 0, "cached": 0}
+    messages = LLMMessage.objects.filter(chat__user=user, created_at__gte=since, role="assistant")
+    for usage in messages.values_list("metadata__usage", flat=True).iterator():
+        if isinstance(usage, dict):
+            for key in tokens:
+                value = usage.get(key)
+                if type(value) is int and value > 0:
+                    tokens[key] += value
+    return {"transcription": summary, "insights_tokens": tokens}
+
+
 def usage_summary(user, days):
     """Provider attempts grouped by how they were made, and cache hits per provider."""
     rows = recent_usage(user, days)
@@ -121,6 +147,7 @@ def usage_summary(user, days):
     ).order_by("provider", "auth_route")
     hits = rows.filter(event="cache_hit").values("provider").annotate(count=Count("id")).order_by("provider")
     return {
+        **media_usage(user, days),
         "days": days,
         "attempts": [dict(row, provider=_provider_label(row["provider"])) for row in attempts],
         "cache_hits": [dict(row, provider=_provider_label(row["provider"])) for row in hits],
