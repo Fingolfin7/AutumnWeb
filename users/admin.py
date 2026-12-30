@@ -3,7 +3,7 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import User
 from django.db.models import Count, FloatField, OuterRef, Subquery, Sum
 
-from core.models import Sessions
+from core.models import MediaAccess, Sessions
 from core.totals import rounded_session_minutes
 from .models import Profile
 
@@ -46,6 +46,15 @@ class ProfileInline(admin.StackedInline):
     )
 
 
+class MediaAccessInline(admin.StackedInline):
+    model = MediaAccess
+    verbose_name = verbose_name_plural = "Session media access"
+    fields = ("images", "audio", "transcription")
+    can_delete = False
+    extra = 1
+    max_num = 1
+
+
 class UserAdmin(BaseUserAdmin):
     inlines = (ProfileInline,)
     list_display = (
@@ -58,6 +67,12 @@ class UserAdmin(BaseUserAdmin):
         "commitment_count",
         "total_logged_minutes",
     )
+
+    def get_inlines(self, request, obj):
+        inlines = super().get_inlines(request, obj)
+        if request.user.is_superuser:
+            return (*inlines, MediaAccessInline)
+        return inlines
 
     def get_queryset(self, request):
         total_minutes = (

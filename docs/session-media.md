@@ -6,7 +6,9 @@ Stopping saves the session first. Pending attachments stay in the browser's Inde
 
 ## Operator controls
 
-Run migrations. A missing grant disables all three capabilities. Only the server operator can change them. For example, on a local fictional account, run
+Sign in to `/admin/` as a superuser, open **Users**, and select an account. Under **Session media access**, check **Images** for uploads, **Audio** for stored recordings, or **Transcription** for explicit transcription requests. Save the user. Each option defaults to off. Other staff cannot view or edit these permissions in the admin.
+
+Server operators can also use the management command. For example, on a local fictional account, run
 
     python manage.py session_media_access demo --images on --audio on
     python manage.py session_media_access demo --transcription off
