@@ -152,7 +152,11 @@ class Profile(models.Model):
             return end_date.replace(month=quarter_start_month, day=1), end_date
         if unit == 'year_to_date':
             return end_date.replace(month=1, day=1), end_date
-        return end_date - relativedelta(**{unit: value}), end_date
+        start_date = end_date - relativedelta(**{unit: value})
+        if unit in ('days', 'weeks'):
+            # Both ends are included, so N days back from today would cover N + 1.
+            start_date += relativedelta(days=1)
+        return start_date, end_date
 
     def default_filter_date_range(self) -> tuple[date, date]:
         """Return the app's configured default date range."""

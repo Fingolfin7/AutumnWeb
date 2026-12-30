@@ -1,3 +1,4 @@
+from datetime import date
 from unittest.mock import Mock, patch
 import re
 import shutil
@@ -15,6 +16,7 @@ from rest_framework.test import APIClient
 
 from users import codex_auth
 from users.auth_backends import EmailOrUsernameModelBackend
+from users.models import Profile
 
 
 class SessionUserTests(TestCase):
@@ -28,6 +30,28 @@ class SessionUserTests(TestCase):
         user.save()
         self.assertIsNone(backend.get_user(user.pk))
         self.assertIsNone(backend.get_user(-1))
+
+
+class DefaultFilterRangeTests(SimpleTestCase):
+    def test_day_and_week_ranges_count_today(self):
+        today = date(2026, 1, 7)
+        cases = (
+            (1, "days", today),
+            (7, "days", date(2026, 1, 1)),
+            (1, "weeks", date(2026, 1, 1)),
+            (2, "weeks", date(2025, 12, 25)),
+            (1, "months", date(2025, 12, 7)),
+            (1, "years", date(2025, 1, 7)),
+        )
+        with patch("users.models.timezone.localdate", return_value=today):
+            for value, unit, start in cases:
+                with self.subTest(value=value, unit=unit):
+                    profile = Profile(
+                        default_filter_value=value, default_filter_unit=unit,
+                        insights_default_filter_value=value, insights_default_filter_unit=unit,
+                    )
+                    self.assertEqual(profile.default_filter_date_range(), (start, today))
+                    self.assertEqual(profile.insights_default_filter_date_range(), (start, today))
 
 
 class CodexAuthTests(SimpleTestCase):
