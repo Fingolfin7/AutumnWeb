@@ -91,7 +91,7 @@ test("two minute auto-stop retains a playable clip and the server accepts it", a
   await expect(page.getByText("Download clip")).toHaveCount(0);
 });
 
-test("failed upload survives navigation and retries without another stop", async ({ page }) => {
+test("pasted screenshot survives a failed upload and retries without another stop", async ({ page }) => {
   test.setTimeout(80000);
   await discardTimers(page);
   await page.goto("/start_timer/");
@@ -102,10 +102,21 @@ test("failed upload survives navigation and retries without another stop", async
   // Offline-first starts use a temporary negative ID until the server responds.
   await expect(stop).toHaveAttribute("href", /^\/stop_timer\/\d+\/$/);
   await stop.click();
-  await page.locator(".media-editor input[type=file]").setInputFiles({
-    name: "repeat.png", mimeType: "image/png",
-    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEklEQVR4nGNkaGCAAyYEEx8HABoEAIgBCl8RAAAAAElFTkSuQmCC", "base64")
+  const note = page.getByRole("textbox", { name: "Note", exact: true });
+  await expect(page.getByLabel("Add image")).toBeEnabled();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate(() => navigator.clipboard.writeText("Keep this note"));
+  await note.press("ControlOrMeta+v");
+  await expect(note).toHaveValue("Keep this note");
+  await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 4;
+    const png = await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!)));
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
   });
+  await note.press("ControlOrMeta+v");
+  await expect(page.getByAltText("Image preview")).toBeVisible();
+  await expect(note).toHaveValue("Keep this note");
   await page.getByLabel("Image caption").fill("After reconnect");
   // The server committed the upload but the browser never saw the response.
   await page.route("**/sessions/*/media/", async route => {
@@ -120,6 +131,7 @@ test("failed upload survives navigation and retries without another stop", async
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByLabel("Image caption")).toHaveCount(0);
   await page.reload();
+  await expect(page.getByRole("textbox", { name: "Note", exact: true })).toHaveValue("Keep this note");
   await expect(page.locator(".session-media figcaption")).toHaveCount(1);
   await expect(page.locator(".session-media figcaption")).toHaveText("After reconnect");
 });

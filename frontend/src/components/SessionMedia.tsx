@@ -1,7 +1,7 @@
 import "../styles/session-media.css";
 import { faDownload, faImage, faMicrophone, faPlay, faStop, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "./Icon";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent } from "react";
 import { bootstrap } from "@/bootstrap";
 import { api, fetchOk, unwrap } from "@/api/client";
 import { errorMessage } from "@/api/errors";
@@ -20,6 +20,8 @@ function permissions() {
 }
 
 export type Media = components["schemas"]["SessionMedia"];
+const imageTypes = ["image/png", "image/jpeg", "image/webp"];
+const maxAttachments = 8;
 const clock = (s: number) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 
 function LiveWaveform({ peaks }: { peaks: number[] }) {
@@ -123,10 +125,28 @@ export function useSessionMedia(uuid?: string | null, existing: Media[] = []) {
     setItems(next);
     return drafts(key, next).catch(storageError);
   };
-  const add = (file: Blob) => {
-    if (!file.size || file.size > 8388608) return setError("Choose a file up to 8 MiB.");
+  const slots = maxAttachments - existing.length - items.length;
+  const add = (...files: Blob[]) => {
+    if (files.length > slots) return setError("A session can have up to 8 attachments.");
+    if (files.some(file => !file.size || file.size > 8388608)) return setError("Choose a file up to 8 MiB.");
     setError("");
-    void replace([...items, { id: crypto.randomUUID(), file, caption: "", mode: "store" }]);
+    const additions = files.map((file): Draft => ({ id: crypto.randomUUID(), file, caption: "", mode: "store" }));
+    void replace([...items, ...additions]);
+  };
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const data = event.clipboardData;
+    // Rich text can include a screenshot of the selection. Let the textarea paste the text.
+    if (!uuid || !flags.images || !data.files.length || data.getData("text/plain")) return;
+    const images = Array.from(data.files).filter(file => file.type.startsWith("image/"));
+    if (!images.length) return;
+    event.preventDefault();
+    if (saving || loading || requesting || remaining !== null) {
+      return setError("Wait for the attachment editor to be ready, then paste again.");
+    }
+    if (images.some(file => !imageTypes.includes(file.type))) {
+      return setError("Paste a PNG, JPEG or WebP image.");
+    }
+    add(...images);
   };
   const record = async () => {
     setRequesting(true);
@@ -177,7 +197,7 @@ export function useSessionMedia(uuid?: string | null, existing: Media[] = []) {
   const blocked = items.some(d => d.file.type.startsWith("audio/")
     ? (d.mode !== "text" && !flags.audio) || (d.mode !== "store" && !flags.transcription) : !flags.images);
   const busy = (loading && !!uuid) || saving || requesting || remaining !== null || blocked;
-  const full = items.length + existing.length >= 8;
+  const full = slots <= 0;
   const editor = uuid && (enabled || flags.storage_unavailable || items.length > 0) ? <fieldset className="media-editor" disabled={saving || loading}>
     <legend className="sr-only">Attachments</legend>
     {requesting ? <span role="status">Waiting for microphone access…</span> : remaining !== null ?
@@ -194,7 +214,7 @@ export function useSessionMedia(uuid?: string | null, existing: Media[] = []) {
       </div>}
       {!full && flags?.images && <label className="media-action">
         <Icon icon={faImage} /> Add image
-        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => {
+        <input type="file" accept={imageTypes.join(",")} onChange={event => {
           const file = event.target.files?.[0];
           if (file) add(file);
           event.target.value = "";
@@ -212,7 +232,7 @@ export function useSessionMedia(uuid?: string | null, existing: Media[] = []) {
     </>}
     {error && <p role="alert">{error}</p>}
   </fieldset> : null;
-  return { editor, save, busy, pending: !!items.length };
+  return { editor, save, busy, pending: !!items.length, onPaste };
 }
 
 function Saved({ item, edit, refresh }: { item: Media; edit: boolean; refresh?: () => void }) {

@@ -1,5 +1,7 @@
 # Session images and voice notes
 
+To attach a screenshot, copy it and paste into the Note field when stopping a timer or editing a session. The image appears below the note for review and an optional caption. If the clipboard includes plain text, pasting inserts that text instead. You can also use **Add image**.
+
 Stop a timer or edit a saved session. Text is optional. Add a still image and caption or record up to two minutes per clip on localhost or HTTPS. Review the recording before saving. Recording stops at the limit. The current recorder captures mono PCM and writes a WAV file. The API accepts canonical 16-bit little-endian PCM WAV with one or two channels, 8–48 kHz, and no extra chunks. It checks the sample count against the rate. Images must decode as still JPEG, PNG or WebP up to 20 megapixels. Each original is limited to 8 MiB, each session to eight originals, and each account to 128 MiB including detached originals.
 
 Stopping saves the session first. Pending attachments stay in the browser's IndexedDB by account and session UUID. A draft link lets you retry after syncing. Review and save explicitly. The same request UUID and original can be retried after a lost response. Discard local drafts from the notice or editor. Device storage can be evicted and drafts do not travel with a backup. A recording in progress cannot survive a browser crash. Download a clip before leaving if storage fails.

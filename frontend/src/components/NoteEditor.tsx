@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type ClipboardEventHandler, type KeyboardEvent } from "react";
 import { faLink, faMicrophone } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "./Icon";
 
@@ -11,6 +11,7 @@ import { Icon } from "./Icon";
 export function NoteEditor({
   value,
   onChange,
+  onPaste,
   id,
   label = "Note",
   placeholder = "Note",
@@ -20,6 +21,7 @@ export function NoteEditor({
 }: {
   value: string;
   onChange: (value: string) => void;
+  onPaste?: ClipboardEventHandler<HTMLTextAreaElement>;
   id?: string;
   label?: string | null;
   placeholder?: string;
@@ -131,6 +133,7 @@ export function NoteEditor({
           placeholder={placeholder}
           autoFocus={autoFocus}
           onChange={(event) => onChange(event.target.value)}
+          onPaste={onPaste}
           onKeyDown={onKeyDown}
         />
       </div>

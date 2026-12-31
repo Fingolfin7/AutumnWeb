@@ -315,7 +315,7 @@ function SessionForm({ session, refresh }: { session: SessionRow; refresh: () =>
             </div>
           </div>
 
-          <NoteEditor rows={10} value={form.note} onChange={(note) => setForm((current) => ({ ...current, note }))} error={fieldErrors.note} />
+          <NoteEditor rows={10} value={form.note} onChange={(note) => setForm((current) => ({ ...current, note }))} onPaste={media.onPaste} error={fieldErrors.note} />
           <Attachments media={session.media} edit refresh={() => {
             void refresh().then(updated => {
               if (updated && form.note === initial.note && updated.version !== baseline.version) {

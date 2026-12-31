@@ -219,7 +219,7 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
               {endTouched ? <LocalTimeNotice field={endTime} label="the end" /> : null}
             </div>
           </div>
-          <NoteEditor id="id_note" value={note} onChange={setNote} placeholder="Session Note..." error={errors.note} />
+          <NoteEditor id="id_note" value={note} onChange={setNote} onPaste={media.onPaste} placeholder="Session Note..." error={errors.note} />
           {media.editor}
           <ReadingField projectId={timer.project.id} value={reading} onChange={setReading} error={errors.reading?.[0]} />
           <AllocationEditor items={items} onChange={setAllocations} collapsible />

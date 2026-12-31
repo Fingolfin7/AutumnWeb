@@ -240,7 +240,7 @@ function InlineNoteWriter({ session, onDone }: { session: SessionRow; onDone: ()
   };
   return (
     <form className="journal-note-edit fields" onSubmit={save}>
-      <NoteEditor id={`note-edit-${session.id}`} label={null} value={value} onChange={setValue} rows={5} autoFocus error={error} />
+      <NoteEditor id={`note-edit-${session.id}`} label={null} value={value} onChange={setValue} onPaste={media.onPaste} rows={5} autoFocus error={error} />
       {media.editor}
       <ReadingField id={`reading-edit-${session.id}`} projectId={session.project.id} value={reading} onChange={setReading} error={readingError} />
       <div className="journal-edit-actions">
