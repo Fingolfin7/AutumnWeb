@@ -2,7 +2,7 @@
    Read once at startup; anything that can change while the app is open is
    fetched through the API instead. */
 export interface Bootstrap {
-  media?: { images: boolean; audio: boolean; transcription: boolean };
+  media?: { images: boolean; audio: boolean; transcription: boolean; storage_unavailable?: boolean };
   user: { id: number; username: string };
   profile: {
     avatar_url: string;

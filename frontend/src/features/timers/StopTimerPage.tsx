@@ -180,9 +180,6 @@ function StopForm({ timer, requestedAt, onSubmitting }: { timer: Timer; requeste
           </ul>
         ) : null}
         <section className="slab slab-pad" id={`timer-${timer.id}`}>
-          <div className="project-top">
-            <span className="project-name">{timer.project.name}</span>
-          </div>
           {timer.subproject_allocations.length ? (
             <div className="project-subs">
               {timer.subproject_allocations.map((sub) => (

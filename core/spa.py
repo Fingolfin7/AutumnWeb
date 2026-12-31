@@ -12,6 +12,7 @@ hot reload instead.
 """
 import json
 import logging
+from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 
@@ -118,8 +119,7 @@ def bootstrap_payload(request):
         Context.objects.filter(user=user).order_by("name").values("id", "name")
     )
     return {
-        "media": {"images": flags.images, "audio": flags.audio,
-                  "transcription": flags.transcription},
+        "media": asdict(flags),
         "user": {"id": user.id, "username": user.username},
         "profile": {
             "avatar_url": profile.image_url,

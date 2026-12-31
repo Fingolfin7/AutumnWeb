@@ -1,6 +1,7 @@
 """One content policy for browser uploads, API clients and account restore."""
 import io
 import struct
+from dataclasses import dataclass
 
 from PIL import Image
 
@@ -13,14 +14,26 @@ ACCOUNT_BYTES = 128 * 1024**2
 SESSION_COUNT = 8
 
 
+@dataclass(frozen=True)
+class MediaPermissions:
+    images: bool
+    audio: bool
+    transcription: bool
+    storage_unavailable: bool
+
+
 def access(user, lock=False):
     rows = MediaAccess.objects
     if lock:
         rows = rows.select_for_update()
     flags = rows.filter(user=user).first() or MediaAccess(user=user)
-    if settings.USE_S3 and not settings.SESSION_MEDIA_BUCKET:
-        flags.images = flags.audio = False
-    return flags
+    unavailable = settings.USE_S3 and not settings.SESSION_MEDIA_BUCKET
+    return MediaPermissions(
+        images=flags.images and not unavailable,
+        audio=flags.audio and not unavailable,
+        transcription=flags.transcription,
+        storage_unavailable=unavailable and (flags.images or flags.audio),
+    )
 
 
 def used_bytes(user):

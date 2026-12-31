@@ -178,7 +178,7 @@ export function useSessionMedia(uuid?: string | null, existing: Media[] = []) {
     ? (d.mode !== "text" && !flags.audio) || (d.mode !== "store" && !flags.transcription) : !flags.images);
   const busy = (loading && !!uuid) || saving || requesting || remaining !== null || blocked;
   const full = items.length + existing.length >= 8;
-  const editor = uuid && (enabled || items.length > 0) ? <fieldset className="media-editor" disabled={saving || loading}>
+  const editor = uuid && (enabled || flags.storage_unavailable || items.length > 0) ? <fieldset className="media-editor" disabled={saving || loading}>
     <legend className="sr-only">Attachments</legend>
     {requesting ? <span role="status">Waiting for microphone access…</span> : remaining !== null ?
       <div className="live-recording">
@@ -204,6 +204,9 @@ export function useSessionMedia(uuid?: string | null, existing: Media[] = []) {
         <button type="button" className="media-action" onClick={record}>
           <Icon icon={faMicrophone} /> Record <span className="media-limit">2 min max</span>
         </button>}
+      {flags.storage_unavailable && <small role="status">
+        Private storage isn't configured. Images and audio can't be saved.{flags.transcription && " You can still record for transcription."}
+      </small>}
       {blocked && <small>Storage disabled. Choose transcript only if available, or discard the draft before saving.</small>}
       {items.length > 0 && <small>{saving ? "Saving attachments…" : "Draft on this device. Save to attach."}</small>}
     </>}

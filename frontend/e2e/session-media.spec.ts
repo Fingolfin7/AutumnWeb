@@ -16,7 +16,9 @@ test("review and recover media, stop without text and play on demand", async ({ 
   await stop.click();
   await expect(page).toHaveURL(/stop_timer/);
   const id = page.url().split("/").at(-2);
-  await page.locator(".media-editor input[type=file]").setInputFiles({
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByText("Add image", { exact: true }).click({ timeout: 7500 });
+  await (await chooser).setFiles({
     name: "forest.png", mimeType: "image/png",
     buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEklEQVR4nGNkaGCAAyYEEx8HABoEAIgBCl8RAAAAAElFTkSuQmCC", "base64")
   });

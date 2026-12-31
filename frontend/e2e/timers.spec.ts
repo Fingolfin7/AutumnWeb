@@ -29,6 +29,8 @@ test("timer lifecycle: start, see it running, stop with a note, find the session
   await card.getByRole("textbox", { name: "Session note" }).fill(note);
   await card.getByRole("link", { name: "Stop" }).click();
   await expect(page).toHaveURL(/\/stop_timer\/\d+\/$/);
+  await expect(page.getByText("Garden Planner App", { exact: true })).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Garden Planner App", level: 1 })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Note", exact: true })).toHaveValue(note);
   const end = page.locator("#id_end_time");
   const initialEnd = await end.inputValue();

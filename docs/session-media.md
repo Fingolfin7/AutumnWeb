@@ -15,7 +15,11 @@ Server operators can also use the management command. For example, on a local fi
 
 Omitted switches retain their current values. Refresh the browser after granting permissions. Revocation prevents new writes or provider calls, while saved files remain readable, removable and exportable. Transcription additionally requires AI features and the account's own OpenAI API key. An account with transcription alone can explicitly choose transcript only. No account settings, archive, CLI import or MCP operation grants permissions.
 
-With USE_S3 disabled, PRIVATE_MEDIA_ROOT defaults to .private-media outside the served media tree. Keep this directory private. With USE_S3 enabled, provide a dedicated private SESSION_MEDIA_BUCKET using the existing S3-compatible endpoint, region and credentials. Block public access, restrict access to the application, and use TLS. A missing private bucket disables file writes. Browser requests use authenticated same-origin routes and never receive storage credentials or bucket URLs. Originals may contain camera metadata. Thumbnails are generated on demand. No audio is fetched until Play.
+With USE_S3 disabled, PRIVATE_MEDIA_ROOT defaults to .private-media outside the served media tree. Keep this directory private.
+
+With USE_S3 enabled, set SESSION_MEDIA_BUCKET explicitly. You can use the same bucket name as AWS_STORAGE_BUCKET_NAME if the bucket is private and only the application can access session files. Session uploads use the `session-media/` prefix. If the existing bucket serves public files, use a separate private bucket with the same endpoint, region and credentials. Block public access and use TLS. Before switching buckets, copy any existing session files with their keys intact. Restart the app after changing the setting.
+
+An unset SESSION_MEDIA_BUCKET disables image and audio storage. The editor warns accounts with upload permission. Transcript-only recording can still work. Browser requests use authenticated same-origin routes and never receive storage credentials or bucket URLs for session files. Originals may contain camera metadata. Thumbnails are generated on demand. No audio is fetched until Play.
 
 Session deletion detaches originals for Undo. Restoring the same session UUID in that account reattaches them. Schedule the following operator command to purge files detached longer than a day. They remain until the command runs.
 

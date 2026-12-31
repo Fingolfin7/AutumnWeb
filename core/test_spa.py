@@ -5,7 +5,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 
 from core import spa
-from core.models import Context
+from core.models import Context, MediaAccess
 
 MANIFEST = {
     "src/main.tsx": {
@@ -53,6 +53,22 @@ class SpaViewTests(TestCase):
         )
         self.assertFalse(data["profile"]["openai_key_configured"])
 
+    def test_missing_private_storage_only_warns_accounts_with_upload_access(self, _manifest):
+        self.client.force_login(self.user)
+
+        def permissions():
+            return self.client.get("/timers/").context["bootstrap"]["media"]
+
+        with self.settings(USE_S3=True, SESSION_MEDIA_BUCKET=""):
+            self.assertFalse(permissions()["storage_unavailable"])
+            MediaAccess.objects.create(user=self.user, images=True, audio=True, transcription=True)
+            self.assertEqual(permissions(), {
+                "images": False, "audio": False, "transcription": True, "storage_unavailable": True,
+            })
+        with self.settings(USE_S3=True, AWS_STORAGE_BUCKET_NAME="private", SESSION_MEDIA_BUCKET="private"):
+            self.assertEqual(permissions(), {
+                "images": True, "audio": True, "transcription": True, "storage_unavailable": False,
+            })
 
     def test_unknown_paths_are_real_404s(self, _manifest):
         # Only the app's own pages serve it (core/urls.py points them at
